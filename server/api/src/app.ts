@@ -200,7 +200,8 @@ export function createApp(dependencies: { unitOfWork: PostgresUnitOfWork; execut
   app.get("/api/life/reviews",async context=>context.json(await dependencies.queries.lifeReviews(context.get("requestContext"),{...(context.req.query("id")?{id:context.req.query("id")}:{}),limit:Number(context.req.query("limit")??"20")})));
   app.get("/api/life/projects",async context=>context.json(await dependencies.queries.lifeProjects(context.get("requestContext"),{...(context.req.query("id")?{id:context.req.query("id")}:{}),...(context.req.query("state")?{state:context.req.query("state")}:{}),limit:Number(context.req.query("limit")??"20")})));
   app.get("/api/planning/agenda",async context=>context.json(await dependencies.queries.planningAgenda(context.get("requestContext"),planningAgendaInputSchema.parse({from_on:context.req.query("from_on"),to_on_exclusive:context.req.query("to_on_exclusive"),time_zone:context.req.query("time_zone"),limit:Number(context.req.query("limit")??"100")}))));
-  app.get("/api/life/meal-planning",async context=>context.json(await dependencies.queries.mealPlanning(context.get("requestContext"),{...(context.req.query("on")?{on:context.req.query("on")}:{}),...(context.req.query("time_zone")?{time_zone:context.req.query("time_zone")}:{}),limit:Number(context.req.query("limit")??"20")})));
+  app.get("/api/life/kitchen-records/:kind/:id",async c=>{c.header("Cache-Control","no-store");return c.json(await dependencies.queries.kitchenRecord(c.get("requestContext"),{kind:c.req.param("kind"),id:c.req.param("id")}));});
+  app.get("/api/life/meal-planning",async context=>context.json(await dependencies.queries.mealPlanning(context.get("requestContext"),{...(context.req.query("on")?{on:context.req.query("on")}:{}),...(context.req.query("time_zone")?{time_zone:context.req.query("time_zone")}:{}),...(context.req.query("plan_date")?{plan_date:context.req.query("plan_date")}:{}),...(context.req.query("after_plan_id")?{after_plan_id:context.req.query("after_plan_id")}:{}),limit:Number(context.req.query("limit")??"20")})));
   app.get("/api/life/purchase-items",async context=>context.json(await dependencies.queries.purchaseItems(context.get("requestContext"),context.req.query("q"),Number(context.req.query("limit")??"50"))));
   app.get("/api/money/foreign",async context=>{
     const {trip_id,settlement_state,limit}=context.req.query();
@@ -209,9 +210,9 @@ export function createApp(dependencies: { unitOfWork: PostgresUnitOfWork; execut
     }));
   });
   app.get("/api/:domain{money|health|travel|library}", async context => {
-    const {q,cursor,period,currency,entry_type,item_types,limit,on,category}=context.req.query();
+    const {id,q,cursor,period,currency,entry_type,item_types,limit,on,category}=context.req.query();
     return context.json(await dependencies.queries.listDomain(context.get("requestContext"),context.req.param("domain") as "money"|"health"|"travel"|"library",{
-      limit:Number(limit??"50"),...(q?{query:q}:{}),...(cursor?{cursor}:{}),...(period?{period}:{}),
+      limit:Number(limit??"50"),...(id===undefined?{}:{id}),...(q?{query:q}:{}),...(cursor?{cursor}:{}),...(period?{period}:{}),
       ...(currency?{currency}:{}),...(on?{on}:{}),...(category===undefined?{}:{category}),...(entry_type?{entry_type}:{}),...(item_types?{item_types:item_types.split(",")}:{})
     }));
   });
@@ -337,6 +338,7 @@ export function createApp(dependencies: { unitOfWork: PostgresUnitOfWork; execut
         if(capabilityName==="life.reviews")return dependencies.queries.lifeReviews(requestContext,parsed);
         if(capabilityName==="life.projects")return dependencies.queries.lifeProjects(requestContext,parsed);
         if(capabilityName==="life.planning_agenda")return dependencies.queries.planningAgenda(requestContext,parsed);
+        if(capabilityName==="life.kitchen_record")return dependencies.queries.kitchenRecord(requestContext,parsed);
         if(capabilityName==="life.meal_planning")return dependencies.queries.mealPlanning(requestContext,parsed);
         if(capabilityName==="money.foreign_entries")return dependencies.queries.foreignEntries(requestContext,parsed);
         if(capabilityName==="operations.find")return dependencies.executor.findOperationByCommand(requestContext,(parsed as {command_id:string}).command_id);

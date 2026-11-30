@@ -1,8 +1,9 @@
+import { kitchenRecordInputSchema, kitchenRecordResultSchema } from "@shadow/contracts";
 import { moneyImportRulesInputSchema, moneyImportRulesResultSchema } from "@shadow/contracts";
 import { captureCompletionQueries } from "@shadow/contracts";
 import { activitySourceResultSchema } from "@shadow/contracts";
 import { moneyImportFileResultSchema } from "@shadow/contracts";
-import { moneySummaryInputSchema, domainRecordsInputSchema, moneyImportHistoryInputSchema, moneyImportHistoryResultSchema, instant, stableId } from "@shadow/contracts";
+import { moneySummaryInputSchema, domainRecordsInputSchema, healthRecordsInputSchema, moneyImportHistoryInputSchema, moneyImportHistoryResultSchema, instant, stableId } from "@shadow/contracts";
 import { captureDateSchema, captureWorkspaceResultSchema } from "@shadow/contracts";
 import { capturedPaymentPlatform, inspectActivityOrder } from "./activity-order.js";
 import { inspectLibraryOrder } from "./library-order.js";
@@ -180,11 +181,12 @@ export class QueryService {
   }
   async listDomain(context:RequestContext,domain:Domain,input:unknown={}):Promise<{items:readonly DomainRecordSummary[];next_cursor:string|null;as_of:string}>{
     const effect=`${domain}.${domain==="library"?"item":domain==="health"?"measurement":domain==="travel"?"trip":"entry"}.read`;if(!context.effects.has(effect))throw permissionDenied(effect);
-    const options=domainRecordsInputSchema.parse(input);
+    const options = domain === "health" ? healthRecordsInputSchema.parse(input) : {...domainRecordsInputSchema.parse(input), id:undefined};
     const {period,currency,entry_type:entryType,item_types:itemTypes,on,category}=options;
     if((domain!=="money"&&(period||currency||entryType||on||category!==undefined))||(domain!=="library"&&itemTypes))throw invalidInput("filters do not match this domain",["filters"]);
     const filters=[period,currency,entryType,itemTypes?.slice().sort()];
     if(on||category!==undefined)filters.push(on,category);
+    if(options.id)filters.push(options.id);
     const filter=filters.some(value=>value!==undefined)?JSON.stringify(filters):undefined;
     const limit=options.limit;
     const query=options.query?.trim().toLocaleLowerCase()??"";
@@ -201,7 +203,7 @@ export class QueryService {
     // Cursors issued before occurrence ordering must finish in their original order.
     const orderByOccurrence=monthlyMoney&&(!before||before.on!==undefined);
     const page=await this.unitOfWork.read(store=>store.listDomain(context.subjectId,domain,{
-      includePurchase:context.effects.has("life.meal.read"),
+      includePurchase:context.effects.has("life.meal.read"), ...(options.id ? {id:options.id} : {}),
       ...(query?{query}:{}),...(period?{period}:{}),...(currency?{currency}:{}),...(entryType?{entryType}:{}),
       ...(itemTypes?{itemTypes}:{}),...(on?{on}:{}),...(category===undefined?{}:{category}),
       orderByOccurrence,limit,
@@ -293,7 +295,8 @@ export class QueryService {
   async returnCases(context:RequestContext,input:unknown){
     for(const effect of ["money.entry.read"])if(!context.effects.has(effect))throw permissionDenied(effect);
     const filters=returnCasesInputSchema.parse(input);
-    return returnCasesResultSchema.parse(await this.unitOfWork.read(store=>store.returnCases(context.subjectId,filters,context.effects)));
+    const read=filters.case_id && this.unitOfWork.snapshot ? this.unitOfWork.snapshot.bind(this.unitOfWork) : this.unitOfWork.read.bind(this.unitOfWork);
+    return returnCasesResultSchema.parse(await read(store=>store.returnCases(context.subjectId,filters,context.effects)));
   }
   async consumptionSources(context:RequestContext,input:unknown){
     for(const effect of ["money.entry.read"])if(!context.effects.has(effect))throw permissionDenied(effect);
@@ -547,8 +550,29 @@ export class QueryService {
   async lifeReviews(context:RequestContext,input:unknown={}){if(!context.effects.has("life.review.read"))throw permissionDenied("life.review.read");const parsed=lifeReviewsInputSchema.safeParse(input);if(!parsed.success)throw invalidInput("life review query is invalid",parsed.error.issues.map(issue=>issue.path.join(".")));const effects={money:"money.entry.read",meals:"life.meal.read",health:"health.measurement.read",items:"life.item.read",library:"library.item.read"} as const,authorized=Object.entries(effects).filter(([,effect])=>context.effects.has(effect)).map(([domain])=>domain);return lifeReviewsResultSchema.parse(await this.unitOfWork.read(store=>store.lifeReviews(context.subjectId,parsed.data.limit,authorized,parsed.data.id)));}
   async lifeProjects(context:RequestContext,input:unknown={}){if(!context.effects.has("life.project.read"))throw permissionDenied("life.project.read");const parsed=lifeProjectsInputSchema.safeParse(input);if(!parsed.success)throw invalidInput("life project query is invalid",parsed.error.issues.map(issue=>issue.path.join(".")));const effects={trip:"travel.trip.read",health_plan:"health.measurement.read",recurring_plan:"money.entry.read",owned_item:"life.item.read",library_item:"library.item.read",money_entry:"money.entry.read",meal:"life.meal.read",recipe:"life.meal.read"} as const,kinds=Object.entries(effects).filter(([,effect])=>context.effects.has(effect)).map(([kind])=>kind);return lifeProjectsResultSchema.parse(await this.unitOfWork.read(store=>store.lifeProjects(context.subjectId,parsed.data.state,parsed.data.limit,kinds,parsed.data.id)));}
   async planningAgenda(context:RequestContext,input:unknown){const parsed=planningAgendaInputSchema.safeParse(input);if(!parsed.success)throw invalidInput("planning agenda query is invalid",parsed.error.issues.map(issue=>issue.path.join(".")));const visibility={includeProjects:context.effects.has("life.project.read"),includeMoney:context.effects.has("money.entry.read"),includeHealth:context.effects.has("health.measurement.read")};if(!Object.values(visibility).some(Boolean))throw permissionDenied("life.project.read");const value=await this.unitOfWork.read(store=>store.planningAgenda(context.subjectId,{fromOn:parsed.data.from_on,toOnExclusive:parsed.data.to_on_exclusive,timeZone:parsed.data.time_zone,limit:parsed.data.limit,...visibility}));return planningAgendaResultSchema.parse({from_on:parsed.data.from_on,to_on_exclusive:parsed.data.to_on_exclusive,time_zone:parsed.data.time_zone,items:value.items,truncated:value.truncated,as_of:value.asOf});}
-  async mealPlanning(context:RequestContext,input:unknown={}){if(!context.effects.has("life.meal_plan.read"))throw permissionDenied("life.meal_plan.read");const parsed=mealPlanningInputSchema.safeParse(input);if(!parsed.success)throw invalidInput("meal planning query is invalid",parsed.error.issues.map(issue=>issue.path.join(".")));const raw=mealPlanningResultSchema.parse(await this.unitOfWork.read(store=>store.mealPlanning(context.subjectId,parsed.data.limit)));
-    return mealPlanningResultSchema.parse({...raw,stock_attention:buildStockAttention(raw.stock_lots,raw.as_of,parsed.data.time_zone,parsed.data.on)});}
+  async kitchenRecord(context:RequestContext,input:unknown) {
+    const parsed=kitchenRecordInputSchema.safeParse(input);
+    if(!parsed.success) throw invalidInput("invalid kitchen record",parsed.error.issues.map(issue=>issue.path.join(".")));
+    const {kind,id}=parsed.data;
+    const permission=kind==="recipe"?"life.meal.read":"life.meal_plan.read";
+    if(!context.effects.has(permission)) throw permissionDenied(permission);
+    const row=await this.unitOfWork.read(async store=>{
+      if(kind==="recipe") return foodCatalogResultSchema.parse(await store.foodCatalog(context.subjectId,undefined,1,id)).recipes.find(r=>r.id===id);
+      const data=mealPlanningResultSchema.parse(await store.mealPlanning(context.subjectId,1,{kind,id}));
+      const rows=kind==="meal_plan"?data.meal_plans:kind==="shopping_list"?data.shopping_lists:data.stock_lots;
+      return rows.find(r=>r.id===id);
+    });
+    if(!row) throw notFound("kitchen record was not found");
+    return kitchenRecordResultSchema.parse({kind,record:row});
+  }
+  async mealPlanning(context:RequestContext,input:unknown={}){if(!context.effects.has("life.meal_plan.read"))throw permissionDenied("life.meal_plan.read");const parsed=mealPlanningInputSchema.safeParse(input);if(!parsed.success)throw invalidInput("meal planning query is invalid",parsed.error.issues.map(issue=>issue.path.join(".")));const {plan_date,after_plan_id,limit}=parsed.data;
+    const raw=mealPlanningResultSchema.parse(await this.unitOfWork.read(store=>store.mealPlanning(context.subjectId,plan_date?limit+1:limit,undefined,plan_date?{date:plan_date,after:after_plan_id}:undefined)));
+    const attention=buildStockAttention(raw.stock_lots,raw.as_of,parsed.data.time_zone,parsed.data.on);
+    if(!plan_date) return {...raw,stock_attention:attention};
+    const plans=raw.meal_plans.slice(0,limit),ids=new Set(plans.map(plan=>plan.id));
+    return {...raw,meal_plans:plans,shopping_lists:raw.shopping_lists.filter(list=>ids.has(list.meal_plan_id)),stock_attention:attention,
+      plan_date,next_plan_id:raw.meal_plans.length>limit?plans.at(-1)!.id:null};
+  }
   async purchaseItems(context:RequestContext,query:string|undefined,limit=50){if(!context.effects.has("life.meal.read"))throw permissionDenied("life.meal.read");if(!Number.isInteger(limit)||limit<1||limit>100)throw invalidInput("limit must be between 1 and 100",["limit"]);if(query!==undefined&&query.length>200)throw invalidInput("query is too long",["q"]);return this.unitOfWork.read(store=>store.purchaseItems(context.subjectId,query?.trim().toLocaleLowerCase()||undefined,limit));}
   async foreignEntries(context:RequestContext,input:unknown={}){if(!context.effects.has("money.entry.read"))throw permissionDenied("money.entry.read");const parsed=foreignEntriesInputSchema.safeParse(input);if(!parsed.success)throw invalidInput("foreign entry query is invalid",parsed.error.issues.map(issue=>issue.path.join(".")));const includeTrip=context.effects.has("travel.trip.read");if(parsed.data.trip_id&&!includeTrip)throw permissionDenied("travel.trip.read");return foreignEntriesResultSchema.parse(await this.unitOfWork.read(store=>store.foreignEntries(context.subjectId,parsed.data.trip_id,parsed.data.limit,includeTrip,parsed.data.settlement_state)));}
   async agentPersonalContext(context:RequestContext){const aliasKinds=[...(context.effects.has("life.meal.read")?["food","meal_template"]:[]),...(context.effects.has("money.entry.read")?["merchant","payment_method"]:[])],includeMealTemplates=context.effects.has("life.meal.read");if(!aliasKinds.length&&!includeMealTemplates)return{aliases:[],mealTemplates:[]};return this.unitOfWork.read(store=>store.agentPersonalContext(context.subjectId,aliasKinds,includeMealTemplates));}

@@ -1,9 +1,9 @@
 export const lifeCardQueries: ReadonlySet<string> = new Set([
   "life.get_record", "health.trend", "health.get_record", "travel.get_trip", "travel.get_visit", "library.get_item",
-  "life.owned_items", "life.projects", "life.activity_source",
+  "life.owned_items", "life.projects", "life.activity_source", "life.kitchen_record", "health.records", "money.return_cases",
 ]);
 const cardReadEffects = ["life.meal.read", "money.entry.read", "health.measurement.read", "travel.trip.read",
-  "library.item.read", "life.item.read", "life.project.read"];
+  "library.item.read", "life.item.read", "life.project.read", "life.meal_plan.read"];
 export function canReadLifeSource(effects: ReadonlySet<string>): boolean {
   return cardReadEffects.some(effect => effects.has(effect));
 }

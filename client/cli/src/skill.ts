@@ -4,6 +4,36 @@ import { LifeClient, ToolFailure, toolError, isCapability } from "@shadow/life-c
 import { uploadLocalImage, uploadLocalFile, uploadTool, uploadFileTool, uploadAttachmentTool, uploadLocalAttachment } from "@shadow/life-client/media";
 import { agentScenarioNameSchema, lifeSourceScope, canReadLifeSource, lifeCardQueries } from "@shadow/contracts";
 
+const workflowFilters: Readonly<Record<string,string>> = {
+  "health.records":"id", "money.return_cases":"case_id", "life.kitchen_record":"id",
+};
+const cardLists: ReadonlySet<string> = new Set(["health.records", "money.return_cases", "life.meal_planning", "life.food_catalog"]);
+
+// These list reads are issued by the card picker. The public card resolver keeps its single-ID contract.
+function validCardList(name:string, args:unknown): boolean {
+  if (!args || typeof args !== "object" || Array.isArray(args)) return false;
+  const row = args as Record<string,unknown>;
+  const keys = Object.keys(row);
+  switch (name) {
+    case "health.records": return row.query === "workout_plan" && row.limit === 6 &&
+      keys.every(key => ["query","limit","cursor"].includes(key)) &&
+      (row.cursor === undefined || typeof row.cursor === "string" && row.cursor.length > 0 && row.cursor.length <= 1000);
+    case "money.return_cases": return row.limit === 6 && keys.every(key => ["limit","offset"].includes(key)) &&
+      (row.offset === undefined || typeof row.offset === "number" && Number.isSafeInteger(row.offset) && row.offset >= 0);
+    case "life.meal_planning": return row.limit === 50 && keys.length === 1;
+    case "life.food_catalog": return row.limit === 100 && keys.length === 1;
+    default: return false;
+  }
+}
+const kitchenKinds = new Set(["meal_plan", "shopping_list", "food_stock_lot", "recipe"]);
+function workflowTarget(name:string, args:unknown): string | undefined {
+  if (!args || typeof args !== "object" || Array.isArray(args)) return;
+  const row = args as Record<string,unknown>;
+  const id = row[workflowFilters[name]!];
+  if (typeof id !== "string" || !/^[a-z][a-z0-9_]{7,127}$/u.test(id) || Object.keys(row).length !== 2) return;
+  if (name === "life.kitchen_record" ? kitchenKinds.has(String(row.kind)) : row.limit === 1) return id;
+}
+
 async function readSource(client: LifeClient) {
   if (![...lifeCardQueries].some(name => client.allows(name))) return { isError: true, code: "permission_denied" };
   try {
@@ -41,10 +71,15 @@ export async function runSkill(configPath: string, action: string, name?: string
     ...(config.proxyClientId ? { proxyClientId: config.proxyClientId } : {}),
     ...(config.scenario ? { scenario: agentScenarioNameSchema.parse(config.scenario) } : {}) });
   if (action === "source") return readSource(client);
-  if (action === "call-scoped") {
+  if (action === "call-scoped" || action === "list-scoped") {
+    const listing = action === "list-scoped";
     const request = args as {scope?: unknown; arguments?: unknown} | null;
-    if (!name || !lifeCardQueries.has(name) || !isCapability(name) ||
+    if (!name || !(listing ? cardLists : lifeCardQueries).has(name) || !isCapability(name) ||
         typeof request?.scope !== "string" || !/^[0-9a-f]{64}$/u.test(request.scope)) return { isError: true, code: "permission_denied" };
+    if (listing && !validCardList(name, request.arguments)) return {isError:true, code:"permission_denied"};
+    const workflow = !listing && Object.hasOwn(workflowFilters, name);
+    const target = workflow ? workflowTarget(name, request.arguments) : undefined;
+    if (workflow && !target) return {isError:true, code:"permission_denied"};
     if (["life.owned_items", "life.projects"].includes(name)) {
       const record = request.arguments as { id?: unknown; limit?: unknown } | null;
       if (typeof record?.id !== "string" || !/^[a-z][a-z0-9_]{7,127}$/u.test(record.id) || record.limit !== 1)
@@ -55,12 +90,24 @@ export async function runSkill(configPath: string, action: string, name?: string
     if (before.scope !== request.scope) return { isError: true, code: "permission_denied" };
     try {
       const result = await client.call(name, request.arguments);
+      if (workflow && name !== "life.kitchen_record") {
+        const rows = (result as {items?: {id?:unknown}[]} | null)?.items;
+        if (!Array.isArray(rows) || rows.length > 1 || rows.some(row => row.id !== target))
+          return {isError:true, code:"permission_denied"};
+      }
       const after = await readSource(client);
       return after.scope === request.scope ? result : { isError: true, code: "permission_denied" };
     } catch (error) { return { ...toolError(error, name, request.arguments).structuredContent, isError: true }; }
   }
-  if (action === "catalog") return [...(await client.listTools()).map(tool =>
-    lifeCardQueries.has(tool.name) ? { ...tool, _meta: { "shadow.life/source": 1, "shadow.life/record-cards": 1 } } : tool), ...(roots.length ? [uploadTool, uploadAttachmentTool, ...(client.allows("money.import_file") ? [uploadFileTool] : [])] : [])];
+  if (action === "catalog") return [...(await client.listTools()).map(tool => {
+    const exact = lifeCardQueries.has(tool.name), listing = cardLists.has(tool.name);
+    if (!exact && !listing) return tool;
+    const key = workflowFilters[tool.name];
+    const properties = (tool.inputSchema as {properties?:Record<string,unknown>}).properties ?? {};
+    if (key && !Object.hasOwn(properties, key)) return tool;
+    return {...tool, _meta:{"shadow.life/source":1, ...(exact && {"shadow.life/record-cards":1}),
+      ...(key && {"shadow.life/workflow-cards":1}), ...(listing && {"shadow.life/card-list":1})}};
+  }), ...(roots.length ? [uploadTool, uploadAttachmentTool, ...(client.allows("money.import_file") ? [uploadFileTool] : [])] : [])];
   if(action==="describe"&&name){
     const tool=(await client.listTools()).find(t=>t.name===name);
     if(!tool)throw new Error("Capability unavailable for this profile and account");
@@ -80,7 +127,7 @@ if (process.argv[1]?.endsWith("/skill.ts")) {
   const [, , flag, configPath, action, name, inputPath] = process.argv;
   if (flag !== "--config" || !configPath || !action) throw new Error("Life skill requires --config <private.json> and catalog/call");
   let args: unknown = {};
-  if (action === "call" || action === "call-scoped") {
+  if (action === "call" || action === "call-scoped" || action === "list-scoped") {
     let raw: string;
     if (inputPath) raw = await readFile(inputPath, "utf8");
     else { const chunks: Buffer[] = []; for await (const chunk of process.stdin) chunks.push(Buffer.from(chunk)); raw = Buffer.concat(chunks).toString("utf8"); }

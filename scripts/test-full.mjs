@@ -11,7 +11,10 @@ export const crossSideIntegrationTests=Object.freeze([
   "client/web/test/agent-tools.test.ts",
   "client/web/test/purchase-experience-journey.test.ts"
 ]);
-const serverIntegrationTest="scripts/fixtures/personal-foundation-mcp.test.ts";
+const serverIntegrationTests=[
+  "scripts/fixtures/personal-foundation-mcp.test.ts",
+  "scripts/fixtures/kitchen-records-skill.test.ts"
+];
 const toolsTest="scripts/test/workspace-tools.test.mjs";
 
 export function parseTestScope(args){
@@ -37,8 +40,10 @@ export function selectTestFiles(scope,root=workspaceRoot){
     for(const path of crossSideIntegrationTests)if(!existsSync(join(root,path)))throw new Error(`Integration test is missing: ${path}`);
   }
   if(scope!=="client"){
-    if(!existsSync(join(root,serverIntegrationTest)))throw new Error(`Integration test is missing: ${serverIntegrationTest}`);
-    tests.push(serverIntegrationTest);
+    for(const path of serverIntegrationTests){
+      if(!existsSync(join(root,path)))throw new Error(`Integration test is missing: ${path}`);
+      tests.push(path);
+    }
   }
   const selected=scope==="client"?tests.filter(path=>!crossSideIntegrationTests.includes(path)):tests;
   if(existsSync(join(root,toolsTest)))selected.push(toolsTest);

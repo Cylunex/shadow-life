@@ -75,3 +75,10 @@ Losna 的 Life 接入默认 `transport: "skill"`，`command` 指向本 skill 的
 上传仅保存原件，不导入账单、不解析文件、不创建资料记录，也不自动发送 Bot 消息。
 相同原件重试使用 Life 已有的内容身份去重。Bot 负责把回执绑定到明确的聊天入口；
 失败回执不能当成“已上传”。该入口只注册到 skill CLI，不新增 MCP 工具或数据库合同。
+
+
+## 在对话中引用原生活记录
+
+原生卡片绑定 Life 数据空间、业务类型和记录编号。消费售后可通过 `money.return_cases` 按 `case_id` 定位，训练计划可通过 `health.records` 按 `id` 定位，厨房使用 `life.kitchen_record`。计划餐次和购物项还需核对父记录编号。
+
+卡片客户端通过 skill 的 `source` 核对数据空间，按已授权目录的 `shadow.life/workflow-cards` 标记调用 `call-scoped`。聊天内选择这些记录时使用目录标记 `shadow.life/card-list` 及独立的 `list-scoped` 操作。两侧读数使用同一份凭据，返回前再次校验来源。普通记事和设备写入继续使用原命令和回执。

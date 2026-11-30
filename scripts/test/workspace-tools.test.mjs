@@ -55,9 +55,9 @@ test("scoped test selection keeps every integration in all and isolates both ind
   const all=selectTestFiles("all",root),server=selectTestFiles("server",root),client=selectTestFiles("client",root);
   assert.ok(server.length&&client.length&&all.length);
   for(const path of crossSideIntegrationTests){assert.ok(all.includes(path));assert.ok(!client.includes(path));assert.ok(!server.includes(path));}
-  assert.ok(all.includes("scripts/fixtures/personal-foundation-mcp.test.ts"));
-  assert.ok(server.includes("scripts/fixtures/personal-foundation-mcp.test.ts"));
-  assert.ok(!client.includes("scripts/fixtures/personal-foundation-mcp.test.ts"));
+  for(const path of ["scripts/fixtures/personal-foundation-mcp.test.ts","scripts/fixtures/kitchen-records-skill.test.ts"]){
+    assert.ok(all.includes(path));assert.ok(server.includes(path));assert.ok(!client.includes(path));
+  }
   const mcpTests=all.filter(path=>path.startsWith("server/mcp/test/"));
   assert.ok(mcpTests.length);
   for(const path of mcpTests)assert.ok(server.includes(path),`${path} must be covered by server tests`);

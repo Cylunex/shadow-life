@@ -50,10 +50,10 @@ export interface TransactionStore {
   insertOutbox(value: { id: string; subjectId: string; eventType: string; aggregateId: string; payload: unknown }): Promise<void>;
   getOperationByExecutionId(subjectId: string, executionId: string): Promise<StoredOperation | undefined>;
   listMeals(subjectId:string,options:{limit:number;includeMoney:boolean;includeEvidence?:boolean;occurredOn?:string;asOf?:string;before?:{on:string;at:string;id:string}}):Promise<{items:readonly (MealView&{_page_at:string})[];hasMore:boolean;asOf:string}>;
-  foodCatalog(subjectId:string,query:string|undefined,limit:number):Promise<unknown>;
+  foodCatalog(subjectId:string,query:string|undefined,limit:number,recipeId?:string):Promise<unknown>;
   summarizeMoney(subjectId: string, period?:string): Promise<MoneySummary>;
   executeDomainWrite(value: { subjectId: string; command: UniversalCommandEnvelope; context?: RequestContext; nextId(type: string): string }): Promise<{ resources: ExecutionResult["resources"]; actualValues: ExecutionResult["actual_values"]; warnings?: string[] }>;
-  listDomain(subjectId:string,domain:"money"|"health"|"travel"|"library",options:{view?:"events"|"facts";includePurchase?:boolean;query?:string;period?:string;currency?:string;entryType?:string;itemTypes?:string[];on?:string;category?:string;orderByOccurrence?:boolean;limit:number;asOf?:string;before?:{on?:string;at:string;kind:string;id:string}}):Promise<{items:readonly DomainRecordPageItem[];hasMore:boolean;asOf:string}>;
+  listDomain(subjectId:string,domain:"money"|"health"|"travel"|"library",options:{id?:string;view?:"events"|"facts";includePurchase?:boolean;query?:string;period?:string;currency?:string;entryType?:string;itemTypes?:string[];on?:string;category?:string;orderByOccurrence?:boolean;limit:number;asOf?:string;before?:{on?:string;at:string;kind:string;id:string}}):Promise<{items:readonly DomainRecordPageItem[];hasMore:boolean;asOf:string}>;
   captureCompletion?(subjectId:string,name:string,input:unknown,context:RequestContext):Promise<unknown>;
   captureWorkspace?(subjectId:string,input:{date:string;time_zone:string;recordings_before_id?:string|undefined},canReadMeals?:boolean):Promise<unknown>;
   activitySource?(subjectId:string,id:string):Promise<unknown>;
@@ -123,7 +123,7 @@ export interface TransactionStore {
   lifeReviews(subjectId:string,limit:number,authorizedDomains:readonly string[],id?:string):Promise<unknown>;
   lifeProjects(subjectId:string,state:string|undefined,limit:number,authorizedKinds:readonly string[],id?:string):Promise<unknown>;
   planningAgenda(subjectId:string,input:{fromOn:string;toOnExclusive:string;timeZone:string;limit:number;includeProjects:boolean;includeMoney:boolean;includeHealth:boolean}):Promise<{items:readonly PlanningAgendaItem[];truncated:boolean;asOf:string}>;
-  mealPlanning(subjectId:string,limit:number):Promise<unknown>;
+  mealPlanning(subjectId:string,limit:number,exact?:{kind:"meal_plan"|"shopping_list"|"food_stock_lot";id:string},day?:{date:string;after?:string|undefined}):Promise<unknown>;
   purchaseItems(subjectId:string,query:string|undefined,limit:number):Promise<unknown>;
   foreignEntries(subjectId:string,tripId:string|undefined,limit:number,includeTrip:boolean,settlementState?:"pending"|"settled"):Promise<unknown>;
   agentPersonalContext(subjectId:string,aliasKinds:readonly string[],includeMealTemplates:boolean):Promise<{aliases:readonly Record<string,unknown>[];mealTemplates:readonly Record<string,unknown>[]}>;

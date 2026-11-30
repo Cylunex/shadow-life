@@ -78,6 +78,7 @@ test("wrong mode, malformed input, profile bypass and nested dispatcher never re
     ["life.command", { ...command, capability: "life.today", input: {} }],
     ["life.command", { ...command, command_id: "bad" }],
     ["life.command", { ...command, input: { ...command.input, amount: "not-money" } }],
+    ["life.query", { capability: "life.kitchen_record", input: {kind:"recipe",id:"recipe_example"} }],
     ["life.query", { capability: "constructor", input: {} }],
     ["life.query", { capability: "life.query", input: {} }],
     ["life.command", { ...command, capability: "health.ingest_raw" }],

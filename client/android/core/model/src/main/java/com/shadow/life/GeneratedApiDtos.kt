@@ -2616,6 +2616,8 @@ data class MealPlanningResultDtoShoppingListsEntry(
 
 @Serializable
 data class MealPlanningResultDto(
+  @SerialName("plan_date") val planDate: String? = null,
+  @SerialName("next_plan_id") val nextPlanId: String? = null,
   @SerialName("stock_attention") val stockAttention: MealPlanningResultDtoStockAttention? = null,
   @SerialName("meal_plans") val mealPlans: List<MealPlanningResultDtoMealPlansEntry>,
   @SerialName("stock_lots") val stockLots: List<MealPlanningResultDtoStockLotsEntry>,

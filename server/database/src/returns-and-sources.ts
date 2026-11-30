@@ -7,6 +7,10 @@ type Write=Parameters<TransactionStore["executeDomainWrite"]>[0];
 
 export async function saveReturnCase(db:Database,{subjectId,command,nextId}:Write):ReturnType<TransactionStore["executeDomainWrite"]>{
   const v=saveReturnCaseSchema.parse(command.input);
+  // Match the original expense lock used by refund corrections and voids, before taking the purchase lock.
+  await db.execute(sql`select pg_advisory_xact_lock(hashtextextended('refund-balance:' || p.subject_id || ':' || e.id,4))
+    from purchase_items i join purchases p on p.id=i.purchase_id join money_entries e on e.record_id=p.record_id
+    where i.id=${v.purchase_item_id} and p.subject_id=${subjectId} and e.subject_id=p.subject_id and e.entry_type='expense'`);
   const item=(await db.execute<{record_id:string}>(sql`select p.record_id from purchases p join purchase_items i on i.purchase_id=p.id
     join consumption_records r on r.id=p.record_id where i.id=${v.purchase_item_id} and p.subject_id=${subjectId} and p.currency=${v.currency}
     and r.state='confirmed' and i.detail_role<>'folded_summary' for update of p`)).rows[0];
@@ -14,18 +18,27 @@ export async function saveReturnCase(db:Database,{subjectId,command,nextId}:Writ
   const id=v.case_id??nextId("returncase");
   const prior=(await db.execute<{revision:number}>(sql`select revision from return_cases where id=${id} and subject_id=${subjectId} and purchase_item_id=${v.purchase_item_id} for update`)).rows[0];
   if(prior?.revision!==v.expected_revision)throw conflict("售后事项已更新或不可用");
-  for(const allocation of v.allocations){
+  const allocations=v.allocation_changes??v.allocations;
+  for(const allocation of allocations){
     const valid=await db.execute(sql`select f.refund_entry_id from active_purchase_refunds f where f.subject_id=${subjectId} and f.record_id=${item.record_id}
-      and f.refund_entry_id=${allocation.refund_entry_id} and f.currency=${v.currency} and f.amount-coalesce((select sum(a.amount) from return_allocations a
-      where a.refund_entry_id=f.refund_entry_id and a.case_id<>${id}),0)>=${allocation.amount}::numeric`);
+      and f.refund_entry_id=${allocation.refund_entry_id} and f.currency=${v.currency} and (${allocation.amount}::numeric=0 or f.amount-coalesce((select sum(a.amount) from return_allocations a
+      where a.refund_entry_id=f.refund_entry_id and a.case_id<>${id}),0)>=${allocation.amount}::numeric)`);
     if(!valid.rowCount)throw conflict("待分配金额超出已到账且属于本单的退款余额");
   }
   const revision=(prior?.revision??0)+1;
   await db.execute(sql`insert into return_cases(id,subject_id,purchase_item_id,currency,expected_amount,returned_on,note,revision)
     values(${id},${subjectId},${v.purchase_item_id},${v.currency},${v.expected_amount},${v.returned_on??null},${v.note??null},${revision})
     on conflict(id) do update set expected_amount=excluded.expected_amount,returned_on=excluded.returned_on,note=excluded.note,revision=excluded.revision`);
-  await db.execute(sql`delete from return_allocations where case_id=${id}`);
-  for(const a of v.allocations)await db.execute(sql`insert into return_allocations(case_id,refund_entry_id,amount) values(${id},${a.refund_entry_id},${a.amount})`);
+  if(!v.allocation_changes){
+    // Older clients replace the visible set. Never delete a historical allocation they could not read.
+    await db.execute(sql`delete from return_allocations a using active_purchase_refunds f where a.case_id=${id}
+      and f.refund_entry_id=a.refund_entry_id and f.record_id=${item.record_id} and f.subject_id=${subjectId} and f.currency=${v.currency}`);
+  }
+  for(const a of allocations){
+    if(/^0(?:\.0+)?$/u.test(a.amount))await db.execute(sql`delete from return_allocations where case_id=${id} and refund_entry_id=${a.refund_entry_id}`);
+    else await db.execute(sql`insert into return_allocations(case_id,refund_entry_id,amount) values(${id},${a.refund_entry_id},${a.amount})
+      on conflict(case_id,refund_entry_id) do update set amount=excluded.amount`);
+  }
   return {resources:[{type:"return_case",id,revision}],actualValues:{case_id:id,revision}};
 }
 export async function returnCases(db:Database,subject:string,v:ReturnType<typeof returnCasesInputSchema.parse>,_effects:ReadonlySet<string>){
@@ -36,9 +49,27 @@ export async function returnCases(db:Database,subject:string,v:ReturnType<typeof
       'allocated',coalesce(a.amount,0)::text,'available',(f.amount-coalesce((select sum(o.amount) from return_allocations o where o.refund_entry_id=f.refund_entry_id and o.case_id<>c.id),0))::text)
       order by f.refund_entry_id),'[]') refunds from active_purchase_refunds f left join return_allocations a on a.case_id=c.id and a.refund_entry_id=f.refund_entry_id
       where f.record_id=p.record_id and f.subject_id=c.subject_id and f.currency=c.currency) ref
-    where c.subject_id=${subject} ${v.purchase_item_id?sql`and i.id=${v.purchase_item_id}`:sql` `}
+    where c.subject_id=${subject} ${v.case_id?sql`and c.id=${v.case_id}`:sql` `} ${v.purchase_item_id?sql`and i.id=${v.purchase_item_id}`:sql` `}
     order by c.id offset ${v.offset} limit ${v.limit+1}`);
-  return {items:result.rows.slice(0,v.limit),next_offset:result.rows.length>v.limit?v.offset+v.limit:null};
+  const items=result.rows.slice(0,v.limit);
+  if(v.case_id && items.length){
+    const row=items[0]!;
+    const inactive=await db.execute(sql`select a.refund_entry_id,a.amount::text allocated from return_allocations a
+      join return_cases c on c.id=a.case_id and c.subject_id=${subject}
+      join money_entries original_allocation on original_allocation.id=a.refund_entry_id and original_allocation.subject_id=c.subject_id
+      where c.id=${v.case_id} and not exists(select 1 from active_purchase_refunds f
+        where f.subject_id=c.subject_id and f.record_id=${row.record_id} and f.currency=c.currency and f.refund_entry_id=a.refund_entry_id)
+      order by a.refund_entry_id`);
+    row.inactive_allocations=inactive.rows;
+    const history=await db.execute<{revision:number;recorded_at:string}>(sql`select (result->'actual_values'->>'revision')::int revision,
+        to_char(created_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') recorded_at from operations
+      where subject_id=${subject} and capability='money.save_return_case' and result->'actual_values'->>'case_id'=${v.case_id}
+        and (result->'actual_values'->>'revision')::int <= ${row.revision}
+        ${v.history_before_revision?sql`and (result->'actual_values'->>'revision')::int < ${v.history_before_revision}`:sql` `}
+      order by revision desc limit 26`);
+    return {items,next_offset:null,history:history.rows.slice(0,25),next_history_before_revision:history.rows.length>25?history.rows[24]!.revision:null};
+  }
+  return {items,next_offset:result.rows.length>v.limit?v.offset+v.limit:null};
 }
 export async function consumptionSources(db:Database,subject:string,{record_id}:ReturnType<typeof consumptionSourcesInputSchema.parse>,effects:ReadonlySet<string>){
   const record=(await db.execute<{state:string}>(sql`select state from consumption_records where id=${record_id} and subject_id=${subject}`)).rows[0];
