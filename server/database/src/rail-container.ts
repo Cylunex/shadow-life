@@ -60,8 +60,10 @@ export const storageTree=(subject:string)=>sql`with recursive tree as (select id
 export async function containers(db:Database,subject:string,v:ReturnType<typeof containerQuerySchema.parse>,_effects:ReadonlySet<string>){
   const paths=storageTree(subject);
   const boxes=await db.execute(sql`${paths} select id,label,parent_id,revision,path from tree where true
+    ${v.id?sql`and id=${v.id}`:sql` `}
     ${v.container_id?sql`and ${v.container_id}=any(ids)`:sql` `} ${v.query?sql`and strpos(lower(array_to_string(path,' ')),lower(${v.query}))>0`:sql` `}
     order by path,id offset ${v.offset} limit ${v.limit+1}`);
+  if(v.id)return {containers:boxes.rows,items:[],more_containers:false,more_items:false};
   const items=await db.execute(sql`${paths} select i.id,i.name,i.container_id,i.revision,coalesce(to_jsonb(t.path),i.location_path,
     case when i.location is not null then jsonb_build_array(i.location) else '[]'::jsonb end) path from owned_items i left join tree t on t.id=i.container_id
     where i.subject_id=${subject} ${v.container_id?sql`and ${v.container_id}=any(t.ids)`:sql` `}

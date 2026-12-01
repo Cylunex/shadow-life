@@ -47,7 +47,7 @@ class LifeScreenCaptureService:AccessibilityService(), SensorEventListener {
  }
  private val preferenceWatch=android.content.SharedPreferences.OnSharedPreferenceChangeListener{_,key->
    if(key?.startsWith("payment_auto:")==true){autoCycle.invalidate();automatic?.cancel();automatic=null}
-   if(key?.startsWith("bill_shake:")==true)refreshShake()
+   if(key?.startsWith("bill_shake:")==true || key?.startsWith("capture_app:")==true)refreshShake()
  }
  override fun onCreate(){
    super.onCreate()
@@ -90,11 +90,14 @@ class LifeScreenCaptureService:AccessibilityService(), SensorEventListener {
  private val activityByWindow=linkedMapOf<Int,Pair<String,String>>()
  private fun autoRule(account:String,pkg:String):PaymentAutoRule?=runCatching{
    val value=JSONObject(settings.getString(paymentAutoKey(account,pkg),null)?:return null)
+   val owner=(application as ShadowApp).activeCaptureSession()?.takeIf { it.accountId==account } ?:return null
+   if(value.has("life_subject") && (value.optString("life_subject")!=owner.subjectId || value.optString("life_api")!=owner.apiBase))return null
    PaymentAutoRule(value.getString("platform"),value.getString("source_account")).takeIf{it.platform in setOf("wechat","alipay")&&it.sourceAccount.isNotBlank()}
  }.getOrNull()
  private fun unlocked()=getSystemService(PowerManager::class.java).isInteractive&&!getSystemService(KeyguardManager::class.java).isKeyguardLocked
  private fun autoStatus(account:String,message:String){PaymentAutoStatus.accountId=account;PaymentAutoStatus.message=message}
  private fun schedulePaymentRead(account:String,pkg:String,window:Int){
+   val owner=(application as ShadowApp).activeCaptureSession()?.takeIf { it.accountId==account }?:return
    val rule=autoRule(account,pkg)?:return
    val target="$account:$pkg:$window"
    val token=autoCycle.select(target)
@@ -105,18 +108,18 @@ class LifeScreenCaptureService:AccessibilityService(), SensorEventListener {
      // Read a finite number of frames even under a constant burst of content events.
      for(wait in listOf(120L,250L,550L,1000L)){
        delay(wait)
-       if(!autoCycle.current(target,token)||(application as ShadowApp).activeCaptureSession()?.accountId!=account||autoRule(account,pkg)!=rule||!unlocked())return@launch
+       if(!autoCycle.current(target,token)||!(application as ShadowApp).activeCaptureSession().sameCaptureOwner(owner)||autoRule(account,pkg)!=rule||!unlocked())return@launch
        val activity=activityByWindow[window]?.takeIf{it.first==pkg}?.second?:""
        val text=readPaymentFrame(pkg,window)?:continue
-       if(!autoCycle.current(target,token)||(application as ShadowApp).activeCaptureSession()?.accountId!=account||autoRule(account,pkg)!=rule||!unlocked())return@launch
+       if(!autoCycle.current(target,token)||!(application as ShadowApp).activeCaptureSession().sameCaptureOwner(owner)||autoRule(account,pkg)!=rule||!unlocked())return@launch
        val result=paymentResultPage(pkg,activity,text,rule)?:continue
        val marker="payment_seen:$account:${result.identity}:${if(result.complete)"complete" else paymentCaptureHash(text)}"
        if(settings.contains(marker)){collected=true;if(result.complete){autoStatus(account,"这笔付款已处理，未重复提交");return@launch};continue}
        if(!autoCycle.current(target,token)||autoRule(account,pkg)!=rule)return@launch
        try{
          // The captured frame is immutable once it is in the encrypted queue.
-         savePage(application as ShadowApp,account,pkg,text,false,rule);collected=true
-         if((application as ShadowApp).activeCaptureSession()?.accountId!=account)return@launch
+         savePage(application as ShadowApp,owner,pkg,text,false,rule);collected=true
+         if(!(application as ShadowApp).activeCaptureSession().sameCaptureOwner(owner))return@launch
          val editor=settings.edit().putLong(marker,System.currentTimeMillis())
          settings.all.filterKeys{it.startsWith("payment_seen:$account:")}.entries.sortedBy{(it.value as? Long)?:0}.dropLast(255).forEach{editor.remove(it.key)}
          editor.apply()
@@ -137,8 +140,8 @@ class LifeScreenCaptureService:AccessibilityService(), SensorEventListener {
 
  private fun refreshShake(){
    if(active!==this)return
-   val account=(application as ShadowApp).activeCaptureSession()?.accountId
-   val enabled=account!=null && settings.all.any{(key,value)->key.startsWith("bill_shake:$account:")&&value==true}
+   val owner=(application as ShadowApp).activeCaptureSession();val account=owner?.accountId
+   val enabled=owner!=null && CaptureAppPermissions.shakePackages.any{CaptureAppPermissions.shake(this,owner,it)}
    if(!enabled){
      listen(null);if(foreground){stopForeground(STOP_FOREGROUND_REMOVE);foreground=false}
      BillShakeStatus.message="摇一摇未开启";return
@@ -184,7 +187,8 @@ class LifeScreenCaptureService:AccessibilityService(), SensorEventListener {
    if(!BillShakeStatus.sampling){BillShakeStatus.sampling=true;BillShakeStatus.message="已收到传感器数据，可摇动测试"}
    if(!shaken)return
    val app=application as ShadowApp
-   if(app.activeCaptureSession()?.accountId!=account || !unlocked()){refreshShake();return}
+   val owner=app.activeCaptureSession()
+   if(owner==null || owner.accountId!=account || !unlocked()){refreshShake();return}
    val root=rootInActiveWindow
    val pkg=root?.packageName?.toString()
    android.util.Log.i("LifeShake","Gesture recognized; source=${pkg?:"unavailable"}")
@@ -192,7 +196,7 @@ class LifeScreenCaptureService:AccessibilityService(), SensorEventListener {
    if(pkg==null){root?.recycle();feedback("已识别摇动，但当前页面不可读取，请打开单笔账单详情");return}
    if(pkg !in billPlatforms){
      root.recycle();if(takeoutWork?.isActive==true)return
-     if(!settings.getBoolean(shakeKey(account,pkg),false)){
+     if(!CaptureAppPermissions.shake(this,owner,pkg)){
        if(pkg in takeoutPackages)feedback("此应用的摇一摇尚未开启，请到 Life「订单 → 摇一摇与自动记账设置」选择此应用并打开开关")
        return
      }
@@ -201,18 +205,18 @@ class LifeScreenCaptureService:AccessibilityService(), SensorEventListener {
      takeoutWork=scope.launch(Dispatchers.Main){try{
        // Let the short toast disappear before capturing the order's pixels.
        delay(2200)
-       collectTakeoutOrder(account,pkg);feedback(BillShakeStatus.message)
+       collectTakeoutOrder(owner,pkg);feedback(BillShakeStatus.message)
      }catch(e:TimeoutCancellationException){feedback("订单采集超时，请使用系统长截图分享给 Life")}catch(e:CancellationException){throw e}catch(e:Exception){feedback(e.message?:"订单采集未完成，请分享长截图")}}
      return
    }
-   if(pkg !in billPlatforms || !settings.getBoolean(shakeKey(account,pkg),false)){root.recycle();return}
+   if(pkg !in billPlatforms || !CaptureAppPermissions.shake(this,owner,pkg)){root.recycle();return}
    val text=readCapturePage(root,billOnly=true)
    if(text==null || !resemblesBillDetail(text)){
      feedback("已识别摇动，未读到单笔账单详情；请点进一笔账单并展开交易号");return
    }
    feedback("已识别摇动，正在收录账单")
    scope.launch(Dispatchers.Main){
-     try{savePage(app,account,pkg,text,true)}
+     try{savePage(app,owner,pkg,text,true)}
      catch(e:CancellationException){throw e}catch(_:Exception){feedback("账单未保存，请回 Life 检查登录与存储")}
    }
  }
@@ -238,25 +242,28 @@ class LifeScreenCaptureService:AccessibilityService(), SensorEventListener {
    }
    if(pkg==packageName)return
    if(autoRule(session.accountId,pkg)!=null){schedulePaymentRead(session.accountId,pkg,window);return}
-   if(!settings.getStringSet("screen_packages_${session.accountId}",emptySet()).orEmpty().contains(pkg))return
+   if(!CaptureAppPermissions.screen(this@LifeScreenCaptureService,session,pkg))return
    if(pending?.isActive==true)return
    pending=scope.launch(Dispatchers.Main){
      delay(700)
-     if(app.activeCaptureSession()?.accountId!=session.accountId||!unlocked())return@launch
-     if(!settings.getStringSet("screen_packages_${session.accountId}",emptySet()).orEmpty().contains(pkg))return@launch
+     if(!app.activeCaptureSession().sameCaptureOwner(session)||!unlocked())return@launch
+     if(!CaptureAppPermissions.screen(this@LifeScreenCaptureService,session,pkg))return@launch
      val root=rootInActiveWindow?:return@launch
      if(root.packageName?.toString()!=pkg){root.recycle();return@launch}
      val text=readCapturePage(root)?:return@launch
-     try{savePage(app,session.accountId,pkg,text,false)}catch(e:CancellationException){throw e}catch(_:Exception){/* A later page event can retry. */}
+     try{savePage(app,session,pkg,text,false)}catch(e:CancellationException){throw e}catch(_:Exception){/* A later page event can retry. */}
    }
  }
 
- private suspend fun savePage(app:ShadowApp,account:String,name:String,text:String,shaken:Boolean,paymentRule:PaymentAutoRule?=null):Unit=enqueueLock.withLock {
-   if(app.activeCaptureSession()?.accountId!=account)return
+ private suspend fun savePage(app:ShadowApp,owner:ProductSession,name:String,text:String,shaken:Boolean,paymentRule:PaymentAutoRule?=null):Unit=enqueueLock.withLock {
+   if(!app.activeCaptureSession().sameCaptureOwner(owner))return
+   if(shaken && !CaptureAppPermissions.shake(this,owner,name))return
+   if(!shaken && paymentRule==null && !CaptureAppPermissions.screen(this,owner,name))return
+   val account=owner.accountId
    if(paymentRule!=null&&(autoRule(account,name)!=paymentRule||!unlocked()))throw CancellationException("付款识别已关闭")
    val now=Instant.now()
    fun hash(value:String)=MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).joinToString(""){"%02x".format(it)}
-   val contentHash=hash(text);val key="$account:$name:${if(paymentRule!=null)"automatic" else if(shaken)"expense" else "observe"}"
+   val contentHash=hash(text);val key="${owner.subjectId}:${owner.apiBase}:$account:$name:${if(paymentRule!=null)"automatic" else if(shaken)"expense" else "observe"}"
    val previous=last[key]
    if(previous!=null&&previous.first==contentHash&&now.epochSecond-previous.second<600){
      if(shaken)feedback("这页账单近期已提交记账，回 Life 首页「最近信息」查看")
@@ -265,7 +272,7 @@ class LifeScreenCaptureService:AccessibilityService(), SensorEventListener {
    val digest=hash("$name:${now.toEpochMilli()}:$text")
    val item=JSONObject().put("source_id","screen_$digest").put("kind","screen_text").put("title",if(paymentRule!=null)"付款自动识别 · "+(if(paymentRule.platform=="wechat")"微信" else "支付宝") else if(shaken)"摇一摇补记 · "+(if(billPlatforms[name]=="wechat")"微信" else "支付宝") else text.lineSequence().first().take(200)).put("text",text).put("app_package",name).put("started_at",now.toString()).put("ended_at",now.toString()).put("time_zone",ZoneId.systemDefault().id)
    if(paymentRule!=null)item.put("payment_context",JSONObject().put("platform",paymentRule.platform).put("source_account",paymentRule.sourceAccount).put("trigger","payment_success"))
-   app.enqueueActivities(this,JSONArray().put(item),account,recordExpenses=shaken||paymentRule!=null)
+   app.enqueueActivities(this,JSONArray().put(item),account,recordExpenses=shaken||paymentRule!=null,expectedOwner=owner)
    last[key]=contentHash to now.epochSecond;if(last.size>50)last.remove(last.keys.first())
    if(shaken && app.activeCaptureSession()?.accountId==account)feedback("账单已提交记账，完整已支付账单会记为消费；回首页查看结果")
  }

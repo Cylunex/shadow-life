@@ -39,7 +39,7 @@ export async function saveIntervalOccurrence(database:Database,{subjectId,comman
   return {resources:[{type:"interval_occurrence",...row}],actualValues:{event_id:v.event_id,occurrence_id:row.id,revision:row.revision}};
 }
 
-export async function readIntervals(database:Database,subjectId:string,v:IntervalQuery,canReadCards:boolean,canReadItems:boolean){
+export async function readIntervals(database:Database,subjectId:string,v:IntervalQuery,canReadCards:boolean,canReadItems:boolean,occurrenceId?:string){
   const defs=await database.execute<{id:string}>(sql`select id,name,archived,revision from interval_events where subject_id=${subjectId}
     ${v.event_id?sql`and id=${v.event_id}`:sql` `} ${v.after_id?sql`and id>${v.after_id}`:sql` `}
     order by id limit ${v.limit+1}`);
@@ -61,7 +61,7 @@ export async function readIntervals(database:Database,subjectId:string,v:Interva
       from visible where effective_on<=${v.as_of}::date
     ) select id,event_id,note,revision,source_kind,source_id,occurred_at,time_zone,effective_on::text occurred_on,
       interval_days,${v.as_of}::date-effective_on days_ago,total from ranked
-      where seq>${v.offset} and seq<=${v.offset+v.history_limit} order by event_id,seq`);
+      where ${occurrenceId ? sql`id=${occurrenceId}` : sql`seq>${v.offset} and seq<=${v.offset+v.history_limit}`} order by event_id,seq`);
   return {events:events.map(e=>{const found=details.rows.filter(r=>r.event_id===e.id);
     return {...e,history:found.map(({event_id,total,...r})=>r),more_history:(found[0]?.total??0)>v.offset+found.length};
   }),next:defs.rows.length>events.length?events.at(-1)!.id:null};

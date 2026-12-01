@@ -1,3 +1,8 @@
+import { assistantRecordInputSchema,assistantRecordResultSchema } from "./assistant-record.js";
+import { moneyPlanningRecordInputSchema,moneyPlanningRecordResultSchema } from "./schemas.js";
+import { captureRecordInputSchema,captureRecordResultSchema } from "./capture-suite-schemas.js";
+import { recordPartInputSchema, recordPartResultSchema, recordPartEffects } from "./record-part.js";
+import { travelRecordInputSchema,travelRecordResultSchema } from "./travel-record.js";
 import { kitchenRecordInputSchema, kitchenRecordResultSchema } from "./schemas.js";
 import { moneyImportRulesInputSchema, moneyImportRulesResultSchema } from "./schemas.js";
 import { captureCompletionWrites,captureCompletionQueries } from "./capture-completion-schemas.js";
@@ -126,6 +131,7 @@ type DomainCapabilityName=keyof typeof captureCompletionWrites|keyof typeof capt
   "life.capture_policy"|
   "life.capture_screenshot"|
   "life.capture_search"|
+  "life.capture_record"|
   "life.capture_workspace"|
   "life.claim_recording"|
   "life.classify_activity"|
@@ -205,6 +211,7 @@ type DomainCapabilityName=keyof typeof captureCompletionWrites|keyof typeof capt
   "money.import_review"|
   "money.import_rules"|
   "money.planning"|
+  "money.planning_record"|
   "money.record_consumable_use"|
   "money.record_entry"|
   "money.record_foreign_entry"|
@@ -238,6 +245,9 @@ type DomainCapabilityName=keyof typeof captureCompletionWrites|keyof typeof capt
   "travel.create_trip"|
   "travel.export"|
   "travel.get_visit"|
+  "life.record_part"|
+  "life.assistant_record"|
+  "travel.get_record"|
   "travel.get_trip"|
   "travel.import_track"|
   "travel.preview_portable"|
@@ -318,6 +328,7 @@ const domainCapabilityRegistry:Record<DomainCapabilityName,DomainCapability> = {
   "life.set_order_capture":{...write("life.set_order_capture","按应用配置明确的平台账号范围和自动关联／记账规则。",orderCaptureRuleSchema,["library.item.write","money.entry.write","life.purchase.write"]),resolveEffects:(input:unknown)=>orderCaptureRuleSchema.parse(input).auto_accounting?["library.item.write","money.entry.write","life.purchase.write"]:["library.item.write"]},
   "life.generate_activity_review":write("life.generate_activity_review","按日、周、月生成来源可追溯的采集回顾，含十分钟与小时层级。",activityReviewInputSchema,["library.item.write","library.item.read"]),
   "life.activity_source":{name:"life.activity_source",description:"读取一条本人仍可见的采集原文与地点精度，用于回顾来源回溯。",inputSchema:activityActionInputSchema,commandSchema:activityActionInputSchema,resultSchema:activitySourceResultSchema,possibleEffects:["library.item.read"] as const,idempotency:"not-applicable" as const,statusQuery:"operations.get",resolveEffects:()=>["library.item.read"] as const},
+  "life.capture_record":{name:"life.capture_record",description:"按编号读取本人仍可见的录音原段、转写或合并订单与其来源。",inputSchema:captureRecordInputSchema,commandSchema:captureRecordInputSchema,resultSchema:captureRecordResultSchema,possibleEffects:["library.item.read"] as const,idempotency:"not-applicable" as const,statusQuery:"operations.get",resolveEffects:()=>["library.item.read"] as const},
   "life.capture_workspace":{name:"life.capture_workspace",description:"按日分列原始图片凭据与获准读取的正式餐次，读取录音、转写、订单与分层回顾。",inputSchema:captureDateSchema,commandSchema:captureDateSchema,resultSchema:captureWorkspaceResultSchema,possibleEffects:["library.item.read"] as const,idempotency:"not-applicable" as const,statusQuery:"operations.get",resolveEffects:()=>["library.item.read"] as const},
   "life.delete_activity":write("life.delete_activity","删除采集记录并保留来源删除标记，重传不恢复；用户另存的资料保留。",activityActionInputSchema,["library.item.write"]),
   "life.archive_activity":write("life.archive_activity","将采集材料另存为一份可检索资料，重复归档返回同一份。",activityActionInputSchema,["library.item.write"]),
@@ -399,7 +410,7 @@ const domainCapabilityRegistry:Record<DomainCapabilityName,DomainCapability> = {
   "library.saved_filters":{name:"library.saved_filters",description:"读取个人命名筛选，用 query 打开当前资料检索。",inputSchema:savedFiltersInputSchema,commandSchema:savedFiltersInputSchema,resultSchema:savedFiltersResultSchema,possibleEffects:["library.item.read"] as const,idempotency:"not-applicable" as const,statusQuery:"operations.get",resolveEffects:()=>["library.item.read"] as const},
   "travel.diary":{name:"travel.diary",description:"按日期和顺序回看本人的旅行小记及当前可见材料。",inputSchema:tripDiaryInputSchema,commandSchema:tripDiaryInputSchema,resultSchema:tripDiaryResultSchema,possibleEffects:["travel.trip.read"] as const,idempotency:"not-applicable" as const,statusQuery:"operations.get",resolveEffects:()=>["travel.trip.read"] as const},
   "life.remember_merchant_dish":{...write("life.remember_merchant_dish","按门店复用食品编号并追加出处，可记档口价目、主食固定费与生效期。",rememberMerchantDishSchema,["life.meal.write","life.meal.read","library.item.read","agent.run"]),resolveEffects:(raw:unknown)=>{const v=rememberMerchantDishSchema.parse(raw);return ["life.meal.write",...(!v.merchant?["agent.run"]:[]),...(v.evidence.kind==="meal_intake"?["life.meal.read"]:v.evidence.kind==="menu_photo"?["library.item.read"]:[])];}},
-  "life.merchant_menu":{name:"life.merchant_menu",description:"分页查门店菜品与摄入可用的 food ID；browse=1 查看门店目录与外卖，stats=1 按全部或指定门店、菜名分页统计近 30 天实吃菜品和不同餐次数。",inputSchema:merchantMenuInputSchema,commandSchema:merchantMenuInputSchema,resultSchema:merchantMenuResultSchema,possibleEffects:["life.meal.read","agent.run"] as const,idempotency:"not-applicable" as const,statusQuery:"operations.get",resolveEffects:(raw:unknown)=>{const input=merchantMenuInputSchema.parse(raw);return input.merchant||input.browse||input.stats?["life.meal.read"]:["life.meal.read","agent.run"]}},
+  "life.merchant_menu":{name:"life.merchant_menu",description:"分页查门店菜品与摄入可用的 food ID；browse=1 查看门店目录与外卖，stats=1 按全部或指定门店、菜名分页统计近 30 天实吃菜品和不同餐次数。",inputSchema:merchantMenuInputSchema,commandSchema:merchantMenuInputSchema,resultSchema:merchantMenuResultSchema,possibleEffects:["life.meal.read","agent.run"] as const,idempotency:"not-applicable" as const,statusQuery:"operations.get",resolveEffects:(raw:unknown)=>{const input=merchantMenuInputSchema.parse(raw);return input.food_id||input.merchant||input.browse||input.stats?["life.meal.read"]:["life.meal.read","agent.run"]}},
   "money.save_return_case":write("money.save_return_case","跟踪购买行的预计退款和寄回日期，将已关联的实际到账退款分配给售后事项。",saveReturnCaseSchema,["money.entry.write", "money.entry.read"]),
   "money.return_cases":{name:"money.return_cases",description:"查看购买行的售后、退款到账与差额。",inputSchema:returnCasesInputSchema,commandSchema:returnCasesInputSchema,resultSchema:returnCasesResultSchema,possibleEffects:["money.entry.read"] as const,idempotency:"not-applicable" as const,statusQuery:"operations.get",resolveEffects:()=>["money.entry.read"] as const},
   "money.consumption_sources":{name:"money.consumption_sources",description:"从消费记录追溯入账来源、导入候选、疑似重复及安卓订单冲突。",inputSchema:consumptionSourcesInputSchema,commandSchema:consumptionSourcesInputSchema,resultSchema:consumptionSourcesResultSchema,possibleEffects:["money.entry.read"] as const,idempotency:"not-applicable" as const,statusQuery:"operations.get",resolveEffects:()=>["money.entry.read"] as const},
@@ -487,6 +498,7 @@ const domainCapabilityRegistry:Record<DomainCapabilityName,DomainCapability> = {
   "health.trend":{name:"health.trend",description:"按类型读取健康趋势、日期覆盖和来源，不补造缺失点。",inputSchema:healthTrendInputSchema,commandSchema:healthTrendInputSchema,resultSchema:healthTrendResultSchema,possibleEffects:["health.measurement.read"] as const,idempotency:"not-applicable" as const,statusQuery:"operations.get",resolveEffects:()=>["health.measurement.read"] as const},
   "health.sources":{name:"health.sources",description:"读取健康来源、权限状态和按设备/类型的同步状态。",inputSchema:healthSourcesInputSchema,commandSchema:healthSourcesInputSchema,resultSchema:healthSourcesResultSchema,possibleEffects:["health.measurement.read"] as const,idempotency:"not-applicable" as const,statusQuery:"operations.get",resolveEffects:()=>["health.measurement.read"] as const},
   "life.get_record":{name:"life.get_record",description:"按显式分区读取一条用餐、消费、付款或来源聚合；未指定时只返回调用方获准的分区。",inputSchema:lifeRecordInputSchema,commandSchema:lifeRecordInputSchema,resultSchema:lifeRecordResultSchema,possibleEffects:["life.meal.read","money.entry.read"] as const,idempotency:"not-applicable" as const,statusQuery:"operations.get",resolveEffects(input:unknown){const value=lifeRecordInputSchema.parse(input);if(!value.sections)return["life.meal.read","money.entry.read"] as const;return[...(value.sections.some(section=>section!=="money")?["life.meal.read"]:[]),...(value.sections.includes("money")?["money.entry.read"]:[])];}},
+  "money.planning_record":{name:"money.planning_record",description:"按本人记录类型与稳定编号精确读取预算、周期计划、期次、心愿或消耗品；返回所属查询期间与原记录。",inputSchema:moneyPlanningRecordInputSchema,commandSchema:moneyPlanningRecordInputSchema,resultSchema:moneyPlanningRecordResultSchema,possibleEffects:["money.entry.read"] as const,idempotency:"not-applicable" as const,statusQuery:"operations.get",resolveEffects:()=>["money.entry.read"] as const},
   "money.planning":{name:"money.planning",description:"读取一个月的预算、周期事项、消费意向，以及基于当前有效摄入事实重算的可消耗物余量与补货状态。",inputSchema:moneyPlanningInputSchema,commandSchema:moneyPlanningInputSchema,resultSchema:moneyPlanningResultSchema,possibleEffects:["money.entry.read"] as const,idempotency:"not-applicable" as const,statusQuery:"operations.get",resolveEffects:()=>["money.entry.read"] as const},
   "money.import_history":{name:"money.import_history",description:"按平台、账号标签和处理状态分页读取账单导入历史、候选数量与日期覆盖。",inputSchema:moneyImportHistoryInputSchema,commandSchema:moneyImportHistoryInputSchema,resultSchema:moneyImportHistoryResultSchema,possibleEffects:["money.entry.read"] as const,idempotency:"not-applicable" as const,statusQuery:"operations.get",resolveEffects:()=>["money.entry.read"] as const},
   "money.import_file_status":{name:"money.import_file_status",description:"检查账单原件的处理结果、当前入账/跳过/待核对数量及批次，不返回解压密码。",inputSchema:moneyImportFileInputSchema,commandSchema:moneyImportFileInputSchema,resultSchema:moneyImportFileResultSchema,possibleEffects:["money.entry.read"] as const,idempotency:"not-applicable" as const,statusQuery:"operations.get",resolveEffects:()=>["money.entry.read"] as const},
@@ -501,6 +513,9 @@ const domainCapabilityRegistry:Record<DomainCapabilityName,DomainCapability> = {
   "travel.records":{name:"travel.records",description:"分页读取当前主体可见的旅程、预订、行程段、到访、日程和地点。",inputSchema:domainRecordsInputSchema,commandSchema:domainRecordsInputSchema,resultSchema:domainRecordsResultSchema,possibleEffects:["travel.trip.read"] as const,idempotency:"not-applicable" as const,statusQuery:"operations.get",resolveEffects:()=>["travel.trip.read"] as const},
   "travel.get_visit":{name:"travel.get_visit",description:"按编号读取本人未归入旅程的一次实际到访。",inputSchema:resourceDetailInputSchema,commandSchema:resourceDetailInputSchema,resultSchema:standaloneVisitResultSchema,possibleEffects:["travel.trip.read"] as const,idempotency:"not-applicable" as const,statusQuery:"operations.get",resolveEffects:()=>["travel.trip.read"] as const},
   "travel.get_trip":{name:"travel.get_trip",description:"读取可见旅程的完整上下文、日程和成员。",inputSchema:resourceDetailInputSchema,commandSchema:resourceDetailInputSchema,resultSchema:travelTripResultSchema,possibleEffects:["travel.trip.read"] as const,idempotency:"not-applicable" as const,statusQuery:"operations.get",resolveEffects:()=>["travel.trip.read"] as const},
+  "life.record_part":{name:"life.record_part",description:"通过所属资料、次卡或间隔事项读取指定批注或一次使用、发生记录。",inputSchema:recordPartInputSchema,commandSchema:recordPartInputSchema,resultSchema:recordPartResultSchema,possibleEffects:["library.item.read","money.entry.read","life.project.read"] as const,idempotency:"not-applicable" as const,statusQuery:"operations.get",resolveEffects:(input:unknown)=>[recordPartEffects[recordPartInputSchema.parse(input).kind]]},
+  "life.assistant_record":{name:"life.assistant_record",description:"用本人记录编号精确读取一个助手会话、消息、任务、意向或经验。",inputSchema:assistantRecordInputSchema,commandSchema:assistantRecordInputSchema,resultSchema:assistantRecordResultSchema,possibleEffects:["agent.run"] as const,idempotency:"not-applicable" as const,statusQuery:"operations.get",resolveEffects:()=>["agent.run"] as const},
+  "travel.get_record":{name:"travel.get_record",description:"按稳定编号及所属旅程精确回读可见旅行记录。",inputSchema:travelRecordInputSchema,commandSchema:travelRecordInputSchema,resultSchema:travelRecordResultSchema,possibleEffects:["travel.trip.read"] as const,idempotency:"not-applicable" as const,statusQuery:"operations.get",resolveEffects:()=>["travel.trip.read"] as const},
   "travel.workspace":{name:"travel.workspace",description:"读取个人主题地图、地点收集和可见旅程的在途状态。",inputSchema:travelWorkspaceInputSchema,commandSchema:travelWorkspaceInputSchema,resultSchema:travelWorkspaceResultSchema,possibleEffects:["travel.trip.read"] as const,idempotency:"not-applicable" as const,statusQuery:"operations.get",resolveEffects:()=>["travel.trip.read"] as const},
   "travel.export":{name:"travel.export",description:"以脱敏后的 Bundle、GPX 或 ICS 导出可见旅程。",inputSchema:travelExportInputSchema,commandSchema:travelExportInputSchema,resultSchema:travelExportResultSchema,possibleEffects:["travel.trip.read"] as const,idempotency:"not-applicable" as const,statusQuery:"operations.get",resolveEffects:()=>["travel.trip.read"] as const},
   "travel.preview_portable":{name:"travel.preview_portable",description:"只读验证 GPX 或 Travel Bundle 并返回有界摘要，不写入事实。",inputSchema:previewTravelPortableInputSchema,commandSchema:previewTravelPortableInputSchema,resultSchema:previewTravelPortableResultSchema,possibleEffects:["travel.trip.read"] as const,idempotency:"not-applicable" as const,statusQuery:"operations.get",resolveEffects:()=>["travel.trip.read"] as const},

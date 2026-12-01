@@ -13,6 +13,10 @@ test("store menu reuses legacy foods, serializes concurrent enrolment and never 
   const writes=await Promise.all([run("life.remember_merchant_dish",input),run("life.remember_merchant_dish",input)]);
   assert.ok(writes.every(r=>r.actual_values.food_id===old.actual_values.food_id));
   const food=String(old.actual_values.food_id);
+  const exact=await queries.merchantMenu({...context,effects:new Set(["life.meal.read"])},{food_id:food,with_profiles:"1",limit:1});
+  assert.equal(exact.items[0]?.id,food);
+  assert.equal(exact.stall_prices,undefined);
+  assert.deepEqual((await queries.merchantMenu({...context,subjectId:"subject_elsewhere"},{food_id:food,limit:1})).items,[]);
   const meal=await run("life.record_meal",{occurred_on:"2026-11-13",time_zone:"Asia/Shanghai",meal_type:"lunch",
     items:[{name:dish,food_ref_id:food,amount_g:"52",estimate:true,evidence_note:"当餐估重"}]});
   const meal_id=String(meal.actual_values.meal_id);

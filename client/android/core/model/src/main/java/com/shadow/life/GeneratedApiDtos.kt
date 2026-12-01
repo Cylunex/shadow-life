@@ -4025,7 +4025,9 @@ data class CaptureWorkspaceResultDtoRulesEntry(
   @SerialName("platform") val platform: CaptureWorkspaceResultDtoRulesEntryPlatform,
   @SerialName("source_account") val sourceAccount: String,
   @SerialName("enabled") val enabled: Boolean,
-  @SerialName("auto_accounting") val autoAccounting: Boolean
+  @SerialName("auto_accounting") val autoAccounting: Boolean,
+  @SerialName("id") val id: String? = null,
+  @SerialName("revision") val revision: Long? = null
 )
 
 @Serializable

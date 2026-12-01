@@ -37,7 +37,8 @@ private suspend fun AccessibilityService.orderSwipeForward(width:Int,height:Int)
  if(!submitted&&c.isActive)c.resume(false)
 }
 /** An intentional shake starts a bounded session. Only explicit finish enqueues the captured material. */
-internal suspend fun LifeScreenCaptureService.collectTakeoutOrder(account:String,pkg:String)=withContext(Dispatchers.Main){
+internal suspend fun LifeScreenCaptureService.collectTakeoutOrder(owner:ProductSession,pkg:String)=withContext(Dispatchers.Main){
+ val account=owner.accountId
  val app=application as ShadowApp
  val initial=rootInActiveWindow?:error("当前页面不可读取");val window=initial.windowId;initial.recycle()
  val bounds=if(Build.VERSION.SDK_INT>=30)getSystemService(android.view.WindowManager::class.java).currentWindowMetrics.bounds else Rect(0,0,resources.displayMetrics.widthPixels,resources.displayMetrics.heightPixels)
@@ -55,8 +56,8 @@ internal suspend fun LifeScreenCaptureService.collectTakeoutOrder(account:String
   try{check(root.packageName?.toString()==pkg&&root.windowId==window){"订单页面已切换，采集已停止"};return root}catch(e:Throwable){root.recycle();throw e}
  }
  fun checkPage(){
-  check(app.sessions.active()?.accountId==account){"账号已切换，采集已停止"}
-  check(getSharedPreferences("activity_capture",0).getBoolean(shakeKey(account,pkg),false)){"摇一摇已关闭"}
+  check(app.activeCaptureSession().sameCaptureOwner(owner)){"账号已切换，采集已停止"}
+  check(CaptureAppPermissions.shake(this@collectTakeoutOrder,owner,pkg)){"摇一摇已关闭"}
   val power=getSystemService(android.os.PowerManager::class.java);val lock=getSystemService(android.app.KeyguardManager::class.java)
   check(power.isInteractive&&!lock.isKeyguardLocked){"锁屏后停止采集"}
   sourceRoot().recycle()
@@ -182,18 +183,19 @@ internal suspend fun LifeScreenCaptureService.collectTakeoutOrder(account:String
    val complete=takeoutEnded(combined,platform)
    val text=takeoutEnvelope(platform,width,offset+screenHeight,combined,complete)
    val item=JSONObject().put("source_id",id).put("kind","screen_text").put("title",if(complete)"${platformName}订单 · 无障碍" else "${platformName}订单 · 部分无障碍文字").put("text",text).put("app_package",pkg).put("started_at",now.toString()).put("ended_at",now.toString()).put("time_zone",ZoneId.systemDefault().id)
-   app.enqueueActivities(this@collectTakeoutOrder,org.json.JSONArray().put(item),account)
+   app.enqueueActivities(this@collectTakeoutOrder,org.json.JSONArray().put(item),account,expectedOwner=owner)
    BillShakeStatus.message=(if(complete)"${platformName}订单文字已保存，未使用截图或 OCR" else "已保存所选范围的订单文字；商品或订单信息可能不完整")+(stopNote?.let{"；$it"}?:"")
   }else{
    val encoded=withContext(Dispatchers.Default){encodeOrderSegments(frames,imageProgress.segments,imageWidth,imageHeight)}
    checkPage();control.requireFinish()
    val input=OrderCaptureSettings.apply(this@collectTakeoutOrder,account,JSONObject().put("captured_at",now.toString()).put("time_zone",ZoneId.systemDefault().id).put("app_package",pkg).put("batch_id",id))
-   withContext(Dispatchers.IO){val session=app.sessions.active()?.takeIf{it.accountId==account}?:error("账号已切换")
+   withContext(Dispatchers.IO){
     encoded.forEachIndexed{i,bytes->
      val attachmentId=if(encoded.size==1)id else "${id}_${i+1}"
      val title=if(encoded.size>1)"订单长截图 · 第 ${i+1}/${encoded.size} 段（含重叠）" else "订单长截图 · $pages 屏"
      val metadata=JSONObject().put("capability","life.capture_screenshot").put("input",JSONObject(input.toString()).put("title",title))
-     app.queue.enqueueAttachment(session,attachmentId,"cmd_$attachmentId","image/jpeg",LocalDate.now().toString(),title,bytes.inputStream(),File(filesDir,"attachments/$attachmentId.enc"),metadata.toString())
+     check(app.activeCaptureSession().sameCaptureOwner(owner) && CaptureAppPermissions.shake(this@collectTakeoutOrder,owner,pkg)){"采集授权已变化"}
+     app.queue.enqueueAttachment(owner,attachmentId,"cmd_$attachmentId","image/jpeg",LocalDate.now().toString(),title,bytes.inputStream(),File(filesDir,"attachments/$attachmentId.enc"),metadata.toString())
     }
     SyncScheduler.schedule(this@collectTakeoutOrder,account)
    }

@@ -6,6 +6,8 @@ test("subject-scoped containers, report observations, episodes and manual day un
   const {run,queries,context}=await reviewFixture(t);
   const a=String((await run("life.save_container",{label:"柜顶"})).actual_values.container_id);
   const b=String((await run("life.save_container",{label:"蓝箱",parent_id:a})).actual_values.container_id);
+  assert.deepEqual((await queries.containers(context,{id:b,limit:1})).containers.map(box=>box.id),[b]);
+  assert.deepEqual((await queries.containers({...context,subjectId:"subject_elsewhere"},{id:b,limit:1})).containers,[]);
   await assert.rejects(()=>run("life.save_container",{id:a,label:"柜顶",expected_revision:1,parent_id:b}));
   const item=String((await run("life.save_owned_item",{name:"充电器",ownership_state:"owned",location:"抽屉"})).resources.find(r=>r.type==="owned_item")!.id);
   await run("life.place_item",{item_id:item,expected_revision:1,container_id:b});
@@ -21,6 +23,8 @@ test("subject-scoped containers, report observations, episodes and manual day un
   const lab={report_id:report.actual_values.library_item_id,report_revision:1,page:1,tested_on:"2026-11-01",raw_name:"合成指标",value:"阴性"};
   const one=await run("health.save_lab_result",lab),two=await run("health.save_lab_result",{...lab,page:2,value:"6.5",unit:"mmol/L",reference:"按原报告"});
   assert.equal((await queries.labResults(context,{left_id:one.actual_values.id,right_id:two.actual_values.id})).items.length,2);
+  assert.deepEqual((await queries.labResults(context,{id:two.actual_values.id,limit:1})).items.map(row=>row.id),[two.actual_values.id]);
+  assert.deepEqual((await queries.labResults({...context,subjectId:"subject_elsewhere"},{id:two.actual_values.id,limit:1})).items,[]);
   const matches=await queries.labResults(context,{raw_name:"合成指标",unit:""});
   assert.equal(matches.items.length,1);
   assert.equal(matches.items[0]?.id,one.actual_values.id);
@@ -57,7 +61,12 @@ test("rail confirmation, private diary and a twelve second clip retain their sou
   await run("travel.save_diary_entry",{trip_id,local_day:"2026-11-02",body:"出发",refs:[{kind:"audio",id:segment_id}]});
   assert.equal((await queries.tripDiary(context,{trip_id})).items[0]?.refs[0]?.id,segment_id);
   const range={from:"2026-11-01",to:"2026-11-07",time_zone:"Asia/Shanghai"};
-  assert.equal((await queries.clips(context,range)).items[0]?.asset_version_id,asset_version_id);
+  const exactClip=(await queries.clips(context,range)).items[0]!;
+  assert.equal(exactClip.asset_version_id,asset_version_id);
+  assert.equal((await queries.clips(context,{id:exactClip.id,limit:1})).items[0]?.id,exactClip.id);
+  assert.deepEqual((await queries.clips({...context,subjectId:"subject_elsewhere"},{id:exactClip.id,limit:1})).items,[]);
+  await assert.rejects(()=>queries.clips(context,{limit:1}));
+
   await pool.query("update capture_recording_segments set deleted_at=now(),spans='[]' where id=$1",[segment_id]);
   const clip=(await queries.clips(context,range)).items[0];assert.equal(clip?.asset_version_id,null);assert.equal(clip?.quote,"合成转写");
   assert.deepEqual((await queries.tripDiary(context,{trip_id})).items[0]?.refs,[]);

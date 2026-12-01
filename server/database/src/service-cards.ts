@@ -62,13 +62,14 @@ export async function writeServiceCard(database:Database,{subjectId,command,next
   return{resources:[{type:"service_card",id:card.id,revision},{type:"service_card_use",id,revision:useRevision}],actualValues:{card_id:card.id,use_id:id,revision,...serviceCardBalance(card,totals.used_units,card.today)}};
 }
 
-export async function readServiceCards(database:Database,subjectId:string,input:ServiceCardsInput){
+export async function readServiceCards(database:Database,subjectId:string,input:ServiceCardsInput,useId?:string){
   const result=await database.execute<CardRow&{used_units:number;uses:unknown[];next_uses_before_id:string|null}>(sql`
     select card.id,card.name,card.merchant_name,card.purchase_record_id,card.total_units,card.unit_label,card.started_on::text,card.expires_on::text,card.time_zone,card.state,card.note,card.revision,
       (now() at time zone card.time_zone)::date::text today,
       (select coalesce(sum(units),0)::int from service_card_uses where card_id=card.id and state='active') used_units,
       coalesce((select jsonb_agg(jsonb_build_object('id',u.id,'occurred_on',u.occurred_on::text,'units',u.units,'state',u.state,'note',u.note,'revision',u.revision) order by u.occurred_on desc,u.id desc) from (
         select * from service_card_uses u where u.card_id=card.id and ${input.id!==undefined}
+          ${useId ? sql`and u.id=${useId}` : sql` `}
           and (${input.uses_before_id??null}::text is null or (u.occurred_on,u.id)<(select occurred_on,id from service_card_uses where id=${input.uses_before_id??null} and card_id=card.id))
         order by occurred_on desc,id desc limit 101
       ) u),'[]'::jsonb) uses

@@ -59,11 +59,11 @@ export async function saveDiaryEntry(db:Database,{subjectId,command,nextId,conte
   const row=result.rows[0];if(!row)throw conflict("旅行小记已变更");
   return {resources:[{type:"trip_diary_entry",...row}],actualValues:{entry_id:row.id,revision:row.revision}};
 }
-export async function tripDiary(db:Database,subject:string,v:ReturnType<typeof tripDiaryInputSchema.parse>,effects:ReadonlySet<string>){
+export async function tripDiary(db:Database,subject:string,v:ReturnType<typeof tripDiaryInputSchema.parse>,effects:ReadonlySet<string>,id?:string){
   const rows=await db.execute<{refs:Ref[];local_day:string}>(sql`select d.id,d.local_day::text,d.position,d.body,d.refs,d.revision from trip_diary_entries d
     join trips t on t.id=d.trip_id where d.subject_id=${subject} and t.id=${v.trip_id} and
     (t.subject_id=${subject} or exists(select 1 from trip_members m where m.trip_id=t.id and m.subject_id=${subject}))
-    ${v.on?sql`and d.local_day=${v.on}::date`:sql` `} order by d.local_day,d.position,d.id limit ${v.limit+1} offset ${v.offset}`);
+    ${id?sql`and d.id=${id}`:sql``} ${v.on?sql`and d.local_day=${v.on}::date`:sql` `} order by d.local_day,d.position,d.id limit ${v.limit+1} offset ${v.offset}`);
   const items=[];for(const r of rows.rows.slice(0,v.limit))items.push({...r,refs:await diaryRefs(db,subject,v.trip_id,r.local_day,r.refs,effects)});
   return {items,next_offset:rows.rows.length>v.limit?v.offset+v.limit:null};
 }

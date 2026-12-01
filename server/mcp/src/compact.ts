@@ -20,7 +20,7 @@ export const compactCommandTool = {
 };
 
 // Keep the retired bridge on its existing capability surface.
-export const skillOnly = new Set<string>(["money.import_rules", "money.set_import_rule", "life.kitchen_record"]);
+export const skillOnly = new Set<string>(["money.import_rules", "money.set_import_rule", "life.record_part", "life.assistant_record", "money.planning_record", "life.kitchen_record", "travel.get_record","life.capture_record"]);
 
 export const compactInstructions = `This MCP uses the compact toolset. Start with agent.discover using a task/query or exact names and include_schemas=true; follow next_offset when needed. Each returned input_schema describes only the capability input.
 For mode=read call life.query with {capability: name, input: schemaMatchingInput}. For mode=write call life.command with {capability: name, command_id: stableCmdKey, input: schemaMatchingInput}.

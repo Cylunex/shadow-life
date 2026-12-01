@@ -7,7 +7,7 @@ export const personalOperatorTools: ReadonlySet<CapabilityName> = new Set<Capabi
   "agent.restore", "agent.intentions", "agent.workspace", "agent.objects", "agent.tasks", "agent.learning", "agent.changes", "agent.export", "agent.set_intention", "agent.save_task", "agent.save_learning", "agent.set_subscription", "agent.ack_changes",
   "agent.context", "agent.discover", "agent.glossary", "agent.scenarios", "agent.catalog", "life.day", "life.memories", "life.set_food_stock",
   "life.restore_recording","life.restore_screenshot","life.capture_insights","life.capture_policy","life.capture_search","life.capture_export","life.set_capture_policy","life.classify_activity","life.reclassify_activities","life.set_capture_goal","life.protect_capture","life.restore_activities","life.cleanup_captures",
-  "life.capture_screenshot", "life.register_recording","life.retry_recording","life.delete_recording","life.revise_transcript","life.set_order_capture","life.generate_activity_review","life.capture_workspace","life.activity_source", "life.activity_order", "life.activities", "life.ingest_activity", "life.record_captured_expenses", "life.archive_activity", "life.delete_activity",
+  "life.capture_screenshot", "life.register_recording","life.retry_recording","life.delete_recording","life.revise_transcript","life.set_order_capture","life.generate_activity_review","life.capture_record","life.capture_workspace","life.activity_source", "life.activity_order", "life.activities", "life.ingest_activity", "life.record_captured_expenses", "life.archive_activity", "life.delete_activity",
   "life.record_meal", "life.record_purchase", "life.record_dining",
   "life.correct_meal", "life.void_meal", "life.add_intake", "life.remove_intake", "life.correct_intake",
   "life.add_meal_payment", "life.attach_meal_source", "life.link_meal_consumption",
@@ -28,7 +28,7 @@ export const personalOperatorTools: ReadonlySet<CapabilityName> = new Set<Capabi
   "money.summarize", "money.records", "money.planning",
   "money.import_file", "money.import_file_status", "money.stage_import", "money.resolve_import_candidate", "money.import_review", "money.import_rules", "money.set_import_rule", "money.import_history", "money.import_month",
   "health.records", "health.get_record", "health.trend", "health.sources", "health.daily", "health.save_morning_checkin", "health.set_workout_route","health.set_rest_day","health.route_comparison","health.evening_sleep","health.save_lab_result","health.save_episode","health.lab_results","health.episodes","health.morning_window", "health.sleep_insights", "life.wellness_review", "life.diet_review", "life.meal_diet_review", "health.exercise_history", "health.workout_progression",
-  "travel.records", "travel.get_trip", "travel.get_visit", "travel.save_destination","travel.destinations","travel.save_diary_entry","travel.diary","travel.rail_ticket","travel.save_connection","travel.connections","travel.workspace",
+  "life.record_part", "life.assistant_record", "travel.get_record", "travel.records", "travel.get_trip", "travel.get_visit", "travel.save_destination","travel.destinations","travel.save_diary_entry","travel.diary","travel.rail_ticket","travel.save_connection","travel.connections","travel.workspace",
   "library.save_filter","library.saved_filters","library.records", "library.get_item", "library.queue_processing", "agent.memories", "notifications.list", "operations.get",
   "operations.find", "life.projects", "life.planning_agenda", "life.meal_planning", "life.kitchen_record", "money.foreign_entries",
   "life.save_project", "life.save_action_item", "life.save_meal_plan", "life.stock_recipes","life.build_shopping_list", "life.update_shopping_item",
@@ -48,7 +48,7 @@ export function profileAllows(profile: McpProfile, name: CapabilityName, scenari
 // are checked again by the executor. Mixed-domain directories can return a partial view.
 export function capabilityVisible(capability:{name:string;idempotency:string;possibleEffects:readonly string[]},effects:ReadonlySet<string>):boolean{
   const all=capability.possibleEffects;
-  if(["life.today","life.timeline","life.day","life.memories","life.search","life.get_record","life.planning_agenda","life.kitchen_record"].includes(capability.name))
+  if(["life.record_part","life.today","life.timeline","life.day","life.memories","life.search","life.get_record","life.planning_agenda","life.kitchen_record"].includes(capability.name))
     return all.some(e=>effects.has(e));
   if(["life.merchant_menu","life.consumption_stats","life.diet_review"].includes(capability.name))return effects.has("life.meal.read");
   if(capability.idempotency==="required"){

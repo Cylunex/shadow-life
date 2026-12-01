@@ -52,6 +52,7 @@ export function createApp(dependencies: { unitOfWork: PostgresUnitOfWork; execut
   app.get("/api/project-links",context=>{context.header("Cache-Control","private, max-age=300");return context.json(projectDirectoryResultSchema.parse(dependencies.projectLinks??{schema_version:1,catalog_revision:"empty",items:[]}));});
   app.get("/api/search",async context=>context.json(await dependencies.queries.lifeSearch(context.get("requestContext"),lifeSearchInputSchema.parse({...(context.req.query("view")?{view:context.req.query("view")}:{}),q:context.req.query("q"),...(context.req.query("types")?{types:context.req.query("types")!.split(",").filter(Boolean)}:{}),...(context.req.query("from_on")?{from_on:context.req.query("from_on")} :{}),...(context.req.query("to_on_exclusive")?{to_on_exclusive:context.req.query("to_on_exclusive")} :{}),limit:Number(context.req.query("limit")??"30"),...(context.req.query("cursor")?{cursor:context.req.query("cursor")} :{})}))));
   app.get("/api/life/capture/:view",async c=>{const input:Record<string,unknown>={...c.req.query()};if(input.limit!==undefined)input.limit=Number(input.limit);return c.json(await dependencies.queries.captureCompletion(c.get("requestContext"),`life.capture_${c.req.param("view")}`,input));});
+  app.get("/api/life/capture-records/:kind/:id",async c=>{c.header("Cache-Control","no-store");return c.json(await dependencies.queries.captureRecord(c.get("requestContext"),{kind:c.req.param("kind"),id:c.req.param("id")}));});
   app.get("/api/life/capture-workspace",async c=>c.json(await dependencies.queries.captureWorkspace(c.get("requestContext"),captureDateSchema.parse({date:c.req.query("date"),time_zone:c.req.query("time_zone"),...(c.req.query("recordings_before_id")?{recordings_before_id:c.req.query("recordings_before_id")}: {})}))));
   app.get("/api/life/activities/:id",async c=>c.json(await dependencies.queries.activitySource(c.get("requestContext"),{id:c.req.param("id")})));
   app.get("/api/life/activities/:id/order",async c=>c.json(await dependencies.queries.activityOrder(c.get("requestContext"),{id:c.req.param("id")})));
@@ -132,7 +133,7 @@ export function createApp(dependencies: { unitOfWork: PostgresUnitOfWork; execut
   app.get("/api/life/foods",async context=>context.json(await dependencies.queries.foodCatalog(context.get("requestContext"),{...(context.req.query("q")?{query:context.req.query("q")} :{}),limit:Number(context.req.query("limit")??"50")})));
   app.get("/api/today",async context=>{const domains=context.req.query("domains")?.split(",").filter(Boolean);return context.json(await dependencies.queries.lifeToday(context.get("requestContext"),lifeTodayInputSchema.parse({date:context.req.query("date")??new Date().toISOString().slice(0,10),time_zone:context.req.query("time_zone")??"UTC",...(domains?.length?{domains}:{})})));});
   app.post("/api/life/daily-record-check",async context=>context.json(await dependencies.queries.dailyRecordCheck(context.get("requestContext"),dailyRecordCheckInputSchema.parse(await context.req.json()))));
-  app.get("/api/timeline",async context=>{const domains=context.req.query("domains")?.split(",").filter(Boolean),cursor=context.req.query("cursor");return context.json(await dependencies.queries.lifeTimeline(context.get("requestContext"),lifeTimelineInputSchema.parse({...(context.req.query("exclude_captures")==="true"?{exclude_captures:true}:{}),...(context.req.query("view")?{view:context.req.query("view")}:{}),...(domains?.length?{domains}:{}),limit:Number(context.req.query("limit")??"30"),...(cursor?{cursor}:{})})));});
+  app.get("/api/timeline",async context=>{const domains=context.req.query("domains")?.split(",").filter(Boolean),cursor=context.req.query("cursor");return context.json(await dependencies.queries.lifeTimeline(context.get("requestContext"),lifeTimelineInputSchema.parse({...(context.req.query("time_zone")!==undefined?{time_zone:context.req.query("time_zone")}:{}),...(context.req.query("exclude_captures")==="true"?{exclude_captures:true}:{}),...(context.req.query("view")?{view:context.req.query("view")}:{}),...(domains?.length?{domains}:{}),limit:Number(context.req.query("limit")??"30"),...(cursor?{cursor}:{})})));});
   app.get("/api/life/day",async context=>context.json(await dependencies.queries.lifeDay(context.get("requestContext"),{...(context.req.query("view")?{view:context.req.query("view")}:{}),date:context.req.query("date"),time_zone:context.req.query("time_zone"),limit:Number(context.req.query("limit")??"30"),...(context.req.query("cursor")?{cursor:context.req.query("cursor")}: {})})));
   app.get("/api/life/memories",async context=>context.json(await dependencies.queries.lifeMemories(context.get("requestContext"),{date:context.req.query("date"),time_zone:context.req.query("time_zone")})));
   app.get("/api/money/summary", async (context) => context.json(await dependencies.queries.summarizeMoney(context.get("requestContext"),context.req.query())));
@@ -171,6 +172,7 @@ export function createApp(dependencies: { unitOfWork: PostgresUnitOfWork; execut
   app.get("/api/health/sources",async context=>context.json(await dependencies.queries.healthSources(context.get("requestContext"))));
   app.get("/api/life/records/:id",async context=>{const sections=context.req.query("sections")?.split(",").filter(Boolean);const input=lifeRecordInputSchema.parse({id:context.req.param("id"),...(sections?.length?{sections}:{})});return context.json(await dependencies.queries.lifeRecord(context.get("requestContext"),input.id,input.sections));});
   app.get("/api/money/service-cards",async context=>context.json(await dependencies.queries.serviceCards(context.get("requestContext"),{...context.req.query(),...(context.req.query("limit")?{limit:Number(context.req.query("limit"))}:{})})));
+  app.get("/api/money/planning-records/:kind/:id",async context=>context.json(await dependencies.queries.moneyPlanningRecord(context.get("requestContext"),context.req.param())));
   app.get("/api/money/planning",async context=>context.json(await dependencies.queries.moneyPlanning(context.get("requestContext"),context.req.query("period")??new Date().toISOString().slice(0,7))));
   app.get("/api/money/import-files/:fileId",async context=>context.json(await dependencies.queries.moneyImportFile(context.get("requestContext"),context.req.param("fileId"))));
   app.get("/api/money/import-rules",async context=>context.json(await dependencies.queries.moneyImportRules(context.get("requestContext"),context.req.query())));
@@ -185,6 +187,12 @@ export function createApp(dependencies: { unitOfWork: PostgresUnitOfWork; execut
   app.get("/api/health/records/:id",async context=>context.json(await dependencies.queries.healthRecord(context.get("requestContext"),context.req.param("id"))));
   app.get("/api/travel/visits/:id",async context=>context.json(await dependencies.queries.standaloneVisit(context.get("requestContext"),context.req.param("id"))));
   app.get("/api/travel/trips/:id",async context=>context.json(await dependencies.queries.travelTrip(context.get("requestContext"),context.req.param("id"))));
+  app.get("/api/life/record-parts/:kind/:parent_id/:id",async c=>{
+    c.header("Cache-Control","no-store");
+    return c.json(await dependencies.queries.recordPart(c.get("requestContext"),c.req.param()));
+  });
+  app.get("/api/life/assistant-records/:kind/:id",async c=>{c.header("Cache-Control","no-store");return c.json(await dependencies.queries.assistantRecord(c.get("requestContext"),{...c.req.query(),...c.req.param()}));});
+  app.get("/api/travel/records/:kind/:id",async c=>{c.header("Cache-Control","no-store");return c.json(await dependencies.queries.travelRecord(c.get("requestContext"),{...c.req.query(),kind:c.req.param("kind"),id:c.req.param("id")}));});
   app.get("/api/travel/workspace",async context=>context.json(await dependencies.queries.travelWorkspace(context.get("requestContext"),context.req.query("trip_id")?{trip_id:context.req.query("trip_id")} :{})));
   app.get("/api/travel/trips/:id/export",async context=>context.json(await dependencies.queries.travelExport(context.get("requestContext"),{trip_id:context.req.param("id"),format:context.req.query("format")})));
   app.post("/api/travel/portable/preview",async context=>context.json(await dependencies.queries.previewTravelPortable(context.get("requestContext"),await context.req.json())));
@@ -204,9 +212,9 @@ export function createApp(dependencies: { unitOfWork: PostgresUnitOfWork; execut
   app.get("/api/life/meal-planning",async context=>context.json(await dependencies.queries.mealPlanning(context.get("requestContext"),{...(context.req.query("on")?{on:context.req.query("on")}:{}),...(context.req.query("time_zone")?{time_zone:context.req.query("time_zone")}:{}),...(context.req.query("plan_date")?{plan_date:context.req.query("plan_date")}:{}),...(context.req.query("after_plan_id")?{after_plan_id:context.req.query("after_plan_id")}:{}),limit:Number(context.req.query("limit")??"20")})));
   app.get("/api/life/purchase-items",async context=>context.json(await dependencies.queries.purchaseItems(context.get("requestContext"),context.req.query("q"),Number(context.req.query("limit")??"50"))));
   app.get("/api/money/foreign",async context=>{
-    const {trip_id,settlement_state,limit}=context.req.query();
+    const {id,trip_id,settlement_state,limit}=context.req.query();
     return context.json(await dependencies.queries.foreignEntries(context.get("requestContext"),{
-      ...(trip_id?{trip_id}:{}),...(settlement_state===undefined?{}:{settlement_state}),limit:Number(limit??"50")
+      ...(id===undefined?{}:{id}),...(trip_id?{trip_id}:{}),...(settlement_state===undefined?{}:{settlement_state}),limit:Number(limit??"50")
     }));
   });
   app.get("/api/:domain{money|health|travel|library}", async context => {
@@ -276,6 +284,7 @@ export function createApp(dependencies: { unitOfWork: PostgresUnitOfWork; execut
         if(capabilityName==="life.search")return dependencies.queries.lifeSearch(requestContext,parsed);
         if(["life.capture_insights","life.capture_policy","life.capture_search","life.capture_export"].includes(capabilityName))return dependencies.queries.captureCompletion(requestContext,capabilityName,parsed);
         if(capabilityName==="life.activity_source")return dependencies.queries.activitySource(requestContext,parsed);
+        if(capabilityName==="life.capture_record")return dependencies.queries.captureRecord(requestContext,parsed);
         if(capabilityName==="life.capture_workspace")return dependencies.queries.captureWorkspace(requestContext,parsed);
         if(capabilityName==="life.activity_order")return dependencies.queries.activityOrder(requestContext,parsed);
         if(capabilityName==="life.activities")return dependencies.queries.activities(requestContext,parsed);
@@ -311,6 +320,7 @@ export function createApp(dependencies: { unitOfWork: PostgresUnitOfWork; execut
         if(capabilityName==="health.sources")return dependencies.queries.healthSources(requestContext);
         if(capabilityName==="life.get_record"){const value=parsed as {id:string;sections?:readonly ("meal"|"purchase"|"money"|"sources")[]};return dependencies.queries.lifeRecord(requestContext,value.id,value.sections);}
         if(capabilityName==="money.service_cards")return dependencies.queries.serviceCards(requestContext,parsed);
+        if(capabilityName==="money.planning_record")return dependencies.queries.moneyPlanningRecord(requestContext,parsed);
         if(capabilityName==="money.planning")return dependencies.queries.moneyPlanning(requestContext,(parsed as {period:string}).period);
         if(capabilityName==="money.import_history")return dependencies.queries.moneyImportHistory(requestContext,parsed);
         if(capabilityName==="money.import_rules")return dependencies.queries.moneyImportRules(requestContext,parsed);
@@ -324,6 +334,9 @@ export function createApp(dependencies: { unitOfWork: PostgresUnitOfWork; execut
         if(capabilityName==="health.get_record")return dependencies.queries.healthRecord(requestContext,(parsed as {id:string}).id);
         if(capabilityName==="travel.get_visit")return dependencies.queries.standaloneVisit(requestContext,(parsed as {id:string}).id);
         if(capabilityName==="travel.get_trip")return dependencies.queries.travelTrip(requestContext,(parsed as {id:string}).id);
+        if(capabilityName==="life.record_part")return dependencies.queries.recordPart(requestContext,parsed);
+        if(capabilityName==="life.assistant_record")return dependencies.queries.assistantRecord(requestContext,parsed);
+        if(capabilityName==="travel.get_record")return dependencies.queries.travelRecord(requestContext,parsed);
         if(capabilityName==="travel.workspace")return dependencies.queries.travelWorkspace(requestContext,parsed);
         if(capabilityName==="travel.export")return dependencies.queries.travelExport(requestContext,parsed);
         if(capabilityName==="travel.preview_portable")return dependencies.queries.previewTravelPortable(requestContext,parsed);

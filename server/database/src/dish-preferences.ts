@@ -37,6 +37,7 @@ export async function readDishPreferences(database:Database,subjectId:string,inp
     from dish_preferences d left join purchase_items i on i.id=d.purchase_item_id left join purchases p on p.id=i.purchase_id
     left join consumption_records r on r.id=p.record_id and r.subject_id=d.subject_id
     where d.subject_id=${subjectId} and d.preference<>'cleared'
+    ${input.id?sql`and d.id=${input.id}`:sql` `}
     ${input.shop_name?sql`and d.shop_name=${input.shop_name}`:sql` `}
     ${input.shop_source?sql`and d.shop_source=${input.shop_source}`:sql` `}
     ${input.before_at?sql`and (d.updated_at,d.id)<(${input.before_at}::timestamptz,${input.before_id})`:sql` `}

@@ -23,8 +23,8 @@ export async function clips(db:Database,subject:string,v:ReturnType<typeof clips
   const result=await db.execute(sql`select c.id,c.revision,c.segment_id,c.title,d.local_day::text,c.start_ms,c.end_ms,c.selected,c.quote,
     case when s.deleted_at is null and s.audio_expired_at is null and ${effects.has("library.asset.read")} then s.asset_version_id end asset_version_id
     from recording_clips c join capture_recording_segments s on s.id=c.segment_id and s.subject_id=c.subject_id
-    cross join lateral(select ((s.started_at+c.start_ms*interval '1 millisecond') at time zone ${v.time_zone})::date local_day) d
-    where c.subject_id=${subject} and d.local_day between ${v.from}::date and ${v.to}::date and (${v.selected}='all' or c.selected)
+    cross join lateral(select ((s.started_at+c.start_ms*interval '1 millisecond') at time zone ${v.time_zone??"UTC"})::date local_day) d
+    where c.subject_id=${subject} and ${v.id ? sql`c.id=${v.id}` : sql`d.local_day between ${v.from!}::date and ${v.to!}::date and (${v.selected}='all' or c.selected)`}
     order by s.started_at,c.start_ms,c.id offset ${v.offset} limit ${v.limit+1}`);
   return {items:result.rows.slice(0,v.limit),next_offset:result.rows.length>v.limit?v.offset+v.limit:null};
 }

@@ -40,6 +40,39 @@ test("automatic orders merge strong scoped identities, re-use ledger import fenc
  assert.equal(Number((await f.pool.query("select amount::text amount from money_entries where subject_id=$1",[f.context.subjectId])).rows[0].amount),128);
  await f.run("life.set_order_capture",{app_package:"example.shop",platform:"taobao",source_account:"other-account",enabled:true,auto_accounting:false});await f.run("life.ingest_activity",screen("screen_suite_other",paid));assert.equal((await f.queries.captureWorkspace(f.context,date)).orders.length,2);
 });
+test("exact capture cards follow visible sources, record grants and revision-checked app rules",pgOnly,async t=>{
+ const f=await reviewFixture(t);
+ const rule={app_package:"example.shop",platform:"taobao",source_account:"fixtures",enabled:true,auto_accounting:true};
+ const saved=await f.run("life.set_order_capture",{...rule,expected_revision:0});
+ const exposed=(await f.queries.captureWorkspace(f.context,date)).rules[0]!;
+ assert.equal(exposed.id,saved.resources[0]?.id);assert.equal(exposed.revision,1);
+ await assert.rejects(()=>f.run("life.set_order_capture",{...rule,source_account:"wrong",expected_revision:0}),/已变化/);
+ await f.run("life.set_order_capture",{...rule,expected_revision:1});
+ const pending=await f.run("life.ingest_activity",screen("exact_capture_pending","订单号：EXACT-ORDER-01\n待付款"));
+ const paid=await f.run("life.ingest_activity",screen("exact_capture_paid","订单号：EXACT-ORDER-01\n实付金额：￥13.50\n付款时间：2026-10-30 09:00\n支付成功"));
+ const ids=[pending,paid].map(receipt=>receipt.resources.find(r=>r.type==="activity_capture")!.id);
+ const order=(await f.queries.captureWorkspace(f.context,date)).orders[0]!;
+ const target={kind:"capture_order",id:order.id};const exact=await f.queries.captureRecord(f.context,target);
+ assert.equal(exact.kind,"capture_order");
+ if(exact.kind==="capture_order"){
+  assert.deepEqual(exact.record.source_ids.slice().sort(),ids.slice().sort());assert.equal(exact.record.status,"paid");assert.ok(exact.record.record_id);
+ }
+ const restricted=await f.queries.captureRecord({...f.context,effects:new Set(["library.item.read"])},target);
+ if(restricted.kind==="capture_order")assert.equal(restricted.record.record_id,null);
+ await assert.rejects(()=>f.queries.captureRecord({...f.context,subjectId:"other_subject"},target));
+ await assert.rejects(()=>f.queries.captureRecord({...f.context,effects:new Set()},target),/library.item.read/);
+ await f.run("life.delete_activity",{id:ids[1]});
+ const remaining=await f.queries.captureRecord(f.context,target);
+ if(remaining.kind==="capture_order"){assert.deepEqual(remaining.record.source_ids,[ids[0]]);assert.equal(remaining.record.status,"pending");}
+ await f.run("life.delete_activity",{id:ids[0]});await assert.rejects(()=>f.queries.captureRecord(f.context,target));
+ const asset=await new AssetService(f.pool).store(f.context.subjectId,"audio/wav",Buffer.from("synthetic source capture"));
+ const segment_id="audio_exact_fixture";
+ await f.run("life.register_recording",{segment_id,session_id:"recording_exact_fixture",segment_index:0,title:"测试原音",started_at:"2026-10-30T02:00:00Z",ended_at:"2026-10-30T02:01:00Z",time_zone:"UTC",asset_version_id:asset.asset_version_id});
+ const rec={kind:"recording",id:segment_id};const same=await f.queries.captureRecord(f.context,rec);
+ assert.equal(same.kind,"recording");if(same.kind==="recording")assert.equal(same.record.asset_version_id,asset.asset_version_id);
+ await assert.rejects(()=>f.queries.captureRecord({...f.context,subjectId:"other_subject"},rec));
+ await f.run("life.delete_recording",{segment_id});await assert.rejects(()=>f.queries.captureRecord(f.context,rec));
+});
 test("hierarchical reviews retain calendar windows and become stale without exposing deleted source text",pgOnly,async t=>{
  const f=await reviewFixture(t);const captured=await f.run("life.ingest_activity",screen("screen_review_suite","合成材料，不是完整生活"));
  for(const period of ["day","week","month"]){await f.run("life.generate_activity_review",{...date,period});await f.run("life.generate_activity_review",{...date,period});}

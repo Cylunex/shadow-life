@@ -55,6 +55,7 @@ export interface TransactionStore {
   executeDomainWrite(value: { subjectId: string; command: UniversalCommandEnvelope; context?: RequestContext; nextId(type: string): string }): Promise<{ resources: ExecutionResult["resources"]; actualValues: ExecutionResult["actual_values"]; warnings?: string[] }>;
   listDomain(subjectId:string,domain:"money"|"health"|"travel"|"library",options:{id?:string;view?:"events"|"facts";includePurchase?:boolean;query?:string;period?:string;currency?:string;entryType?:string;itemTypes?:string[];on?:string;category?:string;orderByOccurrence?:boolean;limit:number;asOf?:string;before?:{on?:string;at:string;kind:string;id:string}}):Promise<{items:readonly DomainRecordPageItem[];hasMore:boolean;asOf:string}>;
   captureCompletion?(subjectId:string,name:string,input:unknown,context:RequestContext):Promise<unknown>;
+  captureRecord?(subject:string,kind:"recording"|"capture_order",id:string):Promise<unknown|undefined>;
   captureWorkspace?(subjectId:string,input:{date:string;time_zone:string;recordings_before_id?:string|undefined},canReadMeals?:boolean):Promise<unknown>;
   activitySource?(subjectId:string,id:string):Promise<unknown>;
   activityMaterial?(subjectId:string,id:string):Promise<{id:string;text:string|null;app_package?:string|null;captured_at?:string;time_zone?:string;record_id?:string|null;automaticPayment?:boolean;paymentPlatform?:string}|undefined>;
@@ -63,8 +64,8 @@ export interface TransactionStore {
   morningWindow(subjectId:string, to:string, timeZone:string):Promise<unknown>;
   stockRecipes(subjectId:string,input:import("@shadow/contracts").StockRecipeQuery):Promise<unknown>;
   purchasePrices(subjectId:string,input:import("@shadow/contracts").PriceQuery):Promise<unknown>;
-  amountEvidence(subjectId:string,recordId:string,canReadLibrary:boolean):Promise<unknown>;
-  intervalEvents(subjectId:string,input:import("@shadow/contracts").IntervalQuery,canReadCards:boolean,canReadItems:boolean):Promise<unknown>;
+  amountEvidence(subjectId:string,recordId:string,canReadLibrary:boolean,id?:string):Promise<unknown>;
+  intervalEvents(subjectId:string,input:import("@shadow/contracts").IntervalQuery,canReadCards:boolean,canReadItems:boolean,occurrenceId?:string):Promise<unknown>;
   dishPreferences(subjectId:string,input:import("@shadow/contracts").DishPreferenceQuery):Promise<unknown>;
   destinations(subjectId:string,input:import("@shadow/contracts").DestinationQuery):Promise<unknown>;
   routeComparison(subjectId:string,input:ReturnType<typeof import("@shadow/contracts").routeComparisonInputSchema.parse>,effects:ReadonlySet<string>):Promise<unknown>;
@@ -94,8 +95,8 @@ export interface TransactionStore {
   lifeSearch(subjectId:string,domains:readonly LifeOverviewDomain[],options:{view?:"events"|"facts";includePurchase?:boolean;query:string;fromOn?:string;toOnExclusive?:string;limit:number;asOf?:string;before?:{on:string;domain:LifeOverviewDomain;kind:string;id:string}}):Promise<{items:readonly import("@shadow/contracts").LifeSearchItem[];hasMore:boolean;asOf:string}>;
   consumptionStatsData(subjectId:string,input:{fromOn:string;toOnExclusive:string;timeZone:string;includeMoney:boolean}):Promise<import("./consumption-stats.js").ConsumptionStatsRawData>;
   lifeRecord(subjectId:string,id:string,sections:readonly ("meal"|"purchase"|"money"|"sources")[],includeTravel?:boolean):Promise<unknown|undefined>;
-  moneyPlanning(subjectId:string,period:string):Promise<unknown>;
-  serviceCards(subjectId:string,input:import("@shadow/contracts").ServiceCardsInput):Promise<unknown>;
+  moneyPlanning(subjectId:string,period:string | import("@shadow/contracts").MoneyPlanningRecordInput):Promise<unknown>;
+  serviceCards(subjectId:string,input:import("@shadow/contracts").ServiceCardsInput,useId?:string):Promise<unknown>;
   moneyImportHistory(subjectId:string,input:Omit<import("@shadow/contracts").MoneyImportHistoryInput,"cursor"> & {asOf?:string;before?:{at:string;id:string}}):Promise<{items:import("@shadow/contracts").MoneyImportHistoryItem[];hasMore:boolean;asOf:string}>;
   moneyImportFile(subjectId:string,fileId:string):Promise<unknown|undefined>;
   moneyImportRules(subjectId:string,matchValue:string):Promise<unknown>;
@@ -109,6 +110,8 @@ export interface TransactionStore {
   healthRecord(subjectId:string,id:string):Promise<unknown|undefined>;
   standaloneVisit(subjectId:string,id:string):Promise<unknown|undefined>;
   travelTrip(subjectId:string,id:string):Promise<unknown|undefined>;
+  assistantHistory(subjectId:string,id:string,threadId?:string):Promise<{title:string;text:string|null;updated_at:string}|undefined>;
+  travelRecord(subjectId:string,input:import("@shadow/contracts").TravelRecordInput,effects:ReadonlySet<string>):Promise<unknown|undefined>;
   travelWorkspace(subjectId:string,tripId?:string):Promise<unknown|undefined>;
   travelExportData(subjectId:string,tripId:string):Promise<unknown|undefined>;
   screenshotSource?(subjectId:string,itemId:string):Promise<{app_package:string|null;text:string|null}|undefined>;
@@ -125,7 +128,7 @@ export interface TransactionStore {
   planningAgenda(subjectId:string,input:{fromOn:string;toOnExclusive:string;timeZone:string;limit:number;includeProjects:boolean;includeMoney:boolean;includeHealth:boolean}):Promise<{items:readonly PlanningAgendaItem[];truncated:boolean;asOf:string}>;
   mealPlanning(subjectId:string,limit:number,exact?:{kind:"meal_plan"|"shopping_list"|"food_stock_lot";id:string},day?:{date:string;after?:string|undefined}):Promise<unknown>;
   purchaseItems(subjectId:string,query:string|undefined,limit:number):Promise<unknown>;
-  foreignEntries(subjectId:string,tripId:string|undefined,limit:number,includeTrip:boolean,settlementState?:"pending"|"settled"):Promise<unknown>;
+  foreignEntries(subjectId:string,tripId:string|undefined,limit:number,includeTrip:boolean,settlementState?:"pending"|"settled",id?:string):Promise<unknown>;
   agentPersonalContext(subjectId:string,aliasKinds:readonly string[],includeMealTemplates:boolean):Promise<{aliases:readonly Record<string,unknown>[];mealTemplates:readonly Record<string,unknown>[]}>;
 }
 

@@ -356,6 +356,17 @@ private fun SettingsScreen(
       }
       }
       if(settingsTab=="sync"){LifeSection("同步与离线队列"){
+        val handoffContext=LocalContext.current
+        var handoffIssue by remember { mutableStateOf<String?>(null) }
+        if(handoffContext.packageName==LIFE_SOURCE_PACKAGE) {
+          OutlinedButton(onClick={
+            handoffIssue=runCatching {
+              check(handoffTrusted(handoffContext,LIFE_TARGET_PACKAGE)){"请安装受信任签名的 Shadow 主应用。"}
+              handoffContext.startActivity(android.content.Intent().setClassName(LIFE_TARGET_PACKAGE,"com.shadow.app.life.LifeHandoffActivity"))
+            }.exceptionOrNull()?.let{"请安装支持本机交接、且签名受信任的 Shadow 主应用。"}
+          }){Text("把本机数据交接到 Shadow")}
+          handoffIssue?.let{Text(it)}
+        }
         when(queueState){
           LoadState.Loading->CircularProgressIndicator()
           is LoadState.Failed->SectionError(queueState.message,onRetryQueue)

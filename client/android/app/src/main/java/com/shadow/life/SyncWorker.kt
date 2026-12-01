@@ -104,12 +104,8 @@ class SyncWorker(context:Context,params:WorkerParameters):CoroutineWorker(contex
         val assetVersionId=uploaded?.optString("asset_version_id").orEmpty()
         val valid=uploaded?.optString("protocol")=="shadow.asset"&&assetVersionId.isNotBlank()&&uploaded.optString("sha256").isNotBlank()&&uploaded.optString("media_type")==attachment.mediaType
         if(!valid){if(attachment.attempts>=7)dao.markAttachment(attachment.id,"failed","unverified")else{dao.markAttachment(attachment.id,"unknown");needsRetry=true};continue}
-        val capturedOn=attachment.capturedOn.ifBlank{Instant.ofEpochMilli(attachment.createdAt).atZone(ZoneOffset.UTC).toLocalDate().toString()}
-        val isImage=attachment.mediaType.startsWith("image/")
-        val input=JSONObject().put("title",attachment.displayName.ifBlank{if(isImage)"来自 Android 的图片" else "来自 Android 的文件"}).put("item_type",if(isImage)"image" else "document").put("tags",JSONArray().apply{if(attachment.commandId.startsWith("cmd_android_share_")){put("losna:process");put("losna:batch:${attachment.commandId.removePrefix("cmd_android_share_").substringBeforeLast("_")}")}}).put("source",JSONObject().put("kind",if(isImage)"image" else "import").put("captured_on",capturedOn).put("asset_version_id",assetVersionId))
-        val recording=app.queue.attachmentMetadata(attachment)?.let{JSONObject(it)}
-        val capability=if(recording==null)"library.capture" else recording.optString("capability","life.register_recording")
-        val commandInput=(recording?.optJSONObject("input")?:recording)?.put("asset_version_id",assetVersionId)?:input
+        val (capability,commandInput)=attachmentSubmission(attachment.commandId,attachment.mediaType,attachment.displayName,
+          attachment.capturedOn,attachment.createdAt,app.queue.attachmentMetadata(attachment),assetVersionId)
         val body=JSONObject().put("protocol","shadow.command").put("capability",capability).put("command_id",attachment.commandId).put("input",commandInput).toString()
         app.queue.enqueueCommand(session,attachment.commandId,capability,body)
         dao.markAttachment(attachment.id,"committed")

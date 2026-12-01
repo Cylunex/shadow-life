@@ -9,6 +9,10 @@ test("field evidence refers only to an original of the selected purchase and nev
   const data=await read();assert.equal(data.items.length,3);assert.equal(data.items[0]!.region,null);
   const input={record_id,field:"paid",source_id:data.sources[0]!.id,amount:"8.90",quote:"实付 8.90"};
   await run("life.save_amount_evidence",input);assert.equal((await read()).items.find(x=>x.field==="paid")!.revision,1);
+  const evidence=(await read()).items.find(x=>x.field==="paid")!;
+  assert.deepEqual((await queries.amountEvidence(context,{record_id,id:evidence.id})).items,[evidence]);
+  assert.deepEqual((await queries.amountEvidence(context,{record_id:"record_other_material",id:evidence.id})).items,[]);
+  assert.deepEqual((await queries.amountEvidence({...context,subjectId:"subject_unrelated"},{record_id,id:evidence.id})).items,[]);
   await assert.rejects(()=>run("life.save_amount_evidence",{...input,expected_revision:1,quote:"并不存在"}),/原文|原始材料/);
   await assert.rejects(()=>run("life.save_amount_evidence",{...input,source_id:"source_other_material"}),/不匹配/);
   await assert.rejects(()=>queries.amountEvidence({...context,effects:new Set(["life.meal.read"])},{record_id}));

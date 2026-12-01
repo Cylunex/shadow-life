@@ -239,8 +239,9 @@ export const setBudgetInputSchema = z.object({
   category: z.string().trim().min(1).max(80).nullable().optional(),
   amount: cnyAmount,
   currency: z.literal("CNY"),
+  if_absent:z.literal(true).optional(),
   expected_revision:z.number().int().positive().optional()
-}).strict();
+}).strict().refine(v=>!(v.if_absent&&v.expected_revision),"choose create-only or the original revision");
 
 export const setRecurringPlanInputSchema = z.object({
   plan_id:stableId.optional(),
@@ -309,6 +310,17 @@ export const recordConsumableUseInputSchema=z.object({cycle_id:stableId,expected
 export const consumableUseSchema=z.object({id:stableId,occurred_on:localDate,quantity:storedAmount,state:z.enum(["active","voided"]),note:z.string().nullable(),revision:z.number().int().positive()}).strict();
 export const useCycleStatusSchema=z.object({usage_state:z.enum(["pending","in_use"]).optional(),quantity_label:z.string().nullable().optional(),note:z.string().nullable().optional(),estimated_remaining_quantity:storedAmount.nullable().optional(),uses:z.array(consumableUseSchema).optional(),uses_truncated:z.boolean().optional(),id:stableId,purchase_record_id:stableId.nullable(),purchase_item_id:stableId.nullable(),item_name:z.string(),started_on:localDate,ended_on:localDate.nullable(),state:z.enum(["active","completed","discarded","replenished"]),revision:z.number().int().positive(),initial_quantity:storedAmount.nullable(),quantity_unit:useCycleUnitSchema.nullable(),expected_daily_usage:storedAmount.nullable(),replenish_threshold:storedAmount.nullable(),replenish_lead_days:z.number().int().nonnegative().nullable(),time_zone:ianaTimeZone,match_mode:useCycleMatchModeSchema,match_value:z.string().nullable(),reminder_enabled:z.boolean(),consumed_quantity:storedAmount.nullable(),remaining_quantity:storedAmount.nullable(),projected_depletion_on:localDate.nullable(),balance_status:z.enum(["tracking_only","needs_specification","monitoring","replenish_now","depleted","completed","discarded","replenished"]),matched_intakes:z.number().int().nonnegative(),ignored_incompatible_intakes:z.number().int().nonnegative(),incompatible_units:z.array(z.string())}).strict();
 export const moneyPlanningResultSchema=z.object({period:z.string().regex(/^\d{4}-(?:0[1-9]|1[0-2])$/u),window:z.object({start_on:localDate,end_on_exclusive:z.string().regex(/^\d{4,5}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$/u)}).strict(),budgets:z.array(z.object({id:stableId,category:z.string().nullable(),amount:storedAmount,currency:currencyCode,revision:z.number().int().positive(),spent_basis:z.literal("gross_expense"),spent:storedAmount}).strict()),recurring_plans:z.array(z.object({id:stableId,title:z.string(),amount:storedAmount.nullable(),currency:currencyCode,cadence:z.enum(["daily","weekly","monthly","yearly","interval"]),next_due_on:localDate,category:z.string().nullable(),active:z.boolean(),revision:z.number().int().positive(),time_zone:ianaTimeZone,interval_days:z.number().int().positive().nullable(),state:z.enum(["active","paused","ended"]),ended_on:localDate.nullable(),anchor_on:localDate,local_time:z.string().nullable(),missing_date_policy:z.enum(["skip","last_day"]),recurrence_rule:z.string()}).strict()),occurrences:z.array(z.object({id:stableId,plan_id:stableId,due_on:localDate,original_due_on:localDate,effective_due_on:localDate,state:z.enum(["pending","reminded","handled","dismissed","snoozed"]),linked_record_id:stableId.nullable(),feedback:z.record(z.string(),z.unknown()),snoozed_until:instant.nullable(),revision:z.number().int().positive()}).strict()),spending_intents:z.array(z.object({id:stableId,title:z.string(),expected_amount:storedAmount.nullable(),currency:currencyCode.nullable(),intended_on:localDate.nullable(),state:z.enum(["planned","purchased","cancelled"]),linked_record_id:stableId.nullable(),revision:z.number().int().positive()}).strict()),use_cycles:z.array(useCycleStatusSchema),limits:z.object({budgets:z.number().int().positive(),recurring_plans:z.number().int().positive(),occurrences:z.number().int().positive(),spending_intents:z.number().int().positive(),use_cycles:z.number().int().positive()}).strict(),truncated:z.object({budgets:z.boolean(),recurring_plans:z.boolean(),occurrences:z.boolean(),spending_intents:z.boolean(),use_cycles:z.boolean()}).strict(),as_of:instant}).strict();
+export const moneyPlanningRecordInputSchema=z.object({kind:z.enum(["budget","recurring_plan","recurring_occurrence","spending_intent","use_cycle"]),id:stableId}).strict();
+export type MoneyPlanningRecordInput=z.infer<typeof moneyPlanningRecordInputSchema>;
+export const moneyPlanningRecordFields={budget:"budgets",recurring_plan:"recurring_plans",recurring_occurrence:"occurrences",spending_intent:"spending_intents",use_cycle:"use_cycles"} as const;
+const planningRecordHeader={id:stableId,period:moneyPlanningResultSchema.shape.period};
+export const moneyPlanningRecordResultSchema=z.discriminatedUnion("kind",[
+  z.object({...planningRecordHeader,kind:z.literal("budget"),record:moneyPlanningResultSchema.shape.budgets.element}).strict(),
+  z.object({...planningRecordHeader,kind:z.literal("recurring_plan"),record:moneyPlanningResultSchema.shape.recurring_plans.element}).strict(),
+  z.object({...planningRecordHeader,kind:z.literal("recurring_occurrence"),record:moneyPlanningResultSchema.shape.occurrences.element}).strict(),
+  z.object({...planningRecordHeader,kind:z.literal("spending_intent"),record:moneyPlanningResultSchema.shape.spending_intents.element}).strict(),
+  z.object({...planningRecordHeader,kind:z.literal("use_cycle"),record:useCycleStatusSchema}).strict()
+]);
 export const moneyImportPlatformSchema=z.enum(["generic","meituan","jd","taobao","alipay","wechat"]);
 export const importMoneyFileInputSchema=z.object({asset_version_id:stableId,source_name:z.string().trim().min(1).max(200),platform:moneyImportPlatformSchema.optional(),source_account:z.string().trim().min(1).max(200).optional(),time_zone:ianaTimeZone,password:z.string().max(200).optional(),member:z.string().min(1).max(500).optional()}).strict();
 export const moneyImportFileInputSchema=z.object({file_id:stableId}).strict();
@@ -482,7 +494,7 @@ export const rememberMerchantDishSchema=z.object({merchant:menuLabel.optional(),
   z.object({kind:z.literal("menu_photo"),library_item_id:stableId,note:z.string().trim().min(1).max(500).optional()}).strict(),
   z.object({kind:z.literal("note"),note:z.string().trim().min(1).max(500)}).strict()
 ])}).strict().refine(value=>!!value.food_id===!!value.expected_revision,"A food revision is required for a targeted update");
-export const merchantMenuInputSchema=z.object({on:localDate.optional(),merchant:menuLabel.optional(),query:z.string().trim().min(1).max(160).optional(),with_profiles:z.enum(["1"]).optional(),browse:z.enum(["1"]).optional(),stats:z.enum(["1"]).optional(),stats_offset:z.coerce.number().int().min(0).max(2147483647).optional(),time_zone:ianaTimeZone.optional(),after:stableId.optional(),limit:z.coerce.number().int().min(1).max(100).default(40)}).strict();
+export const merchantMenuInputSchema=z.object({food_id:stableId.optional(),on:localDate.optional(),merchant:menuLabel.optional(),query:z.string().trim().min(1).max(160).optional(),with_profiles:z.enum(["1"]).optional(),browse:z.enum(["1"]).optional(),stats:z.enum(["1"]).optional(),stats_offset:z.coerce.number().int().min(0).max(2147483647).optional(),time_zone:ianaTimeZone.optional(),after:stableId.optional(),limit:z.coerce.number().int().min(1).max(100).default(40)}).strict();
 const diningDirectorySchema=z.object({
   from:localDate,to:localDate,default_merchant:z.string().nullable(),
   merchants:z.array(z.object({name:z.string(),menu_items:z.number().int().nonnegative(),meals:z.number().int().nonnegative()})),
@@ -528,13 +540,13 @@ export const railTicketResultSchema=z.object({library_item_id:stableId,library_r
   printed_fare:z.string().nullable(),matched:z.array(z.object({id:stableId,revision:z.number(),title:z.string()}))}).strict();
 export const saveContainerSchema=z.object({...revisionEdit,label:featureLabel,parent_id:stableId.nullable().default(null)}).strict().refine(matchesRevision);
 export const placeItemSchema=z.object({item_id:stableId,expected_revision:z.number().int().positive(),container_id:stableId.nullable()}).strict();
-export const containerQuerySchema=z.object({container_id:stableId.optional(),query:featureLabel.optional(),...featurePage}).strict();
+export const containerQuerySchema=z.object({id:stableId.optional(),container_id:stableId.optional(),query:featureLabel.optional(),...featurePage}).strict();
 const storedPath=z.array(z.string());
 export const containerQueryResultSchema=z.object({containers:z.array(z.object({id:stableId,label:z.string(),parent_id:stableId.nullable(),revision:z.number(),path:storedPath})),
   items:z.array(z.object({id:stableId,name:z.string(),container_id:stableId.nullable(),path:storedPath,revision:z.number()})),more_containers:z.boolean(),more_items:z.boolean()}).strict();
 export const labResultInputSchema=z.object({...revisionEdit,report_id:stableId,report_revision:z.number().int().positive(),page:z.number().int().min(1),
   tested_on:localDate,raw_name:featureLabel,value:featureLabel,unit:featureLabel.optional(),reference:featureLabel.optional()}).strict().refine(matchesRevision);
-export const labCompareInputSchema=z.object({raw_name:z.string().trim().min(1).max(200).optional(),unit:z.string().max(80).optional(),report_id:stableId.optional(),left_id:stableId.optional(),right_id:stableId.optional(),...featurePage}).strict()
+export const labCompareInputSchema=z.object({id:stableId.optional(),raw_name:z.string().trim().min(1).max(200).optional(),unit:z.string().max(80).optional(),report_id:stableId.optional(),left_id:stableId.optional(),right_id:stableId.optional(),...featurePage}).strict()
   .refine(v=>Boolean(v.left_id)===Boolean(v.right_id)&&(!v.left_id||v.left_id!==v.right_id));
 export const labCompareResultSchema=z.object({items:z.array(z.object({id:stableId,revision:z.number(),report_id:stableId,report_revision:z.number(),report_title:z.string(),
   page:z.number(),tested_on:localDate,raw_name:z.string(),value:z.string(),unit:z.string().nullable(),reference:z.string().nullable()})),next_offset:z.number().nullable()}).strict();
@@ -549,7 +561,11 @@ export const episodesResultSchema=z.object({items:z.array(z.object({id:stableId,
   ended_at:instant.nullable(),points:z.array(episodePoint),note:z.string().nullable(),duration_minutes:z.number().nullable()})),next_offset:z.number().nullable()}).strict();
 export const saveClipSchema=z.object({...revisionEdit,segment_id:stableId,title:featureLabel,start_ms:z.number().int().min(0),end_ms:z.number().int().positive(),selected:z.boolean().default(true)}).strict()
   .refine(matchesRevision).refine(v=>v.end_ms>v.start_ms);
-export const clipsInputSchema=z.object({from:localDate,to:localDate,time_zone:ianaTimeZone,selected:z.enum(["all","selected"]).default("selected"),...featurePage}).strict().refine(v=>v.to>=v.from);
+export const clipsInputSchema=z.object({
+  id:stableId.optional(),from:localDate.optional(),to:localDate.optional(),time_zone:ianaTimeZone.optional(),
+  selected:z.enum(["all","selected"]).default("selected"),...featurePage
+}).strict().refine(v=>v.id ? !v.from && !v.to : Boolean(v.time_zone && v.from && v.to && v.to>=v.from),
+  "需要片段编号，或完整的日期范围及时区");
 export const clipsResultSchema=z.object({items:z.array(z.object({id:stableId,revision:z.number(),segment_id:stableId,title:z.string(),local_day:localDate,start_ms:z.number(),end_ms:z.number(),
   selected:z.boolean(),quote:z.string().nullable(),asset_version_id:stableId.nullable()})),next_offset:z.number().nullable()}).strict();
 export const saveOfflineIntervalSchema=z.object({...revisionEdit,title:featureLabel,started_at:instant,ended_at:instant,time_zone:ianaTimeZone}).strict().refine(matchesRevision)
@@ -572,8 +588,9 @@ export const saveAmountEvidenceSchema=z.object({
   page:z.number().int().min(1).max(10000).optional(),region:evidenceRegion.optional(),quote:z.string().trim().min(1).max(500).optional(),
   expected_revision:z.number().int().positive().optional(),
 }).strict().refine(v=>Boolean(v.asset_version_id)||(!v.page&&!v.region&&!!v.quote),"文字原件应提供原文；页码与选区需要原件版本");
-export const amountEvidenceInputSchema=z.object({record_id:stableId}).strict();
+export const amountEvidenceInputSchema=z.object({record_id:stableId,id:stableId.optional()}).strict();
 export const amountEvidenceResultSchema=z.object({
+  record_id:stableId.optional(),
   items:z.array(z.object({field:evidenceField,amount:storedAmount,source_id:stableId,asset_version_id:stableId.nullable(),
     page:z.number().int().positive().nullable(),region:evidenceRegion.nullable(),quote:z.string().nullable(),id:stableId.nullable(),revision:z.number().int().nullable()})),
   sources:z.array(z.object({id:stableId,kind:z.string(),asset_version_id:stableId.nullable()}))
@@ -616,6 +633,7 @@ export const saveDishPreferenceSchema=z.object({
   expected_revision:z.number().int().positive().optional(),
 }).strict().refine(v=>v.preference!=="cleared"||v.expected_revision!==undefined,"清除偏好需要当前修订");
 export const dishPreferencesInputSchema=z.object({
+  id:stableId.optional(),
   shop_source:dishText.optional(), shop_name:dishText.optional(), before_at:instant.optional(), before_id:stableId.optional(),
   limit:z.coerce.number().int().min(1).max(100).default(40),
 }).strict().refine(v=>Boolean(v.before_at)===Boolean(v.before_id),"分页位置不完整");
@@ -850,7 +868,7 @@ export const settleForeignEntryInputSchema=z.object({
   source_ref:z.string().trim().min(1).max(500).optional()
 }).strict();
 export const updateSharedExpenseAllocationInputSchema=z.object({allocation_id:stableId,expected_revision:z.number().int().positive(),state:z.enum(["unsettled","settled","waived"]),settled_on:localDate.optional()}).strict().refine(value=>(value.state==="settled")===(value.settled_on!==undefined),{message:"settled allocations require settled_on and other states forbid it"});
-export const foreignEntriesInputSchema=z.object({trip_id:stableId.optional(),settlement_state:z.enum(["pending","settled"]).optional(),limit:z.number().int().min(1).max(100).default(50)}).strict();
+export const foreignEntriesInputSchema=z.object({id:stableId.optional(),trip_id:stableId.optional(),settlement_state:z.enum(["pending","settled"]).optional(),limit:z.number().int().min(1).max(100).default(50)}).strict();
 export const foreignEntriesResultSchema=z.object({items:z.array(z.object({
   id:stableId,record_id:stableId,entry_type:z.enum(["expense","income","refund"]),amount:storedAmount,currency:currencyCode,source_scale:z.number().int().min(0).max(6),
   occurred_on:localDate,occurred_at:instant.nullable(),time_zone:ianaTimeZone,counterparty:z.string().nullable(),category:z.string().nullable(),payment_method:paymentMethodSchema.nullable(),note:z.string().nullable(),revision:z.number().int().positive(),
@@ -1146,7 +1164,7 @@ export const dailyRecordCheckResultSchema=z.object({
   confirmed_omissions:z.array(z.object({code:z.enum(["meal_records_below_minimum","expected_meal_type_missing","purchase_records_below_minimum","money_entries_below_minimum"]),domain:z.enum(["meals","purchases","money"]),message:z.string()}).strict()).max(10),
   actionable_messages:z.array(z.string()).max(3),as_of:instant
 }).strict();
-export const lifeTimelineInputSchema=z.object({exclude_captures:z.boolean().optional(),view:z.enum(["events","facts"]).optional(),domains:z.array(lifeOverviewDomainSchema).min(1).max(5).optional(),limit:z.number().int().min(1).max(100).default(30),cursor:z.string().max(1_000).optional()}).strict();
+export const lifeTimelineInputSchema=z.object({time_zone:ianaTimeZone.optional(),exclude_captures:z.boolean().optional(),view:z.enum(["events","facts"]).optional(),domains:z.array(lifeOverviewDomainSchema).min(1).max(5).optional(),limit:z.number().int().min(1).max(100).default(30),cursor:z.string().max(1_000).optional()}).strict();
 export const lifeTimelineItemSchema=z.object({domain:z.enum(["meals","money","health","travel","library","items","plans"]),kind:z.string(),id:stableId,happened_at:instant,happened_on:localDate.optional(),title:z.string(),amount:storedAmount.optional(),currency:currencyCode.optional(),record_id:stableId.optional(),batch_id:z.string().max(200).optional()}).strict();
 export const lifeTimelineResultSchema=z.object({items:z.array(lifeTimelineItemSchema),next_cursor:z.string().nullable(),as_of:instant}).strict();
 export const lifeDayInputSchema=z.object({view:z.enum(["events","facts"]).optional(),date:localDate,time_zone:ianaTimeZone,limit:z.number().int().min(1).max(100).default(30),cursor:z.string().max(1000).optional()}).strict();

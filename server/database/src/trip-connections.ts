@@ -33,7 +33,7 @@ export async function writeTripConnection(database:Database,{subjectId,command,n
   return {resources:[{type:"trip_connection",id,revision}],actualValues:{connection_id:id,revision}};
 }
 
-export async function readTripConnections(database:Database,subjectId:string,tripId:string){
+export async function readTripConnections(database:Database,subjectId:string,tripId:string,id?:string){
   const result=await database.execute<TripConnection & {adjacent:boolean;booking_ok:boolean}>(sql`
     select c.id,c.day_plan_id,d.plan_date::text,c.from_stop_id,c.to_stop_id,c.reservation_id,c.mode,c.travel_minutes,c.buffer_minutes,c.revision,
       to_char(c.departure_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') departure_at,
@@ -44,7 +44,7 @@ export async function readTripConnections(database:Database,subjectId:string,tri
     left join reservations b on b.id=c.reservation_id
     left join lateral jsonb_array_elements(d.items) with ordinality origin(item,position) on origin.item->>'stop_id'=c.from_stop_id
     left join lateral jsonb_array_elements(d.items) with ordinality dest(item,position) on dest.item->>'stop_id'=c.to_stop_id
-    where t.id=${tripId} and (t.subject_id=${subjectId} or exists(select 1 from trip_members m where m.trip_id=t.id and m.subject_id=${subjectId}))
+    where t.id=${tripId} ${id?sql`and c.id=${id}`:sql``} and (t.subject_id=${subjectId} or exists(select 1 from trip_members m where m.trip_id=t.id and m.subject_id=${subjectId}))
       and (c.reservation_id is null or (b.subject_id=${subjectId} or b.visibility='shared'))
     order by d.plan_date,origin.position,c.id`);
   return {as_of:new Date().toISOString(),items:result.rows.map(({adjacent,booking_ok,...row})=>{

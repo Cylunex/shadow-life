@@ -91,16 +91,17 @@ class LifeRecordingService:Service(){
  override fun onDestroy(){handler.removeCallbacks(accountWatch);running=false;recorder?.let{runCatching{it.stop()}};scope.cancel();if(LifeRecordingState.status=="recording"){LifeRecordingState.status="interrupted";LifeRecordingState.message="录音服务已停止，请打开 Life 继续。"};super.onDestroy()}
 }
 internal fun recordingDirectory(context:Context,session:ProductSession)=File(context.filesDir,"recording-capture/${java.security.MessageDigest.getInstance("SHA-256").digest((session.accountId+"\u0000"+session.subjectId).toByteArray()).joinToString(""){"%02x".format(it)}}")
-private suspend fun enqueueRecording(context:Context,app:ShadowApp,session:ProductSession,file:File,meta:File,metadata:JSONObject){
+private suspend fun enqueueRecording(context:Context,app:ShadowApp,session:ProductSession,file:File,meta:File,metadata:JSONObject,retainOriginal:Boolean=false){
  check(app.activeCaptureSession().sameCaptureOwner(session)){"生活账号已切换，录音保留在原账号。"}
  val id=metadata.getString("segment_id");val pcm=ByteArrayOutputStream()
  check(file.length()<=10_000_000)
  file.inputStream().use{QueueCrypto().decryptAttachment(PendingAttachment(id,session.accountId,session.subjectId,"cmd_$id",file.path,"audio/wav",encryptionVersion=1),it,pcm)}
  val wave=captureWave(pcm.toByteArray())
  app.queue.enqueueAttachment(session,id,"cmd_$id","audio/wav",Instant.parse(metadata.getString("started_at")).atZone(ZoneId.of(metadata.getString("time_zone"))).toLocalDate().toString(),metadata.getString("title"),wave.inputStream(),File(context.filesDir,"attachments/$id.enc"),metadata.toString())
- file.delete();meta.delete();SyncScheduler.schedule(context,session.accountId)
+ if(!retainOriginal){file.delete();meta.delete()}
+ SyncScheduler.schedule(context,session.accountId)
 }
-suspend fun recoverRecordingSegments(context:Context,app:ShadowApp,session:ProductSession):String=withContext(Dispatchers.IO){
+suspend fun recoverRecordingSegments(context:Context,app:ShadowApp,session:ProductSession,retainOriginal:Boolean=false):String=withContext(Dispatchers.IO){
  check(app.activeCaptureSession().sameCaptureOwner(session)){"生活账号已切换，录音保留在原账号。"}
  check(LifeRecordingState.accountId!=session.accountId||LifeRecordingState.subjectId!=session.subjectId||LifeRecordingState.status !in listOf("recording","paused","finishing")){"请先结束当前录音再恢复片段"}
  var recovered=0;var incomplete=0
@@ -113,7 +114,7 @@ suspend fun recoverRecordingSegments(context:Context,app:ShadowApp,session:Produ
     check(bytes.size()>=3200&&bytes.size()%2==0)
     value.put("ended_at",Instant.parse(value.getString("started_at")).plusNanos(bytes.size().toLong()*1_000_000_000L/32000).toString())
    }
-   enqueueRecording(context,app,session,File(meta.parentFile,"$id.pcm.enc"),meta,value);recovered++
+   enqueueRecording(context,app,session,File(meta.parentFile,"$id.pcm.enc"),meta,value,retainOriginal);recovered++
   }catch(e:CancellationException){throw e}catch(_:Exception){incomplete++}
  }
  "恢复 $recovered 个已封存片段；$incomplete 个中断片段无法自动恢复。"

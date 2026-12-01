@@ -122,6 +122,11 @@ export async function writeCaptureSuite(db:DB,subject:string,command:UniversalCo
  if(capability==="life.set_order_capture"){
   const input=orderCaptureRuleSchema.parse(command.input);
   if(input.auto_accounting&&(!context?.effects.has("money.entry.write")||!context.effects.has("life.purchase.write")))throw permissionDenied("money.entry.write");
+  await db.execute(sql`select pg_advisory_xact_lock(hashtextextended(${JSON.stringify(["capture_order_rule",subject,input.app_package])},0))`);
+  if(input.expected_revision!==undefined){
+    const before=(await db.execute(sql`select revision from capture_order_rules where subject_id=${subject} and app_package=${input.app_package} for update`)).rows[0];
+    if(Number(before?.revision??0)!==input.expected_revision)throw conflict("订单规则已变化，请重新读取");
+  }
   await db.execute(sql`insert into capture_order_rules(id,subject_id,app_package,platform,source_account,enabled,auto_accounting) values(${nextId("capture_rule")},${subject},${input.app_package},${input.platform},${input.source_account},${input.enabled},${input.auto_accounting}) on conflict(subject_id,app_package) do update set platform=excluded.platform,source_account=excluded.source_account,enabled=excluded.enabled,auto_accounting=excluded.auto_accounting,revision=capture_order_rules.revision+1`);
   const saved=(await db.execute(sql`select id,revision from capture_order_rules where subject_id=${subject} and app_package=${input.app_package}`)).rows[0]!;
   return {resources:[{type:"activity_capture",id:String(saved.id),revision:Number(saved.revision)}],actualValues:{enabled:input.enabled,auto_accounting:input.auto_accounting}};
@@ -148,7 +153,7 @@ export async function readCaptureWorkspace(db:DB,subject:string,input:{date:stri
  const orderRows=await db.execute(sql`select o.*,min(a.time_zone) order_zone,count(distinct a.time_zone)::int zone_count,count(*)::int source_count,jsonb_agg(s.fields order by a.started_at,a.id) observations from capture_orders o join capture_order_sources s on s.order_id=o.id join activity_captures a on a.id=s.capture_id and a.deleted_at is null where o.subject_id=${subject} and a.started_at>=${input.date}::date::timestamp at time zone ${input.time_zone} and a.started_at<(${input.date}::date+1)::timestamp at time zone ${input.time_zone} group by o.id order by o.id limit 101`);
  const related=new Map<string,string|null>();
  for(const row of orderRows.rows){if(!row.record_id&&!row.conflict&&Number(row.zone_count)===1)related.set(String(row.id),await relatedTakeoutPayment(db,subject,mergeOrderObservations(row.observations as any).fields,String(row.order_zone)));}
- const rules=(await db.execute(sql`select app_package,platform,source_account,enabled,auto_accounting from capture_order_rules where subject_id=${subject} order by app_package limit 100`)).rows;
+ const rules=(await db.execute(sql`select id,revision,app_package,platform,source_account,enabled,auto_accounting from capture_order_rules where subject_id=${subject} order by app_package limit 100`)).rows;
  const reviewRows=(await db.execute(sql`select *,from_on::text from_on,to_on_exclusive::text to_on_exclusive from capture_reviews where subject_id=${subject} and from_on<=${input.date}::date and to_on_exclusive>${input.date}::date and time_zone=${input.time_zone} order by generated_at desc limit 12`)).rows;
  const groups=await reviewSnapshotGroups(db,subject,reviewRows.map(row=>String(row.id)));
  const reviews=[];
@@ -160,5 +165,24 @@ export async function readCaptureWorkspace(db:DB,subject:string,input:{date:stri
    and not exists(select 1 from capture_screenshot_sources c where c.item_id=l.id and c.deleted_at is not null)
    order by s.captured_at nulls last,l.id limit 101`);
  const meals=canReadMeals?await db.execute(sql`select id meal_id,meal_type from meals where subject_id=${subject} and state='active' and occurred_on=${input.date}::date order by occurred_at nulls last,id limit 101`):undefined;
- return {image_materials:originals.rows.slice(0,100).map(r=>({...r,captured_at:r.captured_at?iso(r.captured_at):null})),...(meals?{recorded_meals:meals.rows.slice(0,100)}:{}),recordings:recordingRows.rows.slice(0,100).map(row=>({id:String(row.id),session_id:String(row.session_id),title:String(row.title),started_at:iso(row.started_at),ended_at:iso(row.ended_at),asset_version_id:String(row.asset_version_id),state:String(row.state),revision:Number(row.revision),attempt:Number(row.attempt),audio_available:row.audio_expired_at===null,protected:Boolean(row.protected),spans:row.spans,error:row.error??null,processor_version:row.processor_version??null})),orders:orderRows.rows.slice(0,100).map(row=>({id:String(row.id),platform:String(row.platform),source_account:String(row.source_account),external_id:String(mergeOrderObservations(row.observations as any).fields.order_id??mergeOrderObservations(row.observations as any).fields.transaction_id??row.external_id),status:mergeOrderObservations(row.observations as any).status,source_count:Number(row.source_count),fields:JSON.stringify(mergeOrderObservations(row.observations as any).fields),record_id:row.record_id??null,related_record_id:related.get(String(row.id))??null,conflict:Boolean(row.conflict)||mergeOrderObservations(row.observations as any).conflict})),rules,reviews,recordings_next_before_id:recordingRows.rows.length>100?String(recordingRows.rows[99]!.id):null,truncated:originals.rows.length>100||(meals?.rows.length??0)>100||recordingRows.rows.length>100||orderRows.rows.length>100,transcription_available:configuredTranscriber().available,screenshot_models:screenshotVisionModels()};
+ return {image_materials:originals.rows.slice(0,100).map(r=>({...r,captured_at:r.captured_at?iso(r.captured_at):null})),...(meals?{recorded_meals:meals.rows.slice(0,100)}:{}),recordings:recordingRows.rows.slice(0,100).map(recordingSummary),orders:orderRows.rows.slice(0,100).map(row=>({id:String(row.id),platform:String(row.platform),source_account:String(row.source_account),external_id:String(mergeOrderObservations(row.observations as any).fields.order_id??mergeOrderObservations(row.observations as any).fields.transaction_id??row.external_id),status:mergeOrderObservations(row.observations as any).status,source_count:Number(row.source_count),fields:JSON.stringify(mergeOrderObservations(row.observations as any).fields),record_id:row.record_id??null,related_record_id:related.get(String(row.id))??null,conflict:Boolean(row.conflict)||mergeOrderObservations(row.observations as any).conflict})),rules,reviews,recordings_next_before_id:recordingRows.rows.length>100?String(recordingRows.rows[99]!.id):null,truncated:originals.rows.length>100||(meals?.rows.length??0)>100||recordingRows.rows.length>100||orderRows.rows.length>100,transcription_available:configuredTranscriber().available,screenshot_models:screenshotVisionModels()};
+}
+
+function recordingSummary(row:Record<string,unknown>){return {id:String(row.id),session_id:String(row.session_id),title:String(row.title),started_at:iso(row.started_at),ended_at:iso(row.ended_at),asset_version_id:String(row.asset_version_id),state:String(row.state),revision:Number(row.revision),attempt:Number(row.attempt),audio_available:row.audio_expired_at===null,protected:Boolean(row.protected),spans:row.spans,error:row.error??null,processor_version:row.processor_version??null};}
+export async function readCaptureRecord(db:DB,subject:string,kind:"recording"|"capture_order",id:string){
+ if(kind==="recording"){
+  const row=(await db.execute(sql`select * from capture_recording_segments where subject_id=${subject} and id=${id} and deleted_at is null`)).rows[0];
+  return row?recordingSummary(row):undefined;
+ }
+ const row=(await db.execute(sql`select o.*,min(a.time_zone) order_zone,count(distinct a.time_zone)::int zone_count,
+  jsonb_agg(s.fields order by a.started_at,a.id) observations,jsonb_agg(a.id order by a.started_at,a.id) source_ids
+  from capture_orders o join capture_order_sources s on s.order_id=o.id join activity_captures a on a.id=s.capture_id
+  and a.subject_id=o.subject_id and a.deleted_at is null where o.subject_id=${subject} and o.id=${id} group by o.id`)).rows[0];
+ if(!row)return;
+ const merged=mergeOrderObservations(row.observations as Parameters<typeof mergeOrderObservations>[0]);
+ const related=!row.record_id&&!row.conflict&&Number(row.zone_count)===1?await relatedTakeoutPayment(db,subject,merged.fields,String(row.order_zone)):null;
+ const sources=row.source_ids as string[];
+ return {id,platform:String(row.platform),source_account:String(row.source_account),external_id:String(merged.fields.order_id??merged.fields.transaction_id??row.external_id),
+  status:merged.status,source_count:sources.length,source_ids:sources,fields:JSON.stringify(merged.fields),record_id:row.record_id??null,
+  related_record_id:related??null,conflict:Boolean(row.conflict)||merged.conflict};
 }

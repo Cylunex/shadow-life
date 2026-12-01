@@ -269,7 +269,11 @@ export async function merchantMenu(db:Database,subject:string,v:MenuFilters,effe
   // A statistics page needs no menu evidence or stall prices. Browsing or
   // explicitly requesting profiles/menu pagination still returns the menu.
   if(v.stats && !v.browse && !v.with_profiles && !v.after)return {merchant:v.merchant??"",items:[],next:null,...overview};
-  const merchant=v.merchant??(overview.directory?overview.directory.default_merchant:v.stats?null:await resolveMerchant(db,subject,undefined,effects));
+  const selected=v.food_id ? await db.execute<{merchant:string}>(sql`select coalesce(m.merchant,split_part(f.name,'｜',1)) merchant
+    from food_references f left join merchant_foods m on m.food_id=f.id and m.subject_id=f.subject_id
+    where f.subject_id=${subject} and f.id=${v.food_id} and f.state='active'
+      and (m.food_id is not null or f.name ~ '^[^｜|]+｜[^｜|]+$' and nullif(trim(f.provenance),'') is not null)`) : undefined;
+  const merchant=v.food_id ? selected?.rows[0]?.merchant : v.merchant??(overview.directory?overview.directory.default_merchant:v.stats?null:await resolveMerchant(db,subject,undefined,effects));
   if(!merchant)return {merchant:"",items:[],next:null,...overview};
   const rows=await db.execute<{id:string}>(sql`with menu as (
     select food_id,dish,stall,profile from merchant_foods where subject_id=${subject} and lower(merchant)=lower(${merchant})
@@ -286,10 +290,12 @@ export async function merchantMenu(db:Database,subject:string,v:MenuFilters,effe
       and (e.kind<>'meal_intake' or exists(select 1 from intake_items i join meals m on m.id=i.meal_id where i.id=e.intake_id and i.effective and m.state='active'))),'[]') evidence
     from menu m join food_references f on f.id=m.food_id
     where f.subject_id=${subject} and f.state='active'
+    ${v.food_id?sql`and f.id=${v.food_id}`:sql` `}
     ${v.query?sql`and (strpos(lower(m.dish),lower(${v.query}))>0 or exists(
       select 1 from jsonb_array_elements_text(coalesce(m.profile->'aliases','[]')) alias where strpos(lower(alias),lower(${v.query}))>0))`:sql``}
     ${v.after?sql`and f.id>${v.after}`:sql` `} order by f.id limit ${v.limit+1}`);
   const items=rows.rows.slice(0,v.limit);
+  if(v.food_id)return {merchant,items,next:null};
   const prices=await db.execute(sql`with periods as (
     select *,least(valid_to_exclusive,lead(valid_from) over(partition by stall,price_name order by valid_from)) until
     from merchant_stall_prices where subject_id=${subject} and merchant=${merchant.toLowerCase()})

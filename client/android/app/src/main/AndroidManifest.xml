@@ -1,5 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+  <queries><package android:name="com.shadow.app" /></queries>
   <application android:name="com.shadow.life.ShadowApp" android:theme="@style/Theme.ShadowLife" android:label="Shadow Life" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:allowBackup="false" android:fullBackupContent="@xml/backup_rules" android:dataExtractionRules="@xml/data_extraction_rules">
+    <provider android:name="com.shadow.life.LifeHandoffContentProvider" android:authorities="com.shadow.life.handoff" android:exported="false" android:grantUriPermissions="true" />
+    <activity android:name="com.shadow.life.LifeHandoffExportActivity" android:exported="true" />
     <activity android:name="com.shadow.life.MainActivity" tools:replace="android:exported" android:exported="true">
       <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
       <intent-filter><action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="text/*"/></intent-filter>

@@ -17,10 +17,14 @@ test("explicit branch and preparation preferences survive replays and clear with
   assert.ok(first.next);const second=await queries.dishPreferences(context,{shop_name:input.shop_name,limit:1,...first.next});
   assert.deepEqual([first.items[0]?.dish_name,second.items[0]?.dish_name],["红烧鱼","蒸鱼"]);
   const other={...context,subjectId:"subject_other_dish"};await unitOfWork.ensurePrincipal(other.subjectId);
+  const id=second.items[0]!.id;
+  assert.deepEqual((await queries.dishPreferences(context,{id,limit:1})).items,second.items);
+  assert.deepEqual((await queries.dishPreferences(other,{id,limit:1})).items,[]);
   assert.equal((await queries.dishPreferences(other,{})).items.length,0);
   await assert.rejects(()=>run("life.save_dish_preference",input,other),/本人已确认/);
   await assert.rejects(()=>queries.dishPreferences({...context,effects:new Set()},{}));
   await run("life.save_dish_preference",{...input,preference:"cleared",expected_revision:1});
+  assert.deepEqual((await queries.dishPreferences(context,{id,limit:1})).items,[]);
   assert.equal((await queries.dishPreferences(context,{})).items.length,2);
   await run("life.save_dish_preference",{...input,preference:"avoid"});
   const {rows:[purchase]}=await pool.query("select rating,revision from purchases where id=$1",[order.actual_values.purchase_id]);

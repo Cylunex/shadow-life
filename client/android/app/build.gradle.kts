@@ -11,10 +11,11 @@ android {
     compileSdk = 36
     defaultConfig {
         applicationId = "com.shadow.life"
+        resValue("string", "life_handoff_peer_sha256", providers.gradleProperty("lifeHandoffShadowSigners").orNull.orEmpty())
         minSdk = 29
         targetSdk = 36
-        versionCode = 94
-        versionName = "2.1.72"
+        versionCode = 95
+        versionName = "2.1.73"
         @Suppress("UNCHECKED_CAST")
         manifestPlaceholders.putAll(project.extra["lifeManifestConfig"] as Map<String, String>)
     }

@@ -79,6 +79,6 @@ Losna 的 Life 接入默认 `transport: "skill"`，`command` 指向本 skill 的
 
 ## 在对话中引用原生活记录
 
-原生卡片绑定 Life 数据空间、业务类型和记录编号。消费售后可通过 `money.return_cases` 按 `case_id` 定位，训练计划可通过 `health.records` 按 `id` 定位，厨房使用 `life.kitchen_record`。计划餐次和购物项还需核对父记录编号。
+原生卡片绑定 Life 数据空间、业务类型和记录编号。消费售后可通过 `money.return_cases` 按 `case_id` 定位，训练计划可通过 `health.records` 按 `id` 定位，厨房使用 `life.kitchen_record`。计划餐次和购物项还需核对父记录编号。账单候选、旅程日程、原助手消息和金额证据也携带所属记录。资料批注、一次次卡使用及一次间隔事项使用 `life.record_part` 读取父子编号匹配的行，并核对原领域的读取权限。
 
 卡片客户端通过 skill 的 `source` 核对数据空间，按已授权目录的 `shadow.life/workflow-cards` 标记调用 `call-scoped`。聊天内选择这些记录时使用目录标记 `shadow.life/card-list` 及独立的 `list-scoped` 操作。两侧读数使用同一份凭据，返回前再次校验来源。普通记事和设备写入继续使用原命令和回执。

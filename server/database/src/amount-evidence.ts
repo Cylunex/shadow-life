@@ -32,10 +32,11 @@ export async function writeAmountEvidence(database:Database,{subjectId,command,n
   return {resources:[{type:"amount_evidence",id,revision}],actualValues:{evidence_id:id,revision}};
 }
 
-export async function readAmountEvidence(database:Database,subject:string,record:string,canReadLibrary:boolean){
+export async function readAmountEvidence(database:Database,subject:string,record:string,canReadLibrary:boolean,id?:string){
   const sources=await originals(database,subject,record);
   const saved=(await database.execute<{field:EvidenceField;source_id:string}>(sql`select id,field,source_id,asset_version_id,amount::text,page,quote,region,revision
-    from amount_evidence where record_id=${record} and subject_id=${subject} order by field`)).rows.filter(r=>sources.some(s=>s.id===r.source_id));
+    from amount_evidence where record_id=${record} and subject_id=${subject} ${id ? sql`and id=${id}`:sql``} order by field`)).rows.filter(r=>sources.some(s=>s.id===r.source_id));
+  if(id)return {record_id:record,items:saved,sources:sources.filter(s=>saved.some(r=>r.source_id===s.id)).map(({id,kind,asset_version_id})=>({id,kind,asset_version_id}))};
   const candidates:Array<{field:EvidenceField;source_id:string;asset_version_id:string|null;amount:string;page:number|null;quote:string|null;region:null;revision:null;id:null}>=sources.flatMap(s=>{
     if(!s.original_text)return [];
     const order=inspectTakeoutOrder(s.original_text);
@@ -63,5 +64,5 @@ export async function readAmountEvidence(database:Database,subject:string,record
         page:typeof sn.locator.page==="number"?sn.locator.page:null,quote:match.quote,region:null,revision:null,id:null});
     }
   }
-  return {items:[...saved,...candidates],sources:sources.map(({id,kind,asset_version_id})=>({id,kind,asset_version_id}))};
+  return {record_id:record,items:[...saved,...candidates],sources:sources.map(({id,kind,asset_version_id})=>({id,kind,asset_version_id}))};
 }

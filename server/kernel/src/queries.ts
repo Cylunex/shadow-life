@@ -1,3 +1,7 @@
+import { assistantRecordInputSchema,assistantRecordResultSchema,foundationListSchema } from "@shadow/contracts";
+import { moneyPlanningRecordInputSchema,moneyPlanningRecordResultSchema,moneyPlanningRecordFields } from "@shadow/contracts";
+import { captureRecordInputSchema,captureRecordResultSchema } from "@shadow/contracts";
+import { travelRecordInputSchema,travelRecordResultSchema } from "@shadow/contracts";
 import { kitchenRecordInputSchema, kitchenRecordResultSchema } from "@shadow/contracts";
 import { moneyImportRulesInputSchema, moneyImportRulesResultSchema } from "@shadow/contracts";
 import { captureCompletionQueries } from "@shadow/contracts";
@@ -21,6 +25,7 @@ import { discoverAgentCapabilities, exportAgentCatalog, queryAgentGlossary, quer
 import {stockRecipeQuerySchema,stockRecipesResultSchema} from "@shadow/contracts";
 import { pricesInputSchema,pricesResultSchema } from "@shadow/contracts";
 import { amountEvidenceInputSchema,amountEvidenceResultSchema } from "@shadow/contracts";
+import {recordPartInputSchema,recordPartResultSchema,recordPartEffects} from "@shadow/contracts";
 import { intervalQuerySchema,intervalResultSchema } from "@shadow/contracts";
 import { dishPreferencesInputSchema, dishPreferencesResultSchema } from "@shadow/contracts";
 import {destinationQuerySchema,destinationsResultSchema} from "@shadow/contracts";
@@ -231,8 +236,8 @@ export class QueryService {
   async amountEvidence(context:RequestContext,input:unknown){
     if(!context.effects.has("money.entry.read"))throw permissionDenied("money.entry.read");
     if(!context.effects.has("life.meal.read"))throw permissionDenied("life.meal.read");
-    const {record_id}=amountEvidenceInputSchema.parse(input);
-    return amountEvidenceResultSchema.parse(await this.unitOfWork.read(store=>store.amountEvidence(context.subjectId,record_id,context.effects.has("library.item.read"))));
+    const {record_id,id}=amountEvidenceInputSchema.parse(input);
+    return amountEvidenceResultSchema.parse(await this.unitOfWork.read(store=>store.amountEvidence(context.subjectId,record_id,context.effects.has("library.item.read"),id)));
   }
   async intervalEvents(context:RequestContext,input:unknown){
     if(!context.effects.has("life.project.read"))throw permissionDenied("life.project.read");
@@ -366,9 +371,26 @@ export class QueryService {
   async lifeToday(context:RequestContext,input:unknown){const parsed=lifeTodayInputSchema.safeParse(input);if(!parsed.success)throw invalidInput("today query is invalid",parsed.error.issues.map(issue=>issue.path.join(".")));const domains=this.overviewDomains(context,parsed.data.domains);return lifeTodayResultSchema.parse(await this.unitOfWork.read(store=>store.lifeToday(context.subjectId,parsed.data.date,parsed.data.time_zone,domains)));}
   async dailyRecordCheck(context:RequestContext,input:unknown){for(const effect of ["life.meal.read","money.entry.read","health.measurement.read"])if(!context.effects.has(effect))throw permissionDenied(effect);const parsed=dailyRecordCheckInputSchema.safeParse(input);if(!parsed.success)throw invalidInput("daily record check is invalid",parsed.error.issues.map(issue=>issue.path.join(".")));const raw=await this.unitOfWork.read(store=>store.dailyRecordCheck(context.subjectId,parsed.data.date,parsed.data.time_zone));return buildDailyRecordCheck(raw,parsed.data);}
   async lifeTimeline(context:RequestContext,input:unknown){
-    const parsed=lifeTimelineInputSchema.safeParse(input);if(!parsed.success)throw invalidInput("timeline query is invalid",parsed.error.issues.map(issue=>issue.path.join(".")));const domains=this.overviewDomains(context,parsed.data.domains),signature=domains.join(",")+(parsed.data.exclude_captures?"|no-captures":"")+(parsed.data.view?`|${parsed.data.view}`:"");let before:TimelineCursor|undefined;
-    if(parsed.data.cursor){try{before=JSON.parse(Buffer.from(parsed.data.cursor,"base64url").toString("utf8")) as TimelineCursor;}catch{throw invalidInput("timeline cursor is invalid",["cursor"]);}if(before.domains!==signature||!before.at||!before.domain||!before.kind||!before.id||!before.as_of)throw invalidInput("timeline cursor does not match this query",["cursor"]);}
-    const page=await this.unitOfWork.read(store=>store.lifeTimeline(context.subjectId,domains,{excludeCaptures:parsed.data.exclude_captures??false,...(parsed.data.view?{view:parsed.data.view}:{}),includePurchase:context.effects.has("life.meal.read"),limit:parsed.data.limit,...(before?{asOf:before.as_of,before:{at:before.at,domain:before.domain,kind:before.kind,id:before.id}}:{})})),last=page.items.at(-1),next=page.hasMore&&last?Buffer.from(JSON.stringify({domains:signature,at:last.happened_at,domain:last.domain,kind:last.kind,id:last.id,as_of:page.asOf} satisfies TimelineCursor)).toString("base64url"):null;
+    const parsed=lifeTimelineInputSchema.safeParse(input);
+    if(!parsed.success)throw invalidInput("timeline query is invalid",parsed.error.issues.map(issue=>issue.path.join(".")));
+    const query=parsed.data,domains=this.overviewDomains(context,query.domains),timeZone=query.time_zone??"UTC";
+    // Older timeline cursors implicitly used UTC. Other zones can change both event dates and sort keys.
+    const signature=domains.join(",")+(query.exclude_captures?"|no-captures":"")+(query.view?`|${query.view}`:"")+
+      (timeZone==="UTC"?"":`|zone=${timeZone}`);
+    let before:TimelineCursor|undefined;
+    if(query.cursor){
+      try{before=JSON.parse(Buffer.from(query.cursor,"base64url").toString("utf8")) as TimelineCursor;}
+      catch{throw invalidInput("timeline cursor is invalid",["cursor"]);}
+      if(!before||before.domains!==signature||!before.at||!before.domain||!before.kind||!before.id||!before.as_of)
+        throw invalidInput("timeline cursor does not match this query",["cursor"]);
+    }
+    const page=await this.unitOfWork.read(store=>store.lifeTimeline(context.subjectId,domains,{
+      timeZone,excludeCaptures:query.exclude_captures??false,...(query.view?{view:query.view}:{}),
+      includePurchase:context.effects.has("life.meal.read"),limit:query.limit,
+      ...(before?{asOf:before.as_of,before:{at:before.at,domain:before.domain,kind:before.kind,id:before.id}}:{})
+    }));
+    const last=page.items.at(-1);
+    const next=page.hasMore&&last?Buffer.from(JSON.stringify({domains:signature,at:last.happened_at,domain:last.domain,kind:last.kind,id:last.id,as_of:page.asOf} satisfies TimelineCursor)).toString("base64url"):null;
     return lifeTimelineResultSchema.parse({items:page.items,next_cursor:next,as_of:page.asOf});
   }
   async lifeDay(context:RequestContext,input:unknown){
@@ -414,6 +436,16 @@ export class QueryService {
     const parsed=serviceCardsInputSchema.parse(input);
     return serviceCardsResultSchema.parse(await this.unitOfWork.read(store=>store.serviceCards(context.subjectId,parsed)));
   }
+  async moneyPlanningRecord(context:RequestContext,input:unknown){
+    if(!context.effects.has("money.entry.read"))throw permissionDenied("money.entry.read");
+    const parsed=moneyPlanningRecordInputSchema.parse(input);
+    const data=await this.unitOfWork.read(store=>store.moneyPlanning(context.subjectId,parsed));
+    if(!data)throw notFound("planning record was not found");
+    const page=moneyPlanningResultSchema.parse(data);
+    const record=page[moneyPlanningRecordFields[parsed.kind]].find(row=>row.id===parsed.id);
+    if(!record)throw notFound("planning record was not found");
+    return moneyPlanningRecordResultSchema.parse({...parsed,period:page.period,record});
+  }
   async moneyPlanning(context:RequestContext,period:string){if(!context.effects.has("money.entry.read"))throw permissionDenied("money.entry.read");if(!/^(?:0{3}[1-9]|0{2}[1-9]\d|0[1-9]\d{2}|[1-9]\d{3})-(0[1-9]|1[0-2])$/u.test(period))throw invalidInput("period must be a valid YYYY-MM",["period"]);return moneyPlanningResultSchema.parse(await this.unitOfWork.read(store=>store.moneyPlanning(context.subjectId,period)));}
   async moneyImportHistory(context:RequestContext,input:unknown={}){
     if(!context.effects.has("money.entry.read"))throw permissionDenied("money.entry.read");
@@ -456,6 +488,17 @@ export class QueryService {
   async activitySource(context:RequestContext,input:unknown){
     if(!context.effects.has("library.item.read"))throw permissionDenied("library.item.read");const parsed=activityActionInputSchema.parse(input);
     return this.unitOfWork.read(async store=>{const source=await store.activitySource?.(context.subjectId,parsed.id);if(!source)throw notFound("Activity source");const result=activitySourceResultSchema.parse(source);if(!context.effects.has("money.entry.read")){result.consumption_record_id=null;result.related_consumption_record_id=null;delete result.linked_ledger;}if(!context.effects.has("life.project.read")){result.project_id=null;result.project_title=null;}return result;});
+  }
+  async captureRecord(context:RequestContext,input:unknown){
+    if(!context.effects.has("library.item.read"))throw permissionDenied("library.item.read");
+    const q=captureRecordInputSchema.parse(input);
+    const read=this.unitOfWork.snapshot?.bind(this.unitOfWork)??this.unitOfWork.read.bind(this.unitOfWork);
+    const row=await read(store=>store.captureRecord?.(context.subjectId,q.kind,q.id)??Promise.resolve(undefined));
+    if(!row)throw notFound("capture record was not found");
+    const value=captureRecordResultSchema.parse({kind:q.kind,record:row});
+    if(value.record.id!==q.id)throw notFound("capture record was not found");
+    if(value.kind==="capture_order"&&!context.effects.has("money.entry.read")){value.record.record_id=null;value.record.related_record_id=null;}
+    return value;
   }
   async captureWorkspace(context:RequestContext,input:unknown){
     if(!context.effects.has("library.item.read"))throw permissionDenied("library.item.read");
@@ -500,6 +543,63 @@ export class QueryService {
     return standaloneVisitResultSchema.parse(visit);
   }
   async travelTrip(context:RequestContext,id:string){if(!context.effects.has("travel.trip.read"))throw permissionDenied("travel.trip.read");const value=await this.unitOfWork.read(store=>store.travelTrip(context.subjectId,id));if(value===undefined)throw notFound("trip was not found");const wire=travelTripResultSchema.parse(travelTripWire(value));if(!context.effects.has("money.entry.read"))for(const reservation of wire.reservations)delete reservation.fare_entry_id;return wire;}
+  async recordPart(context:RequestContext,input:unknown){
+    const {kind,id,parent_id}=recordPartInputSchema.parse(input);
+    const effect=recordPartEffects[kind];
+    if(!context.effects.has(effect))throw permissionDenied(effect);
+    return this.unitOfWork.read(async store=>{
+      if(kind==="library_annotation"){
+        const value=await store.libraryItem(context.subjectId,parent_id);
+        if(value!==undefined){
+          const detail=libraryItemResultSchema.parse(value);
+          const row=detail.annotations.find(entry=>entry.id===id && entry.item_id===parent_id);
+          if(detail.item.state==="active" && detail.item.id===parent_id && row)
+            return recordPartResultSchema.parse({kind,parent_id,parent_title:detail.item.title,record:row});
+        }
+      }else if(kind==="service_card_use"){
+        const result=await store.serviceCards(context.subjectId,{id:parent_id,limit:1},id);
+        const card=serviceCardsResultSchema.parse(result).items[0], row=card?.uses.find(entry=>entry.id===id);
+        if(card?.id===parent_id && row)
+          return recordPartResultSchema.parse({kind,parent_id,parent_title:card.name,unit_label:card.unit_label,record:row});
+      }else{
+        const result=await store.intervalEvents(context.subjectId,{event_id:parent_id,limit:1,history_limit:1,offset:0,as_of:"9999-12-31"},
+          context.effects.has("money.entry.read"),context.effects.has("life.item.read"),id);
+        const event=intervalResultSchema.parse(result).events[0], occurrence=event?.history.find(entry=>entry.id===id);
+        if(event?.id===parent_id && occurrence){
+          const {days_ago:_,...record}=occurrence;
+          return recordPartResultSchema.parse({kind,parent_id,parent_title:event.name,record});
+        }
+      }
+      throw notFound("record part not found");
+    });
+  }
+  async assistantRecord(context:RequestContext,untrusted:unknown){
+    if(!context.effects.has("agent.run"))throw permissionDenied("agent.run");
+    const {id,kind,thread_id}=assistantRecordInputSchema.parse(untrusted);
+    if(kind==="assistant_thread" || kind==="assistant_message"){
+      const row=await this.unitOfWork.read(store=>store.assistantHistory(context.subjectId,id,thread_id));
+      if(!row)throw notFound("assistant record not found");
+      return assistantRecordResultSchema.parse({...row,kind,id,thread_id:thread_id??null,state:null,revision:null});
+    }
+    const name=kind==="assistant_task"?"agent.tasks":kind==="assistant_intention"?"agent.intentions":"agent.learning";
+    const args=kind==="assistant_task"?{id,limit:1,include_terminal:true}:{id,limit:1,include_inactive:true,on:new Date().toISOString().slice(0,10)};
+    const page=foundationListSchema.parse(await this.foundation(context,name,args));
+    const row=page.items[0];
+    if(page.items.length!==1||row?.id!==id)throw notFound("assistant record not found");
+    return assistantRecordResultSchema.parse({kind,id,thread_id:null,title:row.title??row.statement??row.key??id,
+      text:row.statement??row.next_step??row.method??null,state:row.state??null,updated_at:row.updated_at,revision:row.revision});
+  }
+  async travelRecord(context:RequestContext,input:unknown){
+    if(!context.effects.has("travel.trip.read"))throw permissionDenied("travel.trip.read");
+    const query=travelRecordInputSchema.safeParse(input);
+    if(!query.success)throw invalidInput("invalid travel record",query.error.issues.map(issue=>issue.path.join(".")));
+    const read=this.unitOfWork.snapshot?.bind(this.unitOfWork)??this.unitOfWork.read.bind(this.unitOfWork);
+    const q=query.data,record=await read(store=>store.travelRecord(context.subjectId,q,context.effects));
+    if(!record)throw notFound("travel record was not found");
+    const value=travelRecordResultSchema.parse({kind:q.kind,trip_id:q.trip_id??null,record});
+    if(value.record.id!==q.id||("trip_id" in value.record&&value.record.trip_id!==q.trip_id))throw notFound("travel record was not found");
+    return value;
+  }
   async travelWorkspace(context:RequestContext,input:unknown={}){if(!context.effects.has("travel.trip.read"))throw permissionDenied("travel.trip.read");const parsed=travelWorkspaceInputSchema.safeParse(input);if(!parsed.success)throw invalidInput("travel workspace query is invalid",parsed.error.issues.map(issue=>issue.path.join(".")));const value=await this.unitOfWork.read(store=>store.travelWorkspace(context.subjectId,parsed.data.trip_id));if(value===undefined)throw notFound("trip was not found");return travelWorkspaceResultSchema.parse(value);}
   async travelExport(context:RequestContext,input:unknown){if(!context.effects.has("travel.trip.read"))throw permissionDenied("travel.trip.read");const parsed=travelExportInputSchema.safeParse(input);if(!parsed.success)throw invalidInput("travel export query is invalid",parsed.error.issues.map(issue=>issue.path.join(".")));const raw=await this.unitOfWork.read(store=>store.travelExportData(context.subjectId,parsed.data.trip_id)) as {trip:{id:string;title:string;starts_on:string;ends_on:string;note?:string|null};tracks:Array<{name:string;points:TravelTrackPoint[]}>}|undefined;if(!raw)throw notFound("trip was not found");let content:string,mimeType:string,extension:string;if(parsed.data.format==="bundle"){content=serializeTravelBundle({format:"shadow-life.travel-bundle.v1",exported_trip:raw});mimeType="application/json";extension="json";}else if(parsed.data.format==="gpx"){content=serializeGpx(raw.trip.title,raw.tracks);mimeType="application/gpx+xml";extension="gpx";}else{content=serializeTripIcs(raw.trip);mimeType="text/calendar";extension="ics";}return travelExportResultSchema.parse(portableDocument(parsed.data.format,`${raw.trip.id}.${extension}`,mimeType,content));}
   async previewTravelPortable(context:RequestContext,input:unknown){if(!context.effects.has("travel.trip.read"))throw permissionDenied("travel.trip.read");const parsed=previewTravelPortableInputSchema.safeParse(input);if(!parsed.success)throw invalidInput("portable travel input is invalid",parsed.error.issues.map(issue=>issue.path.join(".")));if(Buffer.byteLength(parsed.data.content,"utf8")>900_000)throw invalidInput("portable travel input exceeds 900000 bytes",["content"]);if(parsed.data.format==="gpx"){let track;try{track=parseGpx(parsed.data.content);}catch(error){throw invalidInput(error instanceof Error?error.message:"GPX is invalid",["content"]);}const latitudes=track.points.map(point=>point.latitude),longitudes=track.points.map(point=>point.longitude);return previewTravelPortableResultSchema.parse({format:"gpx",sha256:portableDocument("gpx","preview.gpx","application/gpx+xml",parsed.data.content).sha256,name:track.name,points:track.points.length,bounds:{south:Math.min(...latitudes),west:Math.min(...longitudes),north:Math.max(...latitudes),east:Math.max(...longitudes)}});}let decoded:unknown;try{decoded=JSON.parse(parsed.data.content);}catch{throw invalidInput("Travel Bundle is not valid JSON",["content"]);}const bundle=travelBundleSchema.safeParse(decoded);if(!bundle.success)throw invalidInput("Travel Bundle structure is invalid",bundle.error.issues.map(issue=>`content.${issue.path.join(".")}`));try{validateTravelBundleSemantics(bundle.data);}catch(error){throw invalidInput(error instanceof Error?error.message:"Travel Bundle semantics are invalid",["content"]);}const value=bundle.data.exported_trip;return previewTravelPortableResultSchema.parse({format:"bundle",sha256:portableDocument("bundle","preview.json","application/json",parsed.data.content).sha256,trip:{id:value.trip.id,title:value.trip.title,starts_on:value.trip.starts_on,ends_on:value.trip.ends_on,time_zone:value.trip.time_zone},counts:{places:value.places.length,maps:value.maps.length,reservations:value.reservations.length,segments:value.segments.length,visits:value.visits.length,day_plans:value.day_plans.length,plan_versions:value.plan_versions.length,tracks:value.tracks.length}});}
@@ -574,7 +674,7 @@ export class QueryService {
       plan_date,next_plan_id:raw.meal_plans.length>limit?plans.at(-1)!.id:null};
   }
   async purchaseItems(context:RequestContext,query:string|undefined,limit=50){if(!context.effects.has("life.meal.read"))throw permissionDenied("life.meal.read");if(!Number.isInteger(limit)||limit<1||limit>100)throw invalidInput("limit must be between 1 and 100",["limit"]);if(query!==undefined&&query.length>200)throw invalidInput("query is too long",["q"]);return this.unitOfWork.read(store=>store.purchaseItems(context.subjectId,query?.trim().toLocaleLowerCase()||undefined,limit));}
-  async foreignEntries(context:RequestContext,input:unknown={}){if(!context.effects.has("money.entry.read"))throw permissionDenied("money.entry.read");const parsed=foreignEntriesInputSchema.safeParse(input);if(!parsed.success)throw invalidInput("foreign entry query is invalid",parsed.error.issues.map(issue=>issue.path.join(".")));const includeTrip=context.effects.has("travel.trip.read");if(parsed.data.trip_id&&!includeTrip)throw permissionDenied("travel.trip.read");return foreignEntriesResultSchema.parse(await this.unitOfWork.read(store=>store.foreignEntries(context.subjectId,parsed.data.trip_id,parsed.data.limit,includeTrip,parsed.data.settlement_state)));}
+  async foreignEntries(context:RequestContext,input:unknown={}){if(!context.effects.has("money.entry.read"))throw permissionDenied("money.entry.read");const parsed=foreignEntriesInputSchema.safeParse(input);if(!parsed.success)throw invalidInput("foreign entry query is invalid",parsed.error.issues.map(issue=>issue.path.join(".")));const includeTrip=context.effects.has("travel.trip.read");if(parsed.data.trip_id&&!includeTrip)throw permissionDenied("travel.trip.read");return foreignEntriesResultSchema.parse(await this.unitOfWork.read(store=>store.foreignEntries(context.subjectId,parsed.data.trip_id,parsed.data.limit,includeTrip,parsed.data.settlement_state,parsed.data.id)));}
   async agentPersonalContext(context:RequestContext){const aliasKinds=[...(context.effects.has("life.meal.read")?["food","meal_template"]:[]),...(context.effects.has("money.entry.read")?["merchant","payment_method"]:[])],includeMealTemplates=context.effects.has("life.meal.read");if(!aliasKinds.length&&!includeMealTemplates)return{aliases:[],mealTemplates:[]};return this.unitOfWork.read(store=>store.agentPersonalContext(context.subjectId,aliasKinds,includeMealTemplates));}
   private overviewDomains(context:RequestContext,requested?:readonly LifeOverviewDomain[]):LifeOverviewDomain[]{const available=(Object.keys(overviewEffects) as LifeOverviewDomain[]).filter(domain=>context.effects.has(overviewEffects[domain])).sort();if(!requested)return available;for(const domain of requested)if(!available.includes(domain))throw permissionDenied(overviewEffects[domain]);return[...new Set(requested)].sort();}
 }

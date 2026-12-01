@@ -84,7 +84,7 @@ private fun persistStay(file:File,session:ProductSession,stay:CapturedStay,label
  val atomic=android.util.AtomicFile(file);val output=atomic.startWrite()
  try{output.write(QueueCrypto().encryptLocal(session.accountId,session.subjectId,"location_checkpoint",raw.toString()).toByteArray());atomic.finishWrite(output)}catch(e:Exception){atomic.failWrite(output);throw e}
 }
-suspend fun recoverLocationCheckpoint(context:Context,app:ShadowApp,session:ProductSession):String=withContext(Dispatchers.IO){
+suspend fun recoverLocationCheckpoint(context:Context,app:ShadowApp,session:ProductSession,retainOriginal:Boolean=false):String=withContext(Dispatchers.IO){
  check(app.activeCaptureSession().sameCaptureOwner(session)){"生活账号已切换，地点检查点保留在原账号。"}
  check(!LifeLocationState.running){"请先结束地点记录再恢复检查点"}
  val files=recordingDirectory(context,session).listFiles().orEmpty().filter{it.name=="location.checkpoint"||it.name.startsWith("location-")&&it.name.endsWith(".pending")}
@@ -95,7 +95,7 @@ suspend fun recoverLocationCheckpoint(context:Context,app:ShadowApp,session:Prod
   fun sample(o:JSONObject)=StaySample(o.getLong("at"),o.getDouble("lat"),o.getDouble("lon"),o.getDouble("accuracy"))
   val stay=CapturedStay(raw.getString("source_id"),sample(raw.getJSONObject("start")),sample(raw.getJSONObject("last")),raw.getInt("samples"))
   if(stay.samples>=3&&stay.last.at-stay.start.at>=300_000){saveCapturedStay(context,app,session,stay,raw.optString("label","停留地点"),raw.optString("time_zone",ZoneId.systemDefault().id));recovered++}
-  file.delete()
+  if(!retainOriginal)file.delete()
  }
  "已恢复 $recovered 份地点检查点，仅包含最后一次实际采样之前的停留。"
 }

@@ -149,3 +149,31 @@ test("personal CLI describes, discovers and executes the same read operations ag
     assert.ok(await call("call",name,input));
   }
 });
+
+test("timeline HTTP groups real instants by requested zone and binds pagination without changing dated facts or legacy UTC cursors",pgOnly,async t=>{
+  const f=await fixture(t),app=f.app(completed);
+  const midnight="2026-10-30T16:30:00Z";
+  await f.run("life.ingest_activity",{device_id:"test_local_phone",items:[
+    {source_id:"screen_late_a",kind:"screen_text",started_at:midnight,ended_at:midnight,time_zone:"Asia/Shanghai",title:"上海凌晨采集",text:"测试"},
+    {source_id:"screen_late_b",kind:"screen_text",started_at:"2026-10-30T17:30:00Z",ended_at:"2026-10-30T17:30:00Z",time_zone:"Asia/Shanghai",title:"第二次采集",text:"测试"}
+  ]});
+  await f.run("life.record_meal",{occurred_on:"2026-10-30",time_zone:"Pacific/Honolulu",meal_type:"lunch",items:[{name:"餐食",estimate:false}]});
+  const timeline=(domain:string,zone?:string,cursor?:string)=>{
+    const query=new URLSearchParams({domains:domain,limit:"1",view:"facts"});
+    if(zone!==undefined)query.set("time_zone",zone);
+    if(cursor)query.set("cursor",cursor);
+    return app.request("/api/timeline?"+query,{headers:f.headers});
+  };
+  const sh=await timeline("library","Asia/Shanghai");assert.equal(sh.status,200);
+  const first=await sh.json();assert.equal(first.items[0].happened_on,"2026-10-31");assert.ok(first.next_cursor);
+  const second=await timeline("library","Asia/Shanghai",first.next_cursor);assert.equal(second.status,200);
+  const last=await second.json();assert.equal(last.items[0].happened_on,"2026-10-31");assert.notEqual(first.items[0].id,last.items[0].id);
+  assert.equal((await timeline("library",undefined,first.next_cursor)).status,422);
+  const legacy=await (await timeline("library")).json();
+  assert.equal(legacy.items[0].happened_on,"2026-10-30");
+  assert.equal(JSON.parse(Buffer.from(legacy.next_cursor,"base64url").toString()).domains,"library|facts");
+  assert.equal((await timeline("library","UTC",legacy.next_cursor)).status,200);
+  assert.equal((await timeline("library","Asia/Shanghai",legacy.next_cursor)).status,422);
+  assert.equal((await timeline("library","invalid/zone")).status,422);
+  const meal=await (await timeline("meals","Pacific/Kiritimati")).json();assert.equal(meal.items[0].happened_on,"2026-10-30");
+});
