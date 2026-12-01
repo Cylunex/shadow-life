@@ -6,10 +6,10 @@ Web、Android 和 CLI 都通过 Life HTTP API 读取数据、提交命令和恢�
 | 目录 | 职责 |
 | --- | --- |
 | `web/` | React / Vite 浏览器应用，使用服务端浏览器会话 |
-| `android/` | Kotlin / Jetpack Compose 原生应用，独立 Gradle 项目 |
+| `android/` | 旧安装交接与恢复存档。当前 Android 客户端由 Shadow App 维护 |
 | `cli/` | 面向 HTTP API 的命令行客户端 |
 
-TypeScript 客户端依赖 [`@shadow/contracts`](../shared/README.md)，Android 使用同源生成的合同模型与资源。
+TypeScript 客户端依赖 [`@shadow/contracts`](../shared/README.md)，Shadow App 消费 Life 发布的 JSON 合同。
 客户端不直接导入 `server/kernel`、`server/database` 或数据库驱动，不复制授权、金额处理或写入成功规则。
 Agent 使用 [`life-operator` skill](../skills/life-operator/SKILL.md) 与 CLI，经共享 HTTP 客户端访问 Life API；旧 MCP 仅保留兼容。
 
@@ -37,6 +37,4 @@ CLI 包入口为 `pnpm --filter @shadow/cli start`，后接所需命令参数。
 
 ## Android
 
-Android 使用自身 Gradle 模块与 Android SDK，pnpm 的客户端检查不等同于 Android 编译或设备验收。
-JDK、SDK、编译任务和本地配置入口见 [Android README](android/README.md)。公开合同变更需更新其生成物并完成
-适用的 Gradle 验证。签名 APK 构建和发布仍需用户明确要求。
+日常 Android 开发、合同模型校验和发布由 [Shadow App](https://github.com/Cylunex/shadow-app) 维护。旧设备交接及历史构建说明保留在 [Android 存档](android/README.md)。

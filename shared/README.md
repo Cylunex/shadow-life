@@ -5,7 +5,7 @@
 合同包不得依赖 HTTP 服务框架、数据库实现或 Agent Runtime。
 位于 `server/mcp` 的服务端工具入口也只依赖这些公共合同，通过 HTTP 调用 Life API，保持与客户端相同的协议语义。
 
-生成物包括 `contracts/generated` 下的能力、目录和 MCP JSON，以及 Android 的 Kotlin 合同模型与资源。
+生成物位于 `contracts/generated`，包括能力合同、HTTP 结果、Agent 目录和既有 MCP 兼容合同。
 生成物不手工维护；修改源定义后从仓库根目录执行：
 
 ```bash
@@ -23,10 +23,10 @@ pnpm check:shared
 
 `generate:shared` 与 `check-generated:shared` 使用 `--scope shared`，只处理共享目录中的 JSON 快照，
 不读取或写入 Android 生成文件。`check:shared` 还检查合同包的类型与测试；服务端范围检查也采用此生成器范围。
-默认 `generate` / `check-generated` 使用完整范围，同时处理共享 JSON 和 Android 产物。
+默认 `generate` / `check-generated` 同样只处理通用 JSON，其中 `http-results.json` 提供未登记为能力的 HTTP 响应模型。
 
 shared 范围让服务端日常检查聚焦自身依赖，但不证明客户端生成物或跨端调用兼容。公共合同变更应完整生成，
-并执行 `pnpm check`、`pnpm test:full:offline` 以及适用的 Android Gradle 验证。
+并执行 `pnpm check`、`pnpm test:full:offline`。Shadow App 消费这些产物，在自己的仓库核对 Kotlin 模型并运行客户端回归。
 
 ## 兼容原则
 

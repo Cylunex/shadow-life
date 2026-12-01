@@ -3,7 +3,7 @@
 Shadow Life is a new product kernel. It does not import or proxy the legacy Shadow services at runtime.
 
 The single repository has three source areas: `server/` owns the API, background processing, deprecated MCP compatibility, business
-kernel, database and migration tools; `client/` owns Web, Android and CLI; `shared/` owns public contracts. Package
+kernel, database and migration tools; `client/` owns Web and CLI; `shared/` owns public contracts. Package
 names remain `@shadow/*`. A single root pnpm workspace and lockfile support scoped development and checks;
 the layout does not create independently installed repositories. See [the layout guide](docs/architecture/server-client-layout.md).
 
@@ -16,7 +16,7 @@ server/api -> server/agent-adapter -> shared/contracts
 server/worker -> server/database
 client/cli / server/mcp (deprecated) -> shared/life-client -> shared/contracts
 client/web / client/cli -> shared/contracts
-client/android -> generated contract models
+Shadow App (separate repository) -> published JSON contracts
 ```
 
 `shared/contracts` owns public input, result, error and capability schemas. `server/kernel` owns authorization

@@ -17,7 +17,7 @@ server/
   importers/legacy/   旧项目盘点、映射与迁移工具
 client/
   web/                React / Vite 浏览器客户端
-  android/            Kotlin / Compose，独立 Gradle 工程
+  android/            旧设备交接与恢复存档
   cli/                HTTP 命令行客户端
 shared/
   contracts/          公共合同源定义与生成器
@@ -66,8 +66,7 @@ Runtime 兼容，本次目录整理不扩展 Agent 编排或模型调用；Agent
 | 全量隔离回归 | `pnpm test:full:offline` | 全部发现的测试及跨端集成场景，使用临时 PostgreSQL |
 | Web 构建 | `pnpm build:client` | 只构建 Web |
 
-Android 使用独立 Gradle 工作流，见 [Android 开发与验证](../../client/android/README.md)。pnpm 范围检查中的
-Android 边界或合同检查不能替代 Kotlin 编译、Android 单测或设备验收。签名 APK 与部署不随日常检查触发。
+移动客户端的 Gradle 工程及 Kotlin 模型由 [Shadow App](https://github.com/Cylunex/shadow-app) 维护。旧包交接入口保留在本仓。
 
 普通测试命令使用当前测试配置；缺少测试数据库时，数据库测试不能提供完整验证证据。需要验证迁移、并发、
 数据查询或持久化流程时，使用适当的隔离数据库命令。这里的 offline 指本地临时库与合成场景，不调用生产服务
@@ -75,22 +74,14 @@ Android 边界或合同检查不能替代 Kotlin 编译、Android 单测或设�
 
 ## 合同生成与兼容
 
-生成器提供两个范围：默认完整范围同时处理 `shared/contracts/generated` 和 Android 模型、资源；
-`--scope shared` 只处理共享 JSON，不访问客户端生成文件。
+Life 将能力结果与 HTTP 专用结果作为 JSON Schema 发布到 `shared/contracts/generated`。默认生成与 `--scope shared` 均可在无 Android 目录的检出中运行。
 
-```bash
-# 服务端日常检查所需的共享产物
-pnpm --filter @shadow/contracts generate:shared
-pnpm --filter @shadow/contracts check-generated:shared
-
-# 修改公开合同后的完整生成与校验
+```sh
 pnpm --filter @shadow/contracts generate
 pnpm check:contracts
 ```
 
-公开合同是各侧共同承诺。字段增删、缺省值、空值、错误结构与分页行为均须考虑已有调用方；规范化输入变化还可能
-影响原命令的幂等指纹与重试恢复。只更新服务端 JSON 快照不足以证明 Android、Web、CLI 和 MCP 继续兼容。
-合同变化应运行完整生成、全量检查和隔离集成回归，并按改动范围补充 Android Gradle 验证。
+公共合同变更需要校验共享产物，执行 Web、CLI 与服务端回归。Android 的生成器与模型差异检查位于 Shadow App，它可以独立对这份合同执行验证。
 
 ## 跨端测试归属
 

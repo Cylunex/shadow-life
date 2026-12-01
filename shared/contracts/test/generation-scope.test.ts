@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 
-test("shared contract generation works without a client checkout and full generation still checks Android",async t=>{
+test("all contract generation and drift checks work without a client checkout",async t=>{
   const packageRoot=resolve(import.meta.dirname,".."),repository=resolve(packageRoot,"../..");
   const temporary=await mkdtemp(join(tmpdir(),"life-contract-scope-"));
   t.after(()=>rm(temporary,{recursive:true,force:true}));
@@ -26,17 +26,15 @@ test("shared contract generation works without a client checkout and full genera
   success("--scope","shared");
   success("--scope","shared","--check");
   await assert.rejects(stat(join(temporary,"client")),{code:"ENOENT"});
-  for(const name of ["capabilities.json","agent-catalog.json","mcp-dispatch.json"]){
+  for(const name of ["capabilities.json","agent-catalog.json","mcp-dispatch.json","http-results.json"]){
     assert.equal(await readFile(join(copied,"generated",name),"utf8"),await readFile(join(packageRoot,"generated",name),"utf8"));
   }
-  assert.notEqual(generate("--check").status,0,"default scope requires the Android snapshots");
-  success();
   success("--check");
-  const androidFiles=["client/android/core/model/src/main/java/com/shadow/life/GeneratedApiDtos.kt","client/android/app/src/main/assets/home-workout.json"];
-  for(const name of androidFiles)assert.ok((await stat(join(temporary,name))).size>0,"default generation produces Android snapshots without an existing client checkout");
-  await writeFile(join(temporary,androidFiles[0]!),"stale Android snapshot");
-  success("--scope","shared","--check");
-  assert.notEqual(generate("--check").status,0,"full checks must detect Android contract drift");
+  success();
+  await assert.rejects(stat(join(temporary,"client")),{code:"ENOENT"});
+  await writeFile(join(copied,"generated/http-results.json"),"{}");
+  assert.notEqual(generate("--check").status,0,"default checks detect stale HTTP results");
+  success();
   await writeFile(join(copied,"generated/capabilities.json"),"{}");
   assert.notEqual(generate("--scope","shared","--check").status,0,"shared checks must detect shared contract drift");
 });

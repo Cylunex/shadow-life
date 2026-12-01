@@ -1,5 +1,7 @@
 # Shadow Life Android
 
+旧安装的迁移与恢复保留在此目录。Android 新功能、模型生成、测试与发版统一在 [Shadow App](https://github.com/Cylunex/shadow-app) 维护。以下命令适用于历史版本。
+
 Android is the primary daily client. It is a native Kotlin/Jetpack Compose application with package ID
 `com.shadow.life`; it does not host the product Web UI or a Basic Auth prompt.
 

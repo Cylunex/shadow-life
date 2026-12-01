@@ -47,7 +47,7 @@ pnpm dev:worker
 
 The API and worker require local PostgreSQL and runtime configuration; the accepted settings are documented in
 [the configuration example](.env.example). Keep actual configuration and secrets outside tracked files. The API
-does not embed or serve the Web application. Android has its own Gradle workflow in [the Android guide](client/android/README.md).
+does not embed or serve the Web application. Mobile development and release belong to [Shadow App](https://github.com/Cylunex/shadow-app). The legacy Android project is retained for device handoff.
 
 | Work | Root commands |
 | --- | --- |
@@ -58,7 +58,7 @@ does not embed or serve the Web application. Android has its own Gradle workflow
 
 The offline database suites use a disposable local PostgreSQL instance and synthetic data. Scope checks help daily
 development; shared-contract or cross-client changes still require full validation. `build:client` builds Web;
-Android compilation remains a separate Gradle task.
+Life checks validate the public JSON contracts consumed by Shadow App.
 
 ## Documentation
 
