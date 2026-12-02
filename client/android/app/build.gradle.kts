@@ -14,8 +14,8 @@ android {
         resValue("string", "life_handoff_peer_sha256", providers.gradleProperty("lifeHandoffShadowSigners").orNull.orEmpty())
         minSdk = 29
         targetSdk = 36
-        versionCode = 95
-        versionName = "2.1.73"
+        versionCode = 96
+        versionName = "2.1.74"
         @Suppress("UNCHECKED_CAST")
         manifestPlaceholders.putAll(project.extra["lifeManifestConfig"] as Map<String, String>)
     }

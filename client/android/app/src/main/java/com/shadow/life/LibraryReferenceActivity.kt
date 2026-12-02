@@ -48,34 +48,34 @@ class LibraryReferenceActivity:ComponentActivity(){
           val session=runCatching{app.sessions.active()}
           if(session.isFailure){
             LifeStorageUnavailable(onRetry={visit++},onBack=::finish)
-            return@key
-          }
-          val accountId=session.getOrNull()?.accountId
-          var state by remember{mutableStateOf<LoadState<ReferencedLibraryItem>>(LoadState.Loading)}
-          LaunchedEffect(ref,accountId){
-            state=when{
-              ref==null->LoadState.Failed("资料引用格式无效",false)
-              accountId==null->LoadState.Failed("请先在 Life 登录，再打开此引用。",false)
-              else->try{LoadState.Ready(repository.readLibraryReference(ref,accountId))}
-              catch(error:CancellationException){throw error}
-              catch(error:Exception){LoadState.Failed(error.message?:"当前账号无法读取这条资料")}
+          } else {
+            val accountId=session.getOrNull()?.accountId
+            var state by remember{mutableStateOf<LoadState<ReferencedLibraryItem>>(LoadState.Loading)}
+            LaunchedEffect(ref,accountId){
+              state=when{
+                ref==null->LoadState.Failed("资料引用格式无效",false)
+                accountId==null->LoadState.Failed("请先在 Life 登录，再打开此引用。",false)
+                else->try{LoadState.Ready(repository.readLibraryReference(ref,accountId))}
+                catch(error:CancellationException){throw error}
+                catch(error:Exception){LoadState.Failed(error.message?:"当前账号无法读取这条资料")}
+              }
             }
-          }
-          Surface(Modifier.fillMaxSize()){
-            Column(Modifier.safeDrawingPadding().padding(20.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)){
-              Row{TextButton(onClick={finish()}){Text("返回")}; Text("资料引用",style=MaterialTheme.typography.titleLarge)}
-              val current=state
-              when(current){
-                is LoadState.Loading->Text("正在核对当前账号和资料修订…")
-                is LoadState.Ready->{
-                  Text(current.value.title,style=MaterialTheme.typography.headlineSmall)
-                  Text("修订 ${current.value.revision}")
-                  current.value.text?.takeIf{it.isNotBlank()}?.let{SelectionContainer{Text(it)}}
-                  current.value.url?.let{SelectionContainer{Text(it)}}
-                  if(accountId!=null&&current.value.assets.isNotEmpty())LibraryOriginals(accountId,current.value.assets)
+            Surface(Modifier.fillMaxSize()){
+              Column(Modifier.safeDrawingPadding().padding(20.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)){
+                Row{TextButton(onClick={finish()}){Text("返回")}; Text("资料引用",style=MaterialTheme.typography.titleLarge)}
+                val current=state
+                when(current){
+                  is LoadState.Loading->Text("正在核对当前账号和资料修订…")
+                  is LoadState.Ready->{
+                    Text(current.value.title,style=MaterialTheme.typography.headlineSmall)
+                    Text("修订 ${current.value.revision}")
+                    current.value.text?.takeIf{it.isNotBlank()}?.let{SelectionContainer{Text(it)}}
+                    current.value.url?.let{SelectionContainer{Text(it)}}
+                    if(accountId!=null&&current.value.assets.isNotEmpty())LibraryOriginals(accountId,current.value.assets)
+                  }
+                  is LoadState.Failed->{Text(current.message);if(current.retryable)TextButton(onClick={visit++}){Text("重新核对")}}
+                  is LoadState.Empty->Text(current.reason)
                 }
-                is LoadState.Failed->{Text(current.message);if(current.retryable)TextButton(onClick={visit++}){Text("重新核对")}}
-                is LoadState.Empty->Text(current.reason)
               }
             }
           }
