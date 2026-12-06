@@ -1,5 +1,5 @@
 import { captureCompletionWrites } from "./capture-completion-schemas.js";
-import { captureScreenshotSchema, recordingSegmentSchema, recordingJobSchema, completeRecordingSchema, failRecordingSchema, recordingActionSchema, reviseTranscriptSchema, orderCaptureRuleSchema, activityReviewInputSchema, captureDateSchema, captureWorkspaceResultSchema } from "./capture-suite-schemas.js";
+import { captureScreenshotSchema, recordingSegmentSchema, recordingJobSchema, completeRecordingSchema, failRecordingSchema, recordingActionSchema, reviseTranscriptSchema, orderCaptureRuleSchema, activityReviewInputSchema, captureDateSchema, captureWorkspaceResultSchema, orderScreenshotProgressSchema } from "./capture-suite-schemas.js";
 import { activityActionInputSchema, recordCapturedExpensesInputSchema, ingestActivityInputSchema } from "./activity-schemas.js";
 import { z } from "zod";
 import { validateWorkoutDetail } from "./workout-menu.js";
@@ -8,7 +8,8 @@ import { foundationWriteSchemas } from "./foundation-schemas.js";
 export const canonicalDecimal = z.string().regex(/^(?:0|[1-9]\d*)(?:\.\d{1,6})?$/u, "must be a canonical non-negative decimal");
 export const positiveDecimal = canonicalDecimal.refine((value) => BigInt(value.replace(".", "")) > 0n, "must be greater than zero");
 export const currencyCode = z.string().regex(/^[A-Z]{3}$/u, "must be an ISO 4217 currency code");
-export const cnyAmount = z.string().regex(/^(?:0|[1-9]\d*)\.\d{2}$/u, "CNY amount must have exactly two decimal places").refine((value) => value !== "0.00", "must be greater than zero");
+const nonnegativeCnyAmount = z.string().regex(/^(?:0|[1-9]\d*)\.\d{2}$/u, "CNY amount must have exactly two decimal places");
+export const cnyAmount = nonnegativeCnyAmount.refine((value) => value !== "0.00", "must be greater than zero");
 export const storedAmount = z.string().regex(/^(?:0|[1-9]\d{0,17})(?:\.\d{1,6})?$/u, "amount exceeds NUMERIC(24,6)");
 export const signedStoredAmount = z.string().regex(/^-?(?:0|[1-9]\d{0,17})(?:\.\d{1,6})?$/u, "amount exceeds NUMERIC(24,6)");
 export const localDate = z.iso.date();
@@ -131,7 +132,7 @@ function factDateMatches(value: { occurred_on: string; occurred_at?: string | un
 }
 
 export const purchasePaymentSchema=datedPaymentSchema;
-export const purchaseItemInputSchema=z.object({raw_name:z.string().trim().min(1).max(200),quantity:positiveDecimal.optional(),unit:z.string().trim().min(1).max(32).optional(),line_amount:cnyAmount.optional(),category_key:z.string().trim().min(1).max(80).optional()}).strict();
+export const purchaseItemInputSchema=z.object({raw_name:z.string().trim().min(1).max(200),quantity:positiveDecimal.optional(),unit:z.string().trim().min(1).max(32).optional(),line_amount:nonnegativeCnyAmount.optional(),category_key:z.string().trim().min(1).max(80).optional()}).strict();
 export const purchaseSceneSchema=z.enum(["online_purchase","offline_purchase","delivery","dine_in","takeaway","home_cooked","drink","service","subscription","transport","entertainment","travel","other"]);
 export const purchaseConsumableSchema=z.object({item_position:z.number().int().nonnegative().max(99),initial_quantity:positiveDecimal.optional(),quantity_unit:z.enum(["g","ml","count"]).optional(),quantity_label:z.string().trim().min(1).max(16).optional(),expected_daily_usage:positiveDecimal.optional()}).strict().refine(v=>(!v.initial_quantity&&!v.expected_daily_usage)||v.quantity_unit!==undefined,{message:"quantities need a unit"});
 const purchaseEvidence = sourceInputSchema.safeExtend({
@@ -439,7 +440,7 @@ export const pricesResultSchema=z.object({
   items:z.array(z.object({id:stableId,record_id:stableId,occurred_on:localDate,merchant:z.string().nullable(),currency:z.string(),raw_name:z.string(),
     product:z.string(),line_amount:z.string().nullable(),price_basis:priceBasis,pack_count:z.string(),pack_size:z.string().nullable(),unit:priceUnit.nullable(),
     discount:z.string(),revision:z.number().int().nullable(),base_unit:z.enum(["L","kg","件"]).nullable(),unit_price:z.string().nullable(),has_refund:z.boolean(),
-    unavailable_reason:z.enum(["unallocated_refund","missing_spec","missing_line_amount","deductions_exceed_amount"]).nullable().optional()})),
+    unavailable_reason:z.enum(["unallocated_refund","missing_spec","missing_line_amount","free_item","deductions_exceed_amount"]).nullable().optional()})),
   coverage:z.object({total:z.number().int(),identified:z.number().int(),convertible:z.number().int(),comparable:z.number().int(),qualified:z.number().int()}),
   next:z.object({before_on:localDate,before_id:stableId}).nullable()
 });
@@ -749,6 +750,7 @@ export const completeLibraryProcessingInputSchema=z.object({job_id:stableId,atte
 export const libraryProcessingQueueInputSchema=z.object({kind:z.enum(["text_extract","ocr","transcript","vision"]).optional(),limit:z.number().int().min(1).max(100).default(20)}).strict();
 export const libraryProcessingQueueResultSchema=z.object({items:z.array(z.object({id:stableId,item_id:stableId,source_asset_version_id:stableId,kind:z.enum(["text_extract","ocr","transcript","vision"]),requested_processor:z.string().nullable(),state:z.enum(["queued","running"]),attempts:z.number().int().nonnegative(),lease_expires_at:instant.nullable(),created_at:instant,title:z.string(),media_type:z.string(),sha256:z.string().regex(/^[0-9a-f]{64}$/u),byte_size:z.string().regex(/^\d+$/u)}).strict()).max(100),as_of:instant}).strict();
 export const libraryItemResultSchema=z.object({
+  order_screenshot:orderScreenshotProgressSchema.optional(),
   payment_observation:z.object({consumption_record_id:stableId.nullable().optional(),source_id:stableId,asset_version_id:stableId,item_revision:z.number().int(),processing_job_id:stableId.nullable(),
     captured_at:instant.nullable(),time_zone:z.string().nullable(),merchant:z.string().nullable(),product:z.string().nullable(),
     paid_amount:z.string().nullable(),payment_time:z.string().nullable(),transaction_id:z.string().nullable(),issues:z.array(z.string()),

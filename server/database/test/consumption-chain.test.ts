@@ -75,3 +75,20 @@ test("direct meal links serialize competing claims and distinguish purchases fro
   const unpaid=await f.run("life.record_purchase",{...date,scene:"delivery",items:[{raw_name:"盒饭"}]});
   await link(first,String(unpaid.actual_values.record_id));
 });
+
+test("expected revision checks an unpaid purchase independently of payment eligibility",pgOnly,async t=>{
+ const f=await reviewFixture(t);
+ const purchase=await f.run("life.record_purchase",{...date,scene:"delivery",items:[{raw_name:"合成咖喱鸡"}]});
+ const id=String(purchase.actual_values.record_id);
+ const meal=await f.run("life.record_meal",mealInput);
+ const input={meal_id:meal.actual_values.meal_id,consumption_record_id:id,evidence:"user_confirmed"};
+ await assert.rejects(()=>f.run("life.link_meal_consumption",{...input,expected_record_revision:2}),/原消费已变更/u);
+ assert.equal((await f.pool.query("select count(*)::int n from meal_consumption_links")).rows[0].n,0);
+ const writeOnly={...f.context,effects:new Set(["life.meal.write","life.purchase.write"]) as typeof f.context.effects};
+ await f.run("life.link_meal_consumption",{...input,expected_record_revision:1},writeOnly);
+ await f.run("life.link_meal_consumption",input,writeOnly);
+ const record=await f.queries.lifeRecord(f.context,id);
+ assert.ok(record.kind==="record");
+ assert.equal(record.meals?.[0]?.id,meal.actual_values.meal_id);
+ assert.equal(record.money_entry,null);
+});

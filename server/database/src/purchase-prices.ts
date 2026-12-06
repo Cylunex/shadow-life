@@ -44,7 +44,7 @@ export async function readPrices(database:Database,subject:string,v:PriceQuery){
       case when unit in('g','ml') then pack_count*pack_size/1000 when unit is not null then pack_count*pack_size end quantity
     from base
   ), samples as (
-    select *,case when quantity>0 and line_amount>=discount+line_refund and not coalesce(unassigned,false) then round((line_amount-discount-line_refund)/quantity,6) end unit_price
+    select *,case when quantity>0 and line_amount>0 and line_amount>=discount+line_refund and not coalesce(unassigned,false) then round((line_amount-discount-line_refund)/quantity,6) end unit_price
     from priced
   )`;
   const stats=(await database.execute<{total:number;identified:number;convertible:number;comparable:number;qualified:number}>(sql`${data}
@@ -53,7 +53,7 @@ export async function readPrices(database:Database,subject:string,v:PriceQuery){
         group by product,currency,base_unit,price_basis having count(distinct record_id)>=3) g) qualified from samples`)).rows[0]!;
   const result=await database.execute<{id:string;occurred_on:string}>(sql`${data} select id,record_id,occurred_on::text,merchant,currency,raw_name,product,
     line_amount::text,price_basis,pack_count::text,pack_size::text,unit,discount::text,revision,base_unit,unit_price::text,has_refund,
-    case when unit_price is not null then null when unassigned then 'unallocated_refund'
+    case when unit_price is not null then null when line_amount=0 then 'free_item' when unassigned then 'unallocated_refund'
       when line_amount is null then 'missing_line_amount' when line_amount<discount+line_refund then 'deductions_exceed_amount'
       else 'missing_spec' end unavailable_reason
     from samples where true ${v.product?sql`and product=${v.product}`:sql` `}

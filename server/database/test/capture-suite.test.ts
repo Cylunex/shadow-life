@@ -139,10 +139,11 @@ test("explicit shake books paid expenses without background opt-in, retries/conc
  const f=await reviewFixture(t);const bill=alipayBill("SHAKE-ONE");
  await f.run("life.set_order_capture",{app_package:"com.eg.android.AlipayGphone",platform:"alipay",source_account:"default",enabled:false,auto_accounting:false});
  await f.run("life.ingest_activity",shake("passive",bill,false));assert.equal((await f.queries.captureWorkspace(f.context,date)).orders.length,0);
- const receipts=await Promise.all([f.run("life.ingest_activity",shake("shake_a",bill)),f.run("life.ingest_activity",shake("shake_b",bill))]);
+ const receipts=await Promise.all([f.run("life.ingest_activity",shake("shake_a",bill)),f.run("life.ingest_activity",shake("shake_b",bill)),f.run("life.ingest_activity",shake("shake_c",bill))]);
  assert.ok(receipts.every(r=>r.resources.some(v=>v.type==="money_entry")&&r.resources.some(v=>v.type==="consumption_record")));
  const record=receipts[0]!.resources.find(r=>r.type==="consumption_record")!.id;
- assert.equal(receipts[1]!.resources.find(r=>r.type==="consumption_record")!.id,record);
+ assert.ok(receipts.every(r=>r.resources.find(v=>v.type==="consumption_record")?.id===record));
+ assert.equal((await f.queries.captureWorkspace(f.context,date)).orders[0]!.source_count,3);
  const retry=await f.run("life.ingest_activity",shake("shake_a",bill));assert.equal(retry.actual_values.duplicates,1);assert.equal(retry.resources.find(r=>r.type==="consumption_record")!.id,record);
  assert.equal((await f.pool.query("select count(*)::int n from money_entries")).rows[0].n,1);
  const detail=await f.queries.lifeRecord(f.context,record);assert.equal(detail.kind,"record");if(detail.kind==="record")assert.equal(Number(detail.money_entry?.amount),8.8);

@@ -98,7 +98,7 @@ export class CommandExecutor {
       }
       if (sourceId !== undefined) await store.linkMealSource(mealId, sourceId, command.input.source?.kind === "image" ? "meal_photo" : "evidence");
       const existingConsumption = command.input.existing_consumption;
-      if (existingConsumption) await store.executeDomainWrite({ subjectId: context.subjectId, context,
+      if (existingConsumption) await store.executeDomainWrite({ requirePaidMealConsumption: true, subjectId: context.subjectId, context,
         command: { protocol: "shadow.command", capability: "life.link_meal_consumption", command_id: command.command_id,
           input: { meal_id: mealId, consumption_record_id: existingConsumption.record_id,
             expected_record_revision: existingConsumption.expected_record_revision, evidence: "user_confirmed" } },

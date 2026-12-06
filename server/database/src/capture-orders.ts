@@ -7,6 +7,8 @@ type DB=Pick<NodePgDatabase<any>,"execute">;
 type Result={resources:ExecutionResult["resources"];actualValues:ExecutionResult["actual_values"]};
 export async function associateCapturedOrder(db:DB,subject:string,captureId:string,context:RequestContext|undefined,nextId:(kind:string)=>string,nested:(command:UniversalCommandEnvelope)=>Promise<Result>,commandId:string,recordExpense=false):Promise<ExecutionResult["resources"]|undefined>{
  const captured=(await db.execute(sql`select * from activity_captures where id=${captureId} and subject_id=${subject} and kind='screen_text' and deleted_at is null`)).rows[0];if(!captured||!captured.app_package||!captured.text)return;
+ if (["screenshot_capture","screenshot_ocr"].includes(String(captured.device_id)) &&
+     (await db.execute(sql`select 1 from order_screenshot_sources where subject_id=${subject} and item_id=${String(captured.source_id)}`)).rows.length) return;
  // Explicit gestures are a write intent, independent of the background collection switch.
  // Reprocessing a saved source keeps its original platform/account even if settings changed.
  const associated=recordExpense?(await db.execute(sql`select o.platform,o.source_account from capture_orders o join capture_order_sources s on s.order_id=o.id where o.subject_id=${subject} and s.capture_id=${captureId} order by o.id limit 1`)).rows[0]:undefined;

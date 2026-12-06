@@ -8,22 +8,24 @@ import { moneyNumeric, rowsBy, trimNumeric } from "./postgres-values.js";
 
 type Database = Pick<NodePgDatabase<typeof schema>, "execute" | "select">;
 
-export async function linkMealConsumption(database: Pick<Database, "execute">, subjectId: string, input: ReturnType<typeof linkMealConsumptionInputSchema.parse>): ReturnType<TransactionStore["executeDomainWrite"]> {
+export async function linkMealConsumption(database: Pick<Database, "execute">, subjectId: string, input: ReturnType<typeof linkMealConsumptionInputSchema.parse>, requirePaidExpense = false): ReturnType<TransactionStore["executeDomainWrite"]> {
   const meal = await database.execute(sql`select id from meals where id=${input.meal_id}
     and subject_id=${subjectId} and state='active' for update`);
   if (!meal.rowCount) throw conflict("active meal and confirmed consumption record must exist under the same subject");
-  const revision = input.expected_record_revision;
-  const record = await database.execute(sql`
-    select record.id from consumption_records record
+  const record = (await database.execute<{revision:number;expense:boolean;unpaid_purchase:boolean}>(sql`
+    select record.revision,
+      exists(select 1 from money_entries entry where entry.record_id=record.id and entry.entry_type='expense') expense,
+      (exists(select 1 from purchases p where p.record_id=record.id)
+        and not exists(select 1 from money_entries entry where entry.record_id=record.id)) unpaid_purchase
+    from consumption_records record
     where record.subject_id=${subjectId} and record.id=${input.consumption_record_id} and record.state='confirmed'
-      ${revision === undefined ? sql`` : sql`and record.revision=${revision}`}
-      and (exists(select 1 from money_entries entry where entry.record_id=record.id and entry.entry_type='expense')
-        ${revision === undefined ? sql`or (exists(select 1 from purchases p where p.record_id=record.id)
-          and not exists(select 1 from money_entries entry where entry.record_id=record.id))` : sql``})
-    for update of record`);
-  if (!record.rowCount) throw conflict(revision === undefined
-    ? "A confirmed consumption with an expense or an unpaid purchase is required"
-    : "原消费已变更，或没有可复用的实付支出");
+    for update of record`)).rows[0];
+  const eligibilityError="A confirmed consumption with an expense or an unpaid purchase is required";
+  if (!record) throw conflict(eligibilityError);
+  if (input.expected_record_revision !== undefined && record.revision !== input.expected_record_revision)
+    throw conflict("原消费已变更，请重新读取当前版本");
+  if (!record.expense && (requirePaidExpense || !record.unpaid_purchase))
+    throw conflict(requirePaidExpense ? "原消费没有可复用的实付支出" : eligibilityError);
   const duplicate = await database.execute(sql`
     select original.id from meals pending
     join meals original on original.subject_id=pending.subject_id and original.id<>pending.id

@@ -27,7 +27,7 @@ export function inspectLibraryOrder(text:string,platform?:string){
   order.push(clean);
   if(section==="totals" || /^(?:总价|订单总额|总优惠|优惠合计|商品优惠|配送费优惠|红包\/抵用券|店铺活动\/券)[:：]/u.test(clean))totals.push(clean);
  }
- const fields=inspectActivityOrder(order.join("\n"),platform);
+ const fields=inspectActivityOrder(order.map(line=>line.replace(/^订单状态[:：]/u,"当前状态：")).join("\n"),platform);
  const money=(value:string):bigint|null=>{
   const m=/^([+-])?\s*[¥￥]?\s*(\d{1,12})(?:\.(\d{1,2}))?(?:\s*元)?$/u.exec(value);
   return m?(BigInt(m[2]!)*100n+BigInt((m[3]??"").padEnd(2,"0")))*(m[1]==="-"?-1n:1n):null;

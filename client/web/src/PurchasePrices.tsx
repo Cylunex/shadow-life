@@ -31,7 +31,7 @@ export function PurchasePricePanel({headers,execute,canWrite,lines}:{headers:Hea
       <option value="">全部行价</option>{lines.map(r=><option key={r.id} value={r.id}>{r.raw_name}</option>)}</select></label>}
     {data&&<p>已确认商品行 {data.coverage.total} · 有同款名称 {data.coverage.identified} · 规格可换算 {data.coverage.convertible} · 行价可比 {data.coverage.comparable} · 至少购入三次的可比商品 {data.coverage.qualified}</p>}
     {[...groups].map(([key,rows])=><section key={key}><h4>{key}</h4><ul>{rows.map(r=><li key={r.id}>
-      {r.occurred_on} · {r.merchant??"未记门店"} · {r.unit_price!==null?`${Number(r.unit_price)} ${r.currency}/${r.base_unit}`:r.has_refund?"有未分配退款":"规格或行价待补"}
+      {r.occurred_on} · {r.merchant??"未记门店"} · {r.unit_price!==null?`${Number(r.unit_price)} ${r.currency}/${r.base_unit}`:r.unavailable_reason==="free_item"?"免费商品":r.has_refund?"有未分配退款":"规格或行价待补"}
       {r.line_amount!==null&&` · 原行金额 ${Number(r.line_amount)}`}
       <a href={`?${new URLSearchParams({tab:"record",section:"timeline",domain:"money",kind:"record",id:r.record_id})}`}>原单</a>
       {canWrite&&<button onClick={()=>choose(r)}>补规格与口径</button>}{filter!==r.product&&<button onClick={()=>compare(r)}>比较同款</button>}</li>)}</ul></section>)}

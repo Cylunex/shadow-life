@@ -503,7 +503,13 @@ export class QueryService {
   async captureWorkspace(context:RequestContext,input:unknown){
     if(!context.effects.has("library.item.read"))throw permissionDenied("library.item.read");
     const parsed=captureDateSchema.parse(input);
-    return this.unitOfWork.read(async store=>{if(!store.captureWorkspace)throw invalidInput("Capture storage unavailable",[]);const result=captureWorkspaceResultSchema.parse(await store.captureWorkspace(context.subjectId,parsed,context.effects.has("life.meal.read")));if(!context.effects.has("money.entry.read"))for(const order of result.orders){order.record_id=null;order.related_record_id=null;}return result;});
+    const read=this.unitOfWork.snapshot?.bind(this.unitOfWork)??this.unitOfWork.read.bind(this.unitOfWork);
+    return read(async store=>{
+      if(!store.captureWorkspace)throw invalidInput("Capture storage unavailable",[]);
+      const result=captureWorkspaceResultSchema.parse(await store.captureWorkspace(context.subjectId,parsed,context.effects.has("life.meal.read")));
+      if(!context.effects.has("money.entry.read"))for(const order of result.orders){order.record_id=null;order.related_record_id=null;}
+      return result;
+    });
   }
   async activityOrder(context:RequestContext,input:unknown){
     if(!context.effects.has("library.item.read"))throw permissionDenied("library.item.read");

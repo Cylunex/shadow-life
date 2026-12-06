@@ -22,3 +22,21 @@ test("price coverage counts comparable same-product purchases and keeps volume, 
   await assert.rejects(()=>queries.purchasePrices({...context,effects:new Set(["life.meal.read"])},{}));
   assert.equal((await queries.purchasePrices({...context,subjectId:"subject_other_price"},{})).coverage.total,0);
 });
+
+test("a free product line round-trips as zero and is excluded from purchase price samples",pgOnly,async t=>{
+ const {run,queries,context}=await reviewFixture(t);
+ const purchase={time_zone:"Asia/Shanghai",scene:"offline_purchase",merchant_name_raw:"合成食品店"};
+ for(const [index,amount] of ["4.50","0.00",undefined].entries()){
+  const saved=await run("life.record_purchase",{...purchase,occurred_on:`2026-12-0${index+1}`,items:[{
+   raw_name:"胡萝卜",quantity:"500",unit:"g",...(amount===undefined?{}:{line_amount:amount})}]});
+  const record=await queries.lifeRecord(context,String(saved.actual_values.record_id));
+  assert.ok(record.kind==="record");
+  const actual=record.purchase_items?.[0]?.line_amount;
+  assert.equal(actual===null?null:Number(actual),amount===undefined?null:Number(amount));
+ }
+ const result=await queries.purchasePrices(context,{product:"胡萝卜"});
+ assert.equal(result.coverage.comparable,1);
+ assert.deepEqual(result.items.map(row=>[row.unit_price===null?null:Number(row.unit_price),row.unavailable_reason]),
+   [[null,"missing_line_amount"],[null,"free_item"],[9,null]]);
+ await assert.rejects(()=>run("money.record_entry",{time_zone:purchase.time_zone,entry_type:"expense",currency:"CNY",amount:"0.00",occurred_on:"2026-12-01"}),/invalid|validation|greater than zero/iu);
+});
