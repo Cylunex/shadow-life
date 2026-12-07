@@ -2,6 +2,7 @@ import {useEffect,useState} from "react";
 import {healthDailyResultSchema} from "@shadow/contracts";
 import {dailyHref,offsetDate,weekStart} from "./daily-navigation.js";
 import {formatInTimeZone} from "./travel-time.js";
+import {formatHealthReading} from "./health-display.js";
 
 type HealthDay=ReturnType<typeof healthDailyResultSchema.parse>;
 const activityLabel:Record<string,string>={walking:"步行",walk:"步行",running:"跑步",run:"跑步",cycling:"骑行",strength:"力量训练"};
@@ -26,7 +27,7 @@ export function HealthDayOverview({day,today,headers,onDay,canOpenRecords,canRea
   const current=read?.day===day&&read.version===version&&read.retry===retry?read:undefined;
   const data=current?.data?.result;
   const start=weekStart(day);
-  const metric=(title:string,value:number|string|null|undefined,unit:string)=><div><small>{title}</small><strong>{value??"—"} {value!=null&&unit}</strong></div>;
+  const metric=(title:string,value:number|string|null|undefined,unit:string)=><div><small>{title}</small><strong>{value==null?"—":formatHealthReading(value)} {value!=null&&unit}</strong></div>;
   const record=(kind:string,id:string,label:string)=>canOpenRecords
     ?<a href={dailyHref("health",day,{domain:"health",kind,id})}>{label}</a>
     :<span>{label}</span>;
@@ -45,7 +46,7 @@ export function HealthDayOverview({day,today,headers,onDay,canOpenRecords,canRea
         {metric("活动热量",data.activity.calories_kcal,"kcal")}</div>}
       <ul className="record-list health-day-facts">
         {data.sleep&&<li>{record("sleep_session",data.sleep.id,`主睡眠 · ${data.sleep.total_minutes} 分钟 · 按醒来日`)}</li>}
-        {data.facts.filter(item=>item.key==="weight").map(item=><li key={item.id}>{record(item.kind,item.id,`体重 · ${item.value} ${item.unit}`)}</li>)}
+        {data.facts.filter(item=>item.key==="weight").map(item=><li key={item.id}>{record(item.kind,item.id,`体重 · ${formatHealthReading(item.value, item.key)} ${item.unit}`)}</li>)}
         {data.workouts.map(item=><li key={item.id}>{record("workout_session",item.id,[
           activityLabel[item.session_type]??item.session_type,
           item.started_at&&formatInTimeZone(new Date(item.started_at),item.time_zone??"UTC").slice(11,16),

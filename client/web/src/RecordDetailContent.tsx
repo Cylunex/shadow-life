@@ -8,6 +8,7 @@ import { TravelItinerary } from "./TravelItinerary.js";
 import { itineraryDates, selectedItineraryDate, type TravelDayPlan, type TravelTrip } from "./travel-workspace.js";
 import { formatInTimeZone } from "./travel-time.js";
 import { formatMoneyAmount } from "./money-display.js";
+import { formatHealthReading } from "./health-display.js";
 import { recordRelations, recordTitle, type RecordSelection } from "./record-detail.js";
 
 const metadata=new Set(["id","record_id","meal_id","subject_id","revision","created_at","updated_at","as_of","kind","source_id","raw_id","group_id","raw_version","current_revision","plan_id","trip_id","stop_id","position","food_ref_id","purchase_id","source_scale","effective","related_records","related_observations","route_points","exercise_samples","stage_intervals","provider_sleep_score"]);
@@ -31,7 +32,7 @@ export function RecordDetailContent({value,selection,headers={}}:{value:Record<s
   const content=Object.entries(value).filter(([key,content])=>!isMetadata(key)&&!sources.has(key)&&content!==null&&content!==undefined&&!(["payments","meals","day_plans"].includes(key)));
   const basics=Object.fromEntries(content.filter(([,item])=>typeof item!=="object")),sections=content.filter(([,item])=>typeof item==="object");
   return <div className="record-detail-content">
-    <header className={`record-hero ${selection.domain} ${String(value.kind??"")}`}><small>{({meals:"饮食记录",money:"消费记录",health:"健康记录",travel:"旅行",library:"资料"})[selection.domain]}</small><h2>{recordTitle(value,selection)}</h2>{entry.amount!==undefined&&<strong>{formatMoneyAmount(entry.amount,entry.currency,entry.source_scale)} {String(entry.currency??"")}</strong>}{fact.value!==undefined&&<strong>{formatMoneyAmount(fact.value)} {String(fact.unit??"")}</strong>}
+    <header className={`record-hero ${selection.domain} ${String(value.kind??"")}`}><small>{({meals:"饮食记录",money:"消费记录",health:"健康记录",travel:"旅行",library:"资料"})[selection.domain]}</small><h2>{recordTitle(value,selection)}</h2>{entry.amount!==undefined&&<strong>{formatMoneyAmount(entry.amount,entry.currency,entry.source_scale)} {String(entry.currency??"")}</strong>}{fact.value!==undefined&&<strong>{formatHealthReading(fact.value,fact.metric_key??fact.metric)} {String(fact.unit??"")}</strong>}
       {value.kind==="sleep_session"&&typeof fact.total_minutes==="number"&&<strong>{fact.total_minutes} 分钟</strong>}<p>{String(value.occurred_on??fact.occurred_on??fact.wake_date??trip.starts_on??item.item_type??"")}{trip.ends_on?` — ${String(trip.ends_on)}`:""}</p></header>
     {selection.sourceRevision&&selection.domain==="library"&&<section className="detail-section"><h3>本次查询的来源 · 修订 {selection.sourceRevision}</h3>{sourceRevision?<><p style={{whiteSpace:"pre-wrap"}}>{String(sourceRevision.text??sourceRevision.url??"此修订没有正文")}</p><small>此处为查询时指定的历史正文；下方详情保留当前记录。</small></>:<p>该修订已不可读取，请重新查询。</p>}</section>}
     {(value.kind==="record"||value.kind==="meal")&&<ConsumptionLinkSummary detail={value}/>}
@@ -56,6 +57,7 @@ function DetailValue({value,field,zone}:{value:unknown;field:string;zone:string}
     return translated??(typeof value==="number"||["value","quantity","amount_g","energy_kcal","protein_g","fat_g","carb_g","fiber_g","sodium_mg","distance_km"].includes(field)?formatMoneyAmount(value):String(value));
   }
   if(Array.isArray(value))return <>{!value.length?<span className="unknown-value">暂无记录</span>:<ul className="detail-object-list">{(expanded?value:value.slice(0,4)).map((row,index)=><li key={String(obj(row).id??index)}><DetailValue value={row} field={field} zone={zone}/></li>)}</ul>}{value.length>4&&<button type="button" className="text-button" onClick={()=>setExpanded(!expanded)}>{expanded?"收起":`展开全部 ${value.length} 项`}</button>}</>;
-  const rows=Object.entries(obj(value)).filter(([key,content])=>!isMetadata(key)&&content!==null);
-  return <dl className="structured-fields">{rows.map(([key,content])=><div key={key}><dt>{labels[key]??key.replaceAll("_"," ")}</dt><dd>{["amount","line_amount","unit_price"].includes(key)?formatMoneyAmount(content,obj(value).currency,obj(value).source_scale):<DetailValue value={content} field={key} zone={zone}/>}</dd></div>)}</dl>;
+  const record=obj(value),metric=record.metric_key??record.metric;
+  const rows=Object.entries(record).filter(([key,content])=>!isMetadata(key)&&content!==null);
+  return <dl className="structured-fields">{rows.map(([key,content])=><div key={key}><dt>{labels[key]??key.replaceAll("_"," ")}</dt><dd>{["amount","line_amount","unit_price"].includes(key)?formatMoneyAmount(content,record.currency,record.source_scale):key==="value"&&typeof metric==="string"?formatHealthReading(content,metric):<DetailValue value={content} field={key} zone={zone}/>}</dd></div>)}</dl>;
 }

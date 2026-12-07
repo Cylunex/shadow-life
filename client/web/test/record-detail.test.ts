@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import {formatHealthReading} from "../src/health-display.js";
 import test from "node:test";
 import { capabilityRegistry } from "@shadow/contracts";
 import { correctionCommand, detailEndpoint, initialEditableFields, loadRecordDetail, selectionFromLocation, selectionHref } from "../src/record-detail.js";
@@ -39,4 +40,11 @@ test("purchase payment editor uses payment dates and notes independently of the 
   const command=correctionCommand(detail,{...fields,note:"支付备注"});
   const parsed=capabilityRegistry[command.capability].inputSchema.parse(command.input) as Record<string,unknown>;
   assert.equal(parsed.occurred_on,"2026-09-11");assert.equal(parsed.time_zone,"UTC");assert.equal(parsed.note,"支付备注");
+});
+test("health readings round for display and keep small and lab values legible",()=>{
+  assert.equal(formatHealthReading("68.399989","weight"),"68.4");
+  assert.equal(formatHealthReading("22.125000","body_fat"),"22.13");
+  assert.equal(formatHealthReading("0.000000"),"0");
+  assert.equal(formatHealthReading("0.001250"),"0.00125");
+  assert.equal(formatHealthReading("0.123400","lab_value"),"0.1234");
 });
