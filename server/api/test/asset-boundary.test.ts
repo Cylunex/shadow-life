@@ -36,3 +36,12 @@ test("request diagnostics return a correlation id and redact resource identifier
   assert.equal(requestLogRoute("/api/operations/by-command/cmd_private_health_record"),"/api/operations/by-command/:commandId");
   assert.equal(requestLogRoute("/api/assets/private-version/preview"),"/api/assets/:versionId/preview");
 });
+
+test("database errors log diagnostics without command values or private resource ids",async t=>{
+  const log=t.mock.method(console,"error",()=>{});
+  const dependencies={unitOfWork:{pool:{query:async()=>{throw new Error("params: synthetic-private-text",{
+    cause:Object.assign(new Error("synthetic-private-value"),{code:"22021"})});}}},executor:{},queries:{},developmentAuth:true} as unknown as Parameters<typeof createApp>[0];
+  const response=await createApp(dependencies).request("/api/assets/private-version",{headers:{authorization:"Bearer dev:subject_test"}});
+  assert.equal(response.status,500);
+  assert.deepEqual(log.mock.calls.map(call=>call.arguments),[[JSON.stringify({event:"http.error",method:"GET",route:"/api/assets/:versionId",sqlstate:"22021"})]]);
+});

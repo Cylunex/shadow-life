@@ -461,7 +461,11 @@ export function createApp(dependencies: { unitOfWork: PostgresUnitOfWork; execut
     if (error instanceof z.ZodError) return context.json({ protocol: "shadow.error", code: "validation", message: "Command validation failed.", fields: error.issues.map((issue) => issue.path.join(".")) }, 422);
     if (error instanceof SyntaxError) return context.json({ protocol: "shadow.error", code: "validation", message: "Command body must be valid JSON." }, 400);
     if(context.req.path==="/api/agent/context")return context.json({protocol:"shadow.error",code:"temporarily_unavailable",message:"Task context query is unavailable; no empty success or write is claimed."},500);
-    console.error(error);
+    const cause=error.cause??error;
+    const code=cause!==null&&typeof cause==="object"&&"code" in cause?cause.code:undefined;
+    // Database exceptions can embed raw command values in their message and cause.
+    console.error(JSON.stringify({event:"http.error",method:context.req.method,route:requestLogRoute(context.req.path),
+      ...(typeof code==="string"&&/^[0-9][A-Z0-9]{4}$/u.test(code)?{sqlstate:code}:{})}));
     return context.json({ protocol: "shadow.error", code: "outcome_unknown", message: "The request outcome could not be established." }, 500);
   });
   return app;

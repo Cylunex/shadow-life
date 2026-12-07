@@ -22,6 +22,20 @@ test("activity ingestion is atomic, source-idempotent, isolated and unions clipp
 
 });
 
+test("queued screen text with NULs retains its receipt and visible activity text",pgOnly,async t=>{
+ const f=await reviewFixture(t);
+ const capture={...item,source_id:"screen_nul",kind:"screen_text",ended_at:item.started_at,title:"订\0单",text:"商品：胡\0萝卜\n实付：￥0.00\0"};
+ const batch={device_id:"device_test",items:[capture,item]};
+ const command=f.command("life.ingest_activity",batch);
+ assert.equal((await f.executor.execute(f.context,command)).actual_values.inserted,2);
+ assert.equal((await f.executor.execute(f.context,command)).replayed,true);
+ assert.equal((await f.run("life.ingest_activity",batch)).actual_values.duplicates,2);
+ const {items}=await f.queries.activities(f.context,{date:"2026-10-29",time_zone:"UTC",limit:10});
+ const saved=items.find(row=>row.source_id===capture.source_id);
+ assert.equal(saved?.title,"订单");
+ assert.equal(saved?.text,"商品：胡萝卜\n实付：￥0.00");
+});
+
 test("activity archive is idempotent and deletion fences source reuploads without removing explicit library copies",pgOnly,async t=>{
  const f=await reviewFixture(t);const batch={device_id:"device_archive",items:[{...item,source_id:"screen_archive",kind:"screen_text",started_at:item.started_at,ended_at:item.started_at,text:"订单号 DEMO-001\n实付金额 128.00"}]};
  const capture=await f.run("life.ingest_activity",batch);const id=capture.resources[0]!.id;
