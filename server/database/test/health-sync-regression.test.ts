@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { processPendingHealth } from "../src/index.js";
 import { reviewFixture,pgOnly } from "./review-fixture.js";
@@ -95,6 +96,43 @@ test("F07: interval steps sum without source duplication and rebuild on update/d
   const stored=(await pool.query("select steps_started_at::text,steps_ended_at::text,steps_origin from health_daily_activity where steps=40")).rows[0];assert.equal(new Date(stored.steps_started_at).toISOString(),"2026-09-10T23:50:00.000Z");assert.equal(new Date(stored.steps_ended_at).toISOString(),"2026-09-11T00:10:00.000Z");
   await run("health.ingest_batch",{...base,previous_cursor:"cursor-3",next_cursor:"cursor-4",records:[{client_record_id:"steps_b",record_version:3,change_kind:"delete"}]});await processPendingHealth(pool);assert.equal(await daily(),280);
   await run("health.ingest_batch",{...base,source_type:"samsung",source_instance_key:"legacy-device",device_id:"legacy-device",record_type:"daily_activity",records:[{client_record_id:"daily_total",record_version:1,change_kind:"upsert",payload:{occurred_on:"2026-09-10",time_zone:"UTC",steps:500}},{client_record_id:"daily_total_copy",record_version:1,change_kind:"upsert",payload:{occurred_on:"2026-09-10",time_zone:"UTC",steps:450}}]});await processPendingHealth(pool);assert.equal(await daily(),500);
+});
+
+test("Samsung steps replace larger Health Connect totals and rebuild overlapping historical days",pgOnly,async t=>{
+  const {pool,run,queries,context}=await reviewFixture(t);
+  const date="2026-09-10",otherDate="2026-09-11";
+  await run("health.ingest_batch",{...base,records:[
+    steps("overlap","2026-09-10T01:00:00Z","2026-09-10T02:00:00Z",8000),
+    steps("connect_only","2026-09-11T01:00:00Z","2026-09-11T02:00:00Z",7000),
+  ]});
+  await run("health.ingest_raw",{
+    source_type:"health_connect",source_instance_key:"different-connect-device",source_fingerprint:"connect-legacy",record_type:"daily_activity",
+    record_version:1,sync_epoch:1,change_kind:"upsert",client_record_id:"legacy_total",parse_version:"health-connect-1",
+    payload:{occurred_on:date,time_zone:"UTC",steps:9000},
+  });
+  const samsung={
+    source_type:"samsung",source_instance_key:"samsung-priority-device",source_fingerprint:"samsung-priority",record_type:"daily_activity",
+    record_version:1,sync_epoch:1,change_kind:"upsert",client_record_id:"samsung_total",parse_version:"samsung-data-4",
+    payload:{occurred_on:date,time_zone:"UTC",steps:6000},
+  };
+  await run("health.ingest_raw",samsung);
+  await processPendingHealth(pool);
+  const activity=async(day:string)=>(await queries.healthDaily(context,day)).result.activity;
+  assert.equal((await activity(date))?.steps,6000);
+  assert.equal((await activity(date))?.steps_reconciliation?.selected_origin,"samsung_health");
+  assert.equal((await activity(otherDate))?.steps,7000);
+  assert.equal((await queries.dailyRecordCheck(context,{date,time_zone:"UTC"})).health.steps,6000);
+
+  await pool.query("update health_daily_summaries set result=jsonb_set(result, '{activity,steps}', '9000') where occurred_on=$1",[date]);
+  await pool.query(await readFile(new URL("../migrations/0079_samsung_daily_steps_priority.sql",import.meta.url),"utf8"));
+  const pending=await pool.query("select occurred_on::text from health_projection_invalidations where not valid");
+  assert.deepEqual(pending.rows.map(row=>row.occurred_on),[date]);
+  await processPendingHealth(pool);
+  assert.equal((await activity(date))?.steps,6000);
+
+  await run("health.ingest_raw",{...samsung,record_version:2,payload:{...samsung.payload,steps:0}});
+  await processPendingHealth(pool);
+  assert.equal((await activity(date))?.steps,0);
 });
 
 test("F08: only a complete, bounded generation reconciles absence and replays atomically",pgOnly,async t=>{

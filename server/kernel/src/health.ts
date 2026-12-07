@@ -43,8 +43,10 @@ export function reconcileActivityEnergy(deviceSummary: string | null, workoutSum
 export type StepInterval={id:string;origin:string;started_at:string;ended_at:string;steps:number};
 // Whole interval counts belong to their start date in the recorded zone. Do not invent a
 // per-minute distribution across midnight. Within an origin choose the maximum non-overlapping
-// set; across origins (and legacy device totals) choose a single greatest total, never their sum.
-export function reconcileSteps(dailyTotal:number|null,intervals:readonly StepInterval[]){
+// set; across origins (and legacy device totals) choose a single greatest total unless
+// Samsung Health supplied an authoritative daily total.
+export function reconcileSteps(dailyTotal:number|null,intervals:readonly StepInterval[],samsungDailyTotal:number|null=null){
+  if(samsungDailyTotal!==null)return{steps:samsungDailyTotal,selected_origin:"samsung_health",policy:"nonoverlap-origin-max-v1",day_attribution:"interval_start"};
   const byOrigin=new Map<string,StepInterval[]>();
   for(const interval of intervals){const group=byOrigin.get(interval.origin)??[];group.push(interval);byOrigin.set(interval.origin,group);}
   let steps=dailyTotal,selectedOrigin:string|null=null;

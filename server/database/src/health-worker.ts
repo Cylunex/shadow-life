@@ -21,9 +21,19 @@ export async function processPendingHealthDays(pool:Pool,limit=50):Promise<numbe
 
 async function rebuildHealthDay(client:PoolClient,subjectId:string,date:string,algorithmVersion:string):Promise<void>{
   const facts=await client.query("select 'observation' kind,id,metric_key key,value::text value,unit from health_observations where subject_id=$1 and occurred_on=$2 and effective union all select 'measurement',id,metric,value::text,unit from health_measurements where subject_id=$1 and occurred_on=$2 and effective order by kind,id",[subjectId,date]);
-  const activity=await client.query<{steps:number|null;active_minutes:number|null;device_summary_calories_kcal:string|null}>("select max(steps) filter(where steps_started_at is null)::int steps,max(active_minutes)::int active_minutes,max(effective_calories_kcal)::text device_summary_calories_kcal from health_daily_activity where subject_id=$1 and occurred_on=$2 and effective having count(*)>0",[subjectId,date]);
-  const intervals=await client.query<StepInterval>("select id,steps_origin origin,steps_started_at::text started_at,steps_ended_at::text ended_at,steps from health_daily_activity where subject_id=$1 and occurred_on=$2 and effective and steps_started_at is not null",[subjectId,date]);
-  const stepResult=reconcileSteps(activity.rows[0]?.steps??null,intervals.rows);
+  const activity=await client.query<{steps:number|null;samsung_steps:number|null;active_minutes:number|null;device_summary_calories_kcal:string|null}>(`
+    select max(activity.steps) filter(where activity.steps_started_at is null)::int steps,
+      max(activity.steps) filter(where activity.steps_started_at is null and source.source_type='samsung')::int samsung_steps,
+      max(activity.active_minutes)::int active_minutes,
+      max(activity.effective_calories_kcal)::text device_summary_calories_kcal
+    from health_daily_activity activity
+    left join health_raw_records raw on raw.id=activity.raw_id and raw.subject_id=activity.subject_id
+    left join health_source_instances source on source.id=raw.source_instance_id and source.subject_id=activity.subject_id
+    where activity.subject_id=$1 and activity.occurred_on=$2 and activity.effective
+    having count(*)>0`,[subjectId,date]);
+  const samsungSteps=activity.rows[0]?.samsung_steps??null;
+  const intervals=samsungSteps!==null?[]:(await client.query<StepInterval>("select id,steps_origin origin,steps_started_at::text started_at,steps_ended_at::text ended_at,steps from health_daily_activity where subject_id=$1 and occurred_on=$2 and effective and steps_started_at is not null",[subjectId,date])).rows;
+  const stepResult=reconcileSteps(activity.rows[0]?.steps??null,intervals,samsungSteps);
   const sleep=await client.query<{id:string;total_minutes:number;deep_minutes:number|null;light_minutes:number|null;rem_minutes:number|null;awake_minutes:number|null;source_type:string;instance_key:string|null;raw_id:string|null}>("select session.id,session.total_minutes,session.deep_minutes,session.light_minutes,session.rem_minutes,session.awake_minutes,coalesce(instance.source_type,'manual') source_type,instance.instance_key,session.raw_id from health_sleep_sessions session left join health_raw_records raw on raw.id=session.raw_id left join health_source_instances instance on instance.id=raw.source_instance_id where session.subject_id=$1 and session.wake_date=$2 and session.effective order by session.total_minutes desc,session.revision desc,session.id",[subjectId,date]);
   const wellbeing=await client.query("select mood_score,energy_level,sleep_quality,morning_erection,notes from health_daily_wellbeing where subject_id=$1 and occurred_on=$2 and effective order by revision desc,id",[subjectId,date]);
   const workouts=await client.query("select id,session_type,time_zone,started_at,duration_minutes,distance_km::text,calories_kcal::text,rpe,heart_rate_avg,detail from health_workout_sessions where subject_id=$1 and occurred_on=$2 and effective order by started_at nulls last,id",[subjectId,date]);
