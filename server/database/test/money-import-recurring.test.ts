@@ -169,6 +169,9 @@ test("confirmed merchant rule fills uncategorized expenses and preserves a per-e
   await run("money.set_import_rule",{match_value:"测试收款名",replacements:{counterparty:"测试商户",category:"饮料"}});
   const rules=await queries.moneyImportRules(context,{match_value:"测试收款名"});
   assert.equal(rules.rules[0]?.replacements.category,"饮料");
+  assert.deepEqual(await queries.moneyImportRules(context,{}),rules);
+  assert.deepEqual(await queries.moneyImportRules(context,{after:rules.rules[0]!.id}),{rules:[]});
+  assert.deepEqual(await queries.moneyImportRules({...context,subjectId:"subject_other"},{}),{rules:[]});
   const base={entry_type:"expense",occurred_on:"2026-11-20",time_zone:"Asia/Shanghai",currency:"CNY",amount:"5.00",counterparty:"测试收款名"};
   const inferred=await run("money.record_entry",base);
   const explicit=await run("money.record_entry",{...base,category:"家庭用品"});

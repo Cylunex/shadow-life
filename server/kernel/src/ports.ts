@@ -99,7 +99,7 @@ export interface TransactionStore {
   serviceCards(subjectId:string,input:import("@shadow/contracts").ServiceCardsInput,useId?:string):Promise<unknown>;
   moneyImportHistory(subjectId:string,input:Omit<import("@shadow/contracts").MoneyImportHistoryInput,"cursor"> & {asOf?:string;before?:{at:string;id:string}}):Promise<{items:import("@shadow/contracts").MoneyImportHistoryItem[];hasMore:boolean;asOf:string}>;
   moneyImportFile(subjectId:string,fileId:string):Promise<unknown|undefined>;
-  moneyImportRules(subjectId:string,matchValue:string):Promise<unknown>;
+  moneyImportRules(subjectId:string,matchValue?:string,after?:string):Promise<unknown>;
   moneyImportReview(subjectId:string,batchId:string):Promise<unknown|undefined>;
   moneyImportMonth(subjectId:string,period:string):Promise<unknown>;
   mealDietEvidence(subjectId:string,mealId:string):Promise<MealDietEvidence|undefined>;
@@ -129,7 +129,7 @@ export interface TransactionStore {
   mealPlanning(subjectId:string,limit:number,exact?:{kind:"meal_plan"|"shopping_list"|"food_stock_lot";id:string},day?:{date:string;after?:string|undefined}):Promise<unknown>;
   purchaseItems(subjectId:string,query:string|undefined,limit:number):Promise<unknown>;
   foreignEntries(subjectId:string,tripId:string|undefined,limit:number,includeTrip:boolean,settlementState?:"pending"|"settled",id?:string):Promise<unknown>;
-  agentPersonalContext(subjectId:string,aliasKinds:readonly string[],includeMealTemplates:boolean):Promise<{aliases:readonly Record<string,unknown>[];mealTemplates:readonly Record<string,unknown>[]}>;
+  agentPersonalContext(subjectId:string,aliasKinds:readonly string[],includeMealTemplates:boolean,includeArchivedTemplates?:boolean):Promise<{aliases:readonly Record<string,unknown>[];mealTemplates:readonly Record<string,unknown>[]}>;
 }
 
 export interface UnitOfWork {

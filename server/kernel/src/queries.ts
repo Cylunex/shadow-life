@@ -3,7 +3,7 @@ import { moneyPlanningRecordInputSchema,moneyPlanningRecordResultSchema,moneyPla
 import { captureRecordInputSchema,captureRecordResultSchema } from "@shadow/contracts";
 import { travelRecordInputSchema,travelRecordResultSchema } from "@shadow/contracts";
 import { kitchenRecordInputSchema, kitchenRecordResultSchema } from "@shadow/contracts";
-import { mealTemplatesResultSchema, moneyImportRulesInputSchema, moneyImportRulesResultSchema } from "@shadow/contracts";
+import { mealTemplatesInputSchema, mealTemplatesResultSchema, moneyImportRulesInputSchema, moneyImportRulesResultSchema } from "@shadow/contracts";
 import { captureCompletionQueries } from "@shadow/contracts";
 import { activitySourceResultSchema } from "@shadow/contracts";
 import { moneyImportFileResultSchema } from "@shadow/contracts";
@@ -175,9 +175,12 @@ export class QueryService {
     const page=await this.unitOfWork.read(store=>store.listMeals(context.subjectId,{limit:parsed.data.limit,includeMoney:context.effects.has("money.entry.read"),includeEvidence:parsed.data.with_evidence==="1",...(parsed.data.occurred_on?{occurredOn:parsed.data.occurred_on}:{}),...(before?{asOf:before.as_of,before:{on:before.on,at:before.at,id:before.id}}:{})})),last=page.items.at(-1),next=page.hasMore&&last?Buffer.from(JSON.stringify({on:last.occurred_on,at:last._page_at,id:last.id,as_of:page.asOf,...(parsed.data.occurred_on?{occurred_on:parsed.data.occurred_on}:{})} satisfies MealCursor)).toString("base64url"):null,items=page.items.map(({_page_at,...item})=>item);
     return listMealsResultSchema.parse({items,next_cursor:next,as_of:page.asOf});
   }
-  async mealTemplates(context: RequestContext) {
+  async mealTemplates(context: RequestContext, input:unknown={}) {
     if (!context.effects.has("life.meal.read")) throw permissionDenied("life.meal.read");
-    const {mealTemplates} = await this.unitOfWork.read(store => store.agentPersonalContext(context.subjectId, [], true));
+    const {include_archived} = mealTemplatesInputSchema.parse(input);
+    const {mealTemplates} = await this.unitOfWork.read(store => include_archived
+      ? store.agentPersonalContext(context.subjectId, [], true, true)
+      : store.agentPersonalContext(context.subjectId, [], true));
     return mealTemplatesResultSchema.parse({items: mealTemplates});
   }
   async foodCatalog(context:RequestContext,input:unknown){if(!context.effects.has("life.meal.read"))throw permissionDenied("life.meal.read");const parsed=foodCatalogInputSchema.safeParse(input);if(!parsed.success)throw invalidInput("food catalog query is invalid",parsed.error.issues.map(issue=>issue.path.join(".")));return foodCatalogResultSchema.parse(await this.unitOfWork.read(store=>store.foodCatalog(context.subjectId,parsed.data.query,parsed.data.limit)));}
@@ -473,8 +476,8 @@ export class QueryService {
   async moneyImportFile(context:RequestContext,fileId:string){if(!context.effects.has("money.entry.read"))throw permissionDenied("money.entry.read");const read=this.unitOfWork.snapshot?.bind(this.unitOfWork)??this.unitOfWork.read.bind(this.unitOfWork);const value=await read(store=>store.moneyImportFile(context.subjectId,fileId));if(value===undefined)throw notFound("statement file was not found");return moneyImportFileResultSchema.parse(value);}
   async moneyImportRules(context:RequestContext,input:unknown){
     if(!context.effects.has("money.entry.read"))throw permissionDenied("money.entry.read");
-    const {match_value}=moneyImportRulesInputSchema.parse(input);
-    return moneyImportRulesResultSchema.parse(await this.unitOfWork.read(store=>store.moneyImportRules(context.subjectId,match_value)));
+    const {match_value,after}=moneyImportRulesInputSchema.parse(input);
+    return moneyImportRulesResultSchema.parse(await this.unitOfWork.read(store=>store.moneyImportRules(context.subjectId,match_value,after)));
   }
   async moneyImportReview(context:RequestContext,batchId:string){if(!context.effects.has("money.entry.read"))throw permissionDenied("money.entry.read");const read=this.unitOfWork.snapshot?.bind(this.unitOfWork)??this.unitOfWork.read.bind(this.unitOfWork);const value=await read(store=>store.moneyImportReview(context.subjectId,batchId));if(value===undefined)throw notFound("money import batch was not found");return moneyImportReviewResultSchema.parse(value);}
   async moneyImportMonth(context:RequestContext,input:unknown){if(!context.effects.has("money.entry.read"))throw permissionDenied("money.entry.read");const {period}=moneyImportMonthInputSchema.parse(input);return moneyImportMonthResultSchema.parse(await this.unitOfWork.read(store=>store.moneyImportMonth(context.subjectId,period)));}
