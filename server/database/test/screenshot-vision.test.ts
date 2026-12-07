@@ -86,7 +86,7 @@ test("two nearby four-part orders merge independently and every derived view red
    "### 订单与商户\n商户名称：合成小象超市\n订单状态：已送达\n收货信息：\n合成收货甲\n13800001111\n试验市示例路123号\n### 商品明细\n"+carrot+"\n"+small,
    "合成收货甲 13800001111\n试验市示例路123号\n### 商品明细\n"+small+"\n"+large,
    "### 商品明细\n"+large+"\n"+item("牛奶","250 ml",batch===0?"4.00":"5.00")+"\n### 其他费用\n配送费：0.00",
-   `### 价格明细与合计\n总价：30.00\n总优惠：${batch===0?"10.00":"9.00"}\n整单实付：${batch===0?"20.00":"21.00"}\n### 订单信息\n订单号：${orderId} [复制]\n下单时间：2026-12-06 17:0${batch}:00\n收货人：合成收货甲\n### 逐字提取\n合成收货甲 13800001111 试验市示例路123号`,
+   `### 价格明细与合计\n总价：30.00\n总优惠：${batch===0?"10.00":"9.00"}\n支付（整单实付）：${batch===0?"20.00":"21.00"}\n### 订单信息\n订单号：${orderId} [复制]\n下单时间：2026-12-06 17:0${batch}:00\n收货人：合成收货甲\n### 逐字提取\n合成收货甲 13800001111 试验市示例路123号`,
   ];
   for(const n of [4,2,1,3]){
    const key=identity+"_"+n;
@@ -143,7 +143,7 @@ test("legacy order transcripts and snippets are scrubbed while the unredacted de
   batch_id:"share_legacy_fixture",captured_at:"2026-12-03T09:12:00Z",time_zone:"Asia/Shanghai"});
  const id=String(receipt.actual_values.library_item_id);
  await f.run("library.queue_processing",{item_id:id,source_asset_version_id:asset.asset_version_id,kind:"vision",requested_processor:"configured-vision-v1"});
- const legacyContent=`### 商品明细\n商品名称：胡萝卜\n数量：1\n行实付：0.00\n### 收货信息\n${privacy}\n### 价格明细与合计\n整单实付：11.00`;
+ const legacyContent=`### 商品明细\n商品名称：胡萝卜\n数量：1\n行实付：0.00\n### 收货信息\n${privacy}\n### 价格明细与合计\n支付（整单实付）：11.00`;
  const result=await processPendingLibrary(f.pool,1,{available:true,reason:null,async process(){
   return {processorVersion:"legacy-v1",candidate:{...candidate,summary:privacy,content:legacyContent,locators:[{page:1,quote:privacy}]}};
  }});
@@ -157,6 +157,13 @@ test("legacy order transcripts and snippets are scrubbed while the unredacted de
  try {
   await client.query("begin");await redactOrderScreenshotHistory(client);await client.query("commit");
  }finally{client.release();}
+ // Simulate the earlier redaction output, which dropped the qualified label.
+ await f.pool.query("update library_processing_jobs set suggestion=jsonb_set(suggestion,'{content}',to_jsonb(split_part(suggestion->>'content',E'\\n整单实付：',1))) where item_id=$1",[id]);
+ const {recoverQualifiedOrderPayments}=await import("../src/redact-order-history.js");
+ const recovery=await f.pool.connect();
+ try {
+  await recovery.query("begin");await recoverQualifiedOrderPayments(recovery);await recovery.query("commit");
+ }finally{recovery.release();}
  const after=await f.queries.libraryItem(f.context,id);
  assert.doesNotMatch(JSON.stringify(after),/合成收货乙|13900002222|试验市示例路/u);
  assert.match(after.processing_jobs[0]?.suggestion?.content??"",/胡萝卜[\s\S]*11\.00/u);

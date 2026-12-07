@@ -39,6 +39,16 @@ function canonicalLabel(label: string): string {
   return label;
 }
 
+const qualifiedOrderPayment = /^[^:()]{1,18}\(\s*整单实付\s*\)$/u;
+
+export function readQualifiedOrderPayment(text: string): string | null {
+  const lines = text.split(/\r?\n/u).filter(line => {
+    const label = withoutNumber(clean(line)).split(":", 1)[0]!.trim();
+    return qualifiedOrderPayment.test(label) && !privateLabel.test(label);
+  });
+  return inspectLibraryOrder(redactOrderScreenshot(lines.join("\n"))).paid_amount;
+}
+
 function leavesPrivateText(text: string) {
   return privateLabel.test(text) || privateValue.test(text) || /[，,;；|].*(?:先生|女士|同学)|(?:先生|女士)(?:\s|$)/u.test(text);
 }
@@ -66,8 +76,9 @@ export function redactOrderScreenshot(text: string): string {
       output.push("订单状态：" + fieldLine); continue;
     }
     if (!match || heading) continue;
-    const label = match[1]!.trim();
-    if (privateLabel.test(label)) { blocked = true; product = false; continue; }
+    const originalLabel = match[1]!.trim();
+    if (privateLabel.test(originalLabel)) { blocked = true; product = false; continue; }
+    const label = qualifiedOrderPayment.test(originalLabel) ? "整单实付" : originalLabel;
     let value = match[2]!.replace(terminalAnnotation, "").trim();
     if (!value || leavesPrivateText(value)) continue;
     const itemName = /^(?:商品名称|商品)$/u.test(label);

@@ -1,4 +1,4 @@
-import { redactOrderScreenshotHistory } from "./redact-order-history.js";
+import { recoverQualifiedOrderPayments, redactOrderScreenshotHistory } from "./redact-order-history.js";
 import { createHash } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -43,6 +43,7 @@ export async function migrate(config: PoolConfig | Pool): Promise<void> {
       try {
         await client.query(body);
         if (name === "0076_order_screenshot_projection.sql") await redactOrderScreenshotHistory(client);
+        if (name === "0077_recover_qualified_order_payments.sql") await recoverQualifiedOrderPayments(client);
         await client.query("insert into schema_migrations(name, checksum) values($1, $2)", [name, checksum]);
         await client.query("commit");
       } catch (error) {

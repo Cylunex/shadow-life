@@ -1,0 +1,1 @@
+-- The migration runner recovers only explicitly labelled order payments from protected legacy derivations.
