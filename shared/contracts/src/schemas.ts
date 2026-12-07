@@ -79,18 +79,18 @@ export const intakeItemInputSchema=intakeItemSchema(true);
 // Saved recipes created before evidence notes were required remain readable.
 const savedRecipeItemSchema=intakeItemSchema(false);
 
-export const datedPaymentSchema = z.object({
-  amount: cnyAmount,
-  currency: z.literal("CNY"),
+const datedPaymentFields = {
   occurred_on: localDate,
   occurred_at: instant.optional(),
   time_zone: ianaTimeZone,
   payment_method: paymentMethodSchema.optional(),
   note: z.string().trim().min(1).max(500).optional()
-}).strict().refine((value) => {
-  if (!value.occurred_at) return true;
-  return new Intl.DateTimeFormat("en-CA", { timeZone: value.time_zone, year:"numeric", month:"2-digit", day:"2-digit" }).format(new Date(value.occurred_at)) === value.occurred_on;
-}, { path:["occurred_at"], message:"occurred_at does not fall on occurred_on in time_zone" });
+};
+export const datedPaymentSchema = z.object({
+  amount: cnyAmount,
+  currency: z.literal("CNY"),
+  ...datedPaymentFields
+}).strict().refine(factDateMatches, { path:["occurred_at"], message:"occurred_at does not fall on occurred_on in time_zone" });
 
 export const recordMealInputSchema = z.object({
   occurred_on: localDate,
@@ -174,7 +174,10 @@ export const updatePurchaseItemsInputSchema=z.object({record_id:stableId,expecte
 export const voidRecordInputSchema=z.object({record_id:stableId,expected_revision:z.number().int().positive(),reason:z.string().trim().min(1).max(500)}).strict();
 export const linkMealConsumptionInputSchema=z.object({meal_id:stableId,consumption_record_id:stableId,evidence:z.enum(["legacy_reference","shared_source","user_confirmed"]),expected_record_revision:z.number().int().positive().optional()}).strict();
 export const saveMealTemplateInputSchema=z.object({template_id:stableId.optional(),expected_revision:z.number().int().positive().optional(),name:z.string().trim().min(1).max(200),items:z.array(intakeItemInputSchema).min(1).max(100)}).strict().refine(value=>(value.template_id===undefined)===(value.expected_revision===undefined),{message:"template_id and expected_revision must be supplied together"});
-export const recordMealFromTemplateInputSchema=z.object({template_id:stableId,occurred_on:localDate,occurred_at:instant.optional(),time_zone:ianaTimeZone,meal_type:z.enum(["breakfast","lunch","dinner","snack","other"]),note:z.string().trim().min(1).max(2_000).optional(),payment:datedPaymentSchema.optional(),source:sourceInputSchema.optional()}).strict().refine(factDateMatches,{path:["occurred_at"],message:"occurred_at does not fall on occurred_on in time_zone"});
+export const recordMealFromTemplateInputSchema=z.object({template_id:stableId,expected_template_revision:z.number().int().positive().optional(),occurred_on:localDate,occurred_at:instant.optional(),time_zone:ianaTimeZone,meal_type:z.enum(["breakfast","lunch","dinner","snack","other"]),note:z.string().trim().min(1).max(2_000).optional(),payment:datedPaymentSchema.optional(),source:sourceInputSchema.optional()}).strict().refine(factDateMatches,{path:["occurred_at"],message:"occurred_at does not fall on occurred_on in time_zone"});
+export const mealTemplatesResultSchema = z.object({
+  items: z.array(z.object({id:stableId,name:z.string(),revision:z.number().int().positive(),items:z.array(savedRecipeItemSchema).min(1).max(100)}).strict())
+}).strict();
 export const saveFoodInputSchema=z.object({food_id:stableId.optional(),expected_revision:z.number().int().positive().optional(),name:z.string().trim().min(1).max(200),serving_amount:positiveDecimal.optional(),serving_unit:z.string().trim().min(1).max(32).optional(),nutrients:z.object({energy_kcal:canonicalDecimal.optional(),protein_g:canonicalDecimal.optional(),fat_g:canonicalDecimal.optional(),carb_g:canonicalDecimal.optional(),fiber_g:canonicalDecimal.optional(),sodium_mg:canonicalDecimal.optional()}).strict().default({}),provenance:z.string().trim().min(1).max(500).optional(),state:z.enum(["active","archived"]).default("active"),reason:z.string().trim().min(1).max(500).optional()}).strict().superRefine((value,context)=>{if((value.food_id===undefined)!==(value.expected_revision===undefined))context.addIssue({code:"custom",message:"food_id and expected_revision must be supplied together"});if((value.serving_amount===undefined)!==(value.serving_unit===undefined))context.addIssue({code:"custom",message:"serving_amount and serving_unit must be supplied together"});if(value.food_id!==undefined&&value.reason===undefined)context.addIssue({code:"custom",path:["reason"],message:"updating a food needs a reason"});if(value.food_id===undefined&&value.reason!==undefined)context.addIssue({code:"custom",path:["reason"],message:"reason is only accepted when updating a food"});});
 export const saveRecipeInputSchema=z.object({recipe_id:stableId.optional(),expected_revision:z.number().int().positive().optional(),title:z.string().trim().min(1).max(200),servings:positiveDecimal,items:z.array(intakeItemInputSchema).min(1).max(100),instructions:z.string().trim().min(1).max(20_000).optional(),source_url:z.url().max(2000).refine(value=>/^https?:\/\//u.test(value),"source must be an HTTP(S) URL").nullable().optional(),state:z.enum(["active","archived"]).default("active"),reason:z.string().trim().min(1).max(500).optional()}).strict().superRefine((value,context)=>{if((value.recipe_id===undefined)!==(value.expected_revision===undefined))context.addIssue({code:"custom",message:"recipe_id and expected_revision must be supplied together"});if(value.recipe_id!==undefined&&value.reason===undefined)context.addIssue({code:"custom",path:["reason"],message:"updating a recipe needs a reason"});if(value.recipe_id===undefined&&value.reason!==undefined)context.addIssue({code:"custom",path:["reason"],message:"reason is only accepted when updating a recipe"});});
 export const recordMealFromRecipeInputSchema=z.object({recipe_id:stableId,expected_recipe_revision:z.number().int().positive(),occurred_on:localDate,occurred_at:instant.optional(),time_zone:ianaTimeZone,meal_type:z.enum(["breakfast","lunch","dinner","snack","other"]),consumed_fraction:positiveDecimal.refine(value=>Number(value)<=1,"must be at most one"),note:z.string().trim().min(1).max(2_000).optional()}).strict().refine(factDateMatches,{path:["occurred_at"],message:"occurred_at does not fall on occurred_on in time_zone"});
@@ -385,6 +388,15 @@ export const createTripInputSchema = z.object({
 }).strict().refine((trip) => trip.ends_on >= trip.starts_on, { path: ["ends_on"], message: "ends_on must not be before starts_on" });
 export const correctTripInputSchema=createTripInputSchema.extend({trip_id:stableId,expected_revision:z.number().int().positive(),reason:z.string().trim().min(1).max(500)}).strict();
 
+const foreignReservationFareSchema = z.object({
+  amount: positiveStoredAmount,
+  currency: currencyCode.refine(value=>value!=="CNY").meta({not:{const:"CNY"}}),
+  source_scale: z.number().int().min(0).max(6),
+  ...datedPaymentFields
+}).strict()
+  .refine(value=>(value.amount.split(".")[1]?.length??0)<=value.source_scale,{path:["source_scale"],message:"source_scale is smaller than the supplied amount precision"})
+  .refine(factDateMatches,{path:["occurred_at"],message:"occurred_at does not fall on occurred_on in time_zone"});
+
 export const addReservationInputSchema = z.object({
   trip_id: stableId,
   reservation_type: z.enum(["flight", "rail", "hotel", "restaurant", "activity", "other"]),
@@ -395,7 +407,7 @@ export const addReservationInputSchema = z.object({
   state:z.enum(["pending","waitlisted","confirmed","changed","cancelled","refunded"]).default("confirmed"),
   visibility:z.enum(["shared","private"]).default("shared"),
   origin:z.string().trim().min(1).max(200).optional(), destination:z.string().trim().min(1).max(200).optional(), service_number:z.string().trim().min(1).max(100).optional(), seat:z.string().trim().min(1).max(100).optional(),
-  fare:datedPaymentSchema.optional(),
+  fare:z.union([datedPaymentSchema,foreignReservationFareSchema]).optional(),
   source: sourceInputSchema.optional()
 }).strict().refine((value)=>!value.starts_at||!value.ends_at||value.ends_at>=value.starts_at,{path:["ends_at"],message:"ends_at must not be before starts_at"});
 export const correctReservationInputSchema=z.object({reservation_id:stableId,expected_revision:z.number().int().positive(),reservation_type:z.enum(["flight","rail","hotel","restaurant","activity","other"]),title:z.string().trim().min(1).max(200),starts_at:instant.optional(),ends_at:instant.optional(),confirmation_code:z.string().trim().min(1).max(100).optional(),state:z.enum(["pending","waitlisted","confirmed","changed","cancelled","refunded"]),visibility:z.enum(["shared","private"]).default("shared"),origin:z.string().trim().min(1).max(200).optional(),destination:z.string().trim().min(1).max(200).optional(),service_number:z.string().trim().min(1).max(100).optional(),seat:z.string().trim().min(1).max(100).optional(),source:sourceInputSchema.optional(),reason:z.string().trim().min(1).max(500)}).strict().refine(value=>!value.starts_at||!value.ends_at||value.ends_at>=value.starts_at,{path:["ends_at"],message:"ends_at must not be before starts_at"});

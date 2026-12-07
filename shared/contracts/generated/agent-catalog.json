@@ -1,5 +1,5 @@
 {
-  "catalog_revision": "4123efe4ad216ccf3c9fe7d3852bb7cb3cf4734648823f14e9bd79e0980c4959",
+  "catalog_revision": "0fd3f78c04de219cee831d6ef3019fe90e56e1853f788196034c00f837aec79b",
   "terms": [
     {
       "id": "activity_capture",
@@ -52550,6 +52550,11 @@
             "type": "string",
             "pattern": "^[a-z][a-z0-9_]{7,127}$"
           },
+          "expected_template_revision": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
           "occurred_on": {
             "type": "string",
             "format": "date",
@@ -86512,60 +86517,129 @@
             "maxLength": 100
           },
           "fare": {
-            "type": "object",
-            "properties": {
-              "amount": {
-                "type": "string",
-                "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "amount": {
+                    "type": "string",
+                    "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+                  },
+                  "currency": {
+                    "type": "string",
+                    "const": "CNY"
+                  },
+                  "occurred_on": {
+                    "type": "string",
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                  },
+                  "occurred_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  "time_zone": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "payment_method": {
+                    "type": "string",
+                    "enum": [
+                      "alipay",
+                      "wechat",
+                      "jd_pay",
+                      "jd_baitiao",
+                      "huabei",
+                      "gift_card",
+                      "cash",
+                      "bank_card",
+                      "bank_transfer",
+                      "mixed",
+                      "other"
+                    ]
+                  },
+                  "note": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "amount",
+                  "currency",
+                  "occurred_on",
+                  "time_zone"
+                ],
+                "additionalProperties": false
               },
-              "currency": {
-                "type": "string",
-                "const": "CNY"
-              },
-              "occurred_on": {
-                "type": "string",
-                "format": "date",
-                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-              },
-              "occurred_at": {
-                "type": "string",
-                "format": "date-time",
-                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
-              },
-              "time_zone": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 64
-              },
-              "payment_method": {
-                "type": "string",
-                "enum": [
-                  "alipay",
-                  "wechat",
-                  "jd_pay",
-                  "jd_baitiao",
-                  "huabei",
-                  "gift_card",
-                  "cash",
-                  "bank_card",
-                  "bank_transfer",
-                  "mixed",
-                  "other"
-                ]
-              },
-              "note": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 500
+              {
+                "type": "object",
+                "properties": {
+                  "amount": {
+                    "type": "string",
+                    "pattern": "^(?:0|[1-9]\\d{0,17})(?:\\.\\d{1,6})?$"
+                  },
+                  "currency": {
+                    "type": "string",
+                    "pattern": "^[A-Z]{3}$",
+                    "not": {
+                      "const": "CNY"
+                    }
+                  },
+                  "source_scale": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 6
+                  },
+                  "occurred_on": {
+                    "type": "string",
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                  },
+                  "occurred_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  "time_zone": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "payment_method": {
+                    "type": "string",
+                    "enum": [
+                      "alipay",
+                      "wechat",
+                      "jd_pay",
+                      "jd_baitiao",
+                      "huabei",
+                      "gift_card",
+                      "cash",
+                      "bank_card",
+                      "bank_transfer",
+                      "mixed",
+                      "other"
+                    ]
+                  },
+                  "note": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "amount",
+                  "currency",
+                  "source_scale",
+                  "occurred_on",
+                  "time_zone"
+                ],
+                "additionalProperties": false
               }
-            },
-            "required": [
-              "amount",
-              "currency",
-              "occurred_on",
-              "time_zone"
-            ],
-            "additionalProperties": false
+            ]
           },
           "source": {
             "type": "object",

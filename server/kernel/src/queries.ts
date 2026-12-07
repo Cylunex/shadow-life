@@ -3,7 +3,7 @@ import { moneyPlanningRecordInputSchema,moneyPlanningRecordResultSchema,moneyPla
 import { captureRecordInputSchema,captureRecordResultSchema } from "@shadow/contracts";
 import { travelRecordInputSchema,travelRecordResultSchema } from "@shadow/contracts";
 import { kitchenRecordInputSchema, kitchenRecordResultSchema } from "@shadow/contracts";
-import { moneyImportRulesInputSchema, moneyImportRulesResultSchema } from "@shadow/contracts";
+import { mealTemplatesResultSchema, moneyImportRulesInputSchema, moneyImportRulesResultSchema } from "@shadow/contracts";
 import { captureCompletionQueries } from "@shadow/contracts";
 import { activitySourceResultSchema } from "@shadow/contracts";
 import { moneyImportFileResultSchema } from "@shadow/contracts";
@@ -174,6 +174,11 @@ export class QueryService {
     if(parsed.data.cursor){try{before=JSON.parse(Buffer.from(parsed.data.cursor,"base64url").toString("utf8")) as MealCursor;}catch{throw invalidInput("meal cursor is invalid",["cursor"]);}if(!before.on||!before.at||!before.id||!before.as_of||before.occurred_on!==parsed.data.occurred_on)throw invalidInput("meal cursor is invalid",["cursor"]);}
     const page=await this.unitOfWork.read(store=>store.listMeals(context.subjectId,{limit:parsed.data.limit,includeMoney:context.effects.has("money.entry.read"),includeEvidence:parsed.data.with_evidence==="1",...(parsed.data.occurred_on?{occurredOn:parsed.data.occurred_on}:{}),...(before?{asOf:before.as_of,before:{on:before.on,at:before.at,id:before.id}}:{})})),last=page.items.at(-1),next=page.hasMore&&last?Buffer.from(JSON.stringify({on:last.occurred_on,at:last._page_at,id:last.id,as_of:page.asOf,...(parsed.data.occurred_on?{occurred_on:parsed.data.occurred_on}:{})} satisfies MealCursor)).toString("base64url"):null,items=page.items.map(({_page_at,...item})=>item);
     return listMealsResultSchema.parse({items,next_cursor:next,as_of:page.asOf});
+  }
+  async mealTemplates(context: RequestContext) {
+    if (!context.effects.has("life.meal.read")) throw permissionDenied("life.meal.read");
+    const {mealTemplates} = await this.unitOfWork.read(store => store.agentPersonalContext(context.subjectId, [], true));
+    return mealTemplatesResultSchema.parse({items: mealTemplates});
   }
   async foodCatalog(context:RequestContext,input:unknown){if(!context.effects.has("life.meal.read"))throw permissionDenied("life.meal.read");const parsed=foodCatalogInputSchema.safeParse(input);if(!parsed.success)throw invalidInput("food catalog query is invalid",parsed.error.issues.map(issue=>issue.path.join(".")));return foodCatalogResultSchema.parse(await this.unitOfWork.read(store=>store.foodCatalog(context.subjectId,parsed.data.query,parsed.data.limit)));}
   async summarizeMoney(context:RequestContext,input:unknown={}):Promise<MoneySummary>{

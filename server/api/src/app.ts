@@ -7,11 +7,12 @@ import { bodyLimit } from "hono/body-limit";
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import { createHash } from "node:crypto";
+import { EventEmitter, once } from "node:events";
 import { foundationQueries, type FoundationQueryName } from "@shadow/contracts";
 import { agentThreadMessagesInputSchema, agentThreadMessagesResultSchema, agentThreadsResultSchema, capabilityRegistry, consumptionStatsInputSchema, dailyRecordCheckInputSchema, executionResultSchema, findOperationInputSchema, healthReleaseHistoryInputSchema, healthTrendInputSchema, lifeMeResultSchema, lifeRecordInputSchema, lifeSearchInputSchema, lifeTimelineInputSchema, lifeTodayInputSchema, planningAgendaInputSchema, projectDirectoryResultSchema, writeCapabilityNameSchema, type ProjectDirectoryResult } from "@shadow/contracts";
 import { AssetService, visionAvailability, type PostgresUnitOfWork } from "@shadow/database";
 import { healthSleepInsightsInputSchema } from "@shadow/contracts";
-import type { AgentRepository } from "@shadow/database";
+import type { AgentRepository, StoredRun } from "@shadow/database";
 import { hostRunEventSchema, runtimeEventSchema, type AgentRuntimeAdapter, type HostRunEvent, type RuntimeEvent, type RunState } from "@shadow/agent-adapter";
 import { agentCatalogRevision, CommandExecutor, KernelError, QueryService, permissionDenied, type RequestContext } from "@shadow/kernel";
 import { authMiddleware } from "./auth.js";
@@ -22,6 +23,7 @@ export function createApp(dependencies: { unitOfWork: PostgresUnitOfWork; execut
   app.use("*",async(context,next)=>{const started=Date.now(),requestId=safeRequestId(context.req.header("x-request-id"));try{await next();}finally{context.header("X-Request-Id",requestId);const path=new URL(context.req.url).pathname;if(path.startsWith("/api/")||path.startsWith("/auth/"))console.log(JSON.stringify({event:"http.request",request_id:requestId,method:context.req.method,route:requestLogRoute(path),status:context.res.status,duration_ms:Date.now()-started}));}});
   const assets=new AssetService(dependencies.unitOfWork.pool);
   const activeRuns=new Map<string,{subjectId:string;controller:AbortController}>();
+  const runChanges = new EventEmitter();
   const visibleCapabilities=(effects:ReadonlySet<string>)=>Object.values(capabilityRegistry).filter(item=>capabilityVisible(item,effects));
   app.get("/healthz", (context) => context.json({ status: "ok" }));
   if(dependencies.webSession)installWebSessionRoutes(app,dependencies.webSession);
@@ -171,6 +173,7 @@ export function createApp(dependencies: { unitOfWork: PostgresUnitOfWork; execut
   app.get("/api/health/trend",async context=>context.json(await dependencies.queries.healthTrend(context.get("requestContext"),healthTrendInputSchema.parse({...(context.req.query("original_field")?{original_field:context.req.query("original_field")}:{}),metric_key:context.req.query("metric_key"),...(context.req.query("from")?{from:context.req.query("from")} :{}),...(context.req.query("to")?{to:context.req.query("to")} :{}),limit:Number(context.req.query("limit")??"100")}))));
   app.get("/api/health/sources",async context=>context.json(await dependencies.queries.healthSources(context.get("requestContext"))));
   app.get("/api/life/records/:id",async context=>{const sections=context.req.query("sections")?.split(",").filter(Boolean);const input=lifeRecordInputSchema.parse({id:context.req.param("id"),...(sections?.length?{sections}:{})});return context.json(await dependencies.queries.lifeRecord(context.get("requestContext"),input.id,input.sections));});
+  app.get("/api/life/meal-templates",async context=>{context.header("Cache-Control","no-store");return context.json(await dependencies.queries.mealTemplates(context.get("requestContext")));});
   app.get("/api/money/service-cards",async context=>context.json(await dependencies.queries.serviceCards(context.get("requestContext"),{...context.req.query(),...(context.req.query("limit")?{limit:Number(context.req.query("limit"))}:{})})));
   app.get("/api/money/planning-records/:kind/:id",async context=>context.json(await dependencies.queries.moneyPlanningRecord(context.get("requestContext"),context.req.param())));
   app.get("/api/money/planning",async context=>context.json(await dependencies.queries.moneyPlanning(context.get("requestContext"),context.req.query("period")??new Date().toISOString().slice(0,7))));
@@ -262,7 +265,7 @@ export function createApp(dependencies: { unitOfWork: PostgresUnitOfWork; execut
       // The HTTP stream is only a subscription. A dropped mobile connection must not cancel
       // the durable run; clients resume from the persisted sequence through /api/runs/:id.
       stream.onAbort(()=>{/* keep the leased run alive */});
-      const emit=async(event:HostRunEvent):Promise<number>=>{const parsed=hostRunEventSchema.parse(event),sequence=await repository.appendEvent(runId,parsed.type,parsed);try{await stream.writeSSE({id:String(sequence),event:parsed.type,data:JSON.stringify(parsed)});}catch{/* persistence remains authoritative when the client disconnects */}return sequence;};
+      const emit=async(event:HostRunEvent):Promise<number>=>{const parsed=hostRunEventSchema.parse(event),sequence=await repository.appendEvent(runId,parsed.type,parsed);runChanges.emit("run:"+runId);try{await stream.writeSSE({id:String(sequence),event:parsed.type,data:JSON.stringify(parsed)});}catch{/* persistence remains authoritative when the client disconnects */}return sequence;};
       const hostId=()=>`${runId}:host:${++hostEventCount}`;
       const state=async(next:RunState,detail?:{reason?:string;fields?:string[];prompt?:string})=>{currentState=next;await emit({id:hostId(),run_id:runId,type:"run.state",state:next,...detail});};
       const dispatchTool=async(capabilityName:string,input:unknown,callId:string):Promise<unknown>=>{
@@ -407,7 +410,7 @@ export function createApp(dependencies: { unitOfWork: PostgresUnitOfWork; execut
         terminal="interrupted";
         try{await state("interrupted",{reason:message});await repository.finishRun(runId,controller.signal.aborted?"interrupted":"failed",message,assistant?{id:nextId("message"),content:assistant}:undefined);}
         catch(finishError){if(!(finishError instanceof KernelError&&finishError.detail.code==="conflict"))throw finishError;}
-      }finally{clearInterval(heartbeat);clearTimeout(deadline);activeRuns.delete(runId);}
+      }finally{clearInterval(heartbeat);clearTimeout(deadline);activeRuns.delete(runId);runChanges.emit("run:"+runId);}
     });
   });
   const visibleRunEvents=async<T extends {payload:unknown}>(requestContext:RequestContext,events:T[])=>Promise.all(events.map(async event=>{
@@ -429,15 +432,69 @@ export function createApp(dependencies: { unitOfWork: PostgresUnitOfWork; execut
     const requestContext=context.get("requestContext");if(!requestContext.effects.has("agent.run"))throw permissionDenied("agent.run");
     return context.json(threadRunsResultSchema.parse({items:dependencies.agent?await dependencies.agent.repository.listRuns(requestContext.subjectId,context.req.param("threadId")):[]}));
   });
+  const readRunPage = async (repository: AgentRepository, request: RequestContext, run: StoredRun, after: number, limit: number) => {
+    const events = after < run.last_sequence
+      ? await visibleRunEvents(request, await repository.events(request.subjectId, run.id, after, limit, run.last_sequence))
+      : [];
+    const next = events.at(-1)?.sequence ?? after;
+    return runPageResultSchema.parse({run, events, next_after: next, has_more: next < run.last_sequence});
+  };
   app.get("/api/runs/:runId",async context=>{
     if(!dependencies.agent)return context.json({protocol:"shadow.error",code:"not_found",message:"Run not found."},404);
     const requestContext=context.get("requestContext");if(!requestContext.effects.has("agent.run"))throw permissionDenied("agent.run");
     const runId=context.req.param("runId"),run=await dependencies.agent.repository.run(requestContext.subjectId,runId);
     if(!run)return context.json({protocol:"shadow.error",code:"not_found",message:"Run not found."},404);
     const input=runPageInputSchema.parse({after:Number(context.req.query("after")??"0"),limit:Number(context.req.query("limit")??"1000")});
-    const events=await visibleRunEvents(requestContext,await dependencies.agent.repository.events(requestContext.subjectId,runId,input.after,input.limit,run.last_sequence));
-    const next=events.at(-1)?.sequence??input.after;
-    return context.json(runPageResultSchema.parse({run,events,next_after:next,has_more:next<run.last_sequence}));
+    return context.json(await readRunPage(dependencies.agent.repository,requestContext,run,input.after,input.limit));
+  });
+  app.get("/api/runs/:runId/stream", async context => {
+    const request = context.get("requestContext");
+    if (!request.effects.has("agent.run")) throw permissionDenied("agent.run");
+    const repository = dependencies.agent?.repository;
+    const runId = context.req.param("runId");
+    const {after, limit} = runPageInputSchema.parse({after: Number(context.req.query("after") ?? "0"), limit: Number(context.req.query("limit") ?? "100")});
+    const eventKey = "run:" + runId;
+    const initial = await repository?.run(request.subjectId, runId);
+    if (!repository || !initial) return context.json({protocol:"shadow.error",code:"not_found",message:"Run not found."},404);
+    if (after > initial.last_sequence) return context.json({protocol:"shadow.error",code:"validation",message:"Run cursor is ahead of the stored sequence."},422);
+    context.header("X-Accel-Buffering", "no");
+    const response = streamSSE(context, async stream => {
+      const disconnected = new AbortController();
+      const deadline = AbortSignal.any([disconnected.signal, AbortSignal.timeout(20_000)]);
+      stream.onAbort(() => disconnected.abort());
+      let previousSequence = after, previousStatus: StoredRun["status"] | undefined;
+      let changes = 0, lastRead = 0;
+      const notify = () => { changes++; };
+      runChanges.on(eventKey, notify);
+      try {
+        let run: StoredRun | undefined = initial;
+        while (run && !deadline.aborted) {
+          const first = previousStatus === undefined;
+          if (first || run.last_sequence > previousSequence || run.status !== previousStatus) {
+            const page = await readRunPage(repository, request, run, previousSequence, limit);
+            await stream.writeSSE({event:"run.page",id:String(page.next_after),data:JSON.stringify(page)});
+            previousSequence = page.next_after;
+            previousStatus = run.status;
+            if (!page.has_more && run.status !== "running") break;
+            if (page.has_more && page.events.length === 0) break;
+            if (page.has_more) continue;
+          }
+          if (lastRead === changes) {
+            const idle = AbortSignal.any([deadline, AbortSignal.timeout(3_000)]);
+            try { await once(runChanges, eventKey, {signal: idle}); }
+            catch (failure) {
+              if (!idle.aborted) throw failure;
+              if (deadline.aborted) break;
+              await stream.writeSSE({event:"keepalive",data:"{}"});
+            }
+          }
+          lastRead = changes;
+          run = await repository.run(request.subjectId, runId);
+        }
+      } finally { runChanges.off(eventKey, notify); }
+    });
+    response.headers.set("Cache-Control", "no-store");
+    return response;
   });
   app.post("/api/runs/:runId/stop",async context=>{
     if(!dependencies.agent)return context.json({protocol:"shadow.error",code:"not_found",message:"Run not found."},404);
@@ -490,6 +547,7 @@ export function requestLogRoute(path:string):string{
   if(/^\/api\/travel\/visits\/[^/]+$/u.test(path))return"/api/travel/visits/:id";
   if(/^\/api\/health\/records\/[^/]+$/u.test(path))return"/api/health/records/:id";
   if(/^\/api\/life\/records\/[^/]+$/u.test(path))return"/api/life/records/:id";
+  if(/^\/api\/runs\/[^/]+\/stream$/u.test(path))return"/api/runs/:runId/stream";
   return path.length<=160?path:"/:long-path";
 }
 function abortReason(signal:AbortSignal):string{if(signal.reason==="stopped_by_user")return"Run stopped by the user.";if(signal.reason==="deadline_exceeded")return"Runtime deadline exceeded.";return"Run was cancelled.";}

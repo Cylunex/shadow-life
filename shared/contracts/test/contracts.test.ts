@@ -239,3 +239,21 @@ test("a saved recipe can display legacy estimates while new intakes still requir
   assert.equal(foodCatalogResultSchema.safeParse({foods:[],recipes:[recipe],as_of:"2026-11-27T00:00:00Z"}).success,true);
   assert.equal(intakeItemInputSchema.safeParse(snapshot).success,false);
 });
+
+test("reservation fares accept legacy CNY and require explicit original currency precision for foreign fares", () => {
+  const capability = capabilityRegistry["travel.add_reservation"];
+  const base = {trip_id:"trip_reservation_test", reservation_type:"hotel", title:"住宿"};
+  const amount = {amount:"74.10", occurred_on:"2026-12-07", time_zone:"Asia/Shanghai"};
+  const domestic = {...base, fare:{...amount, currency:"CNY"}};
+  const abroad = {...base, fare:{...amount, currency:"KWD", source_scale:3}};
+  assert.equal(capability.inputSchema.safeParse(domestic).success,true);
+  assert.equal(capability.inputSchema.safeParse(abroad).success,true);
+  assert.deepEqual(capability.resolveEffects(abroad),["travel.reservation.write","money.entry.write"]);
+  for (const fare of [
+    {...amount,currency:"KWD"},
+    {...abroad.fare,source_scale:1},
+    {...abroad.fare,currency:"CNY"},
+    {...abroad.fare,amount:"0"},
+    {...abroad.fare,occurred_at:"2026-12-06T09:00:00Z"},
+  ]) assert.equal(capability.inputSchema.safeParse({...base,fare}).success,false);
+});
