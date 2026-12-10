@@ -2,13 +2,14 @@ import { capabilityVisible, lifeSourceScope, canReadLifeSource } from "@shadow/c
 import { captureDateSchema, activitiesInputSchema } from "@shadow/contracts";
 import { wellnessReviewInputSchema } from "@shadow/contracts";
 import { runEventsPageResultSchema, runPageInputSchema, runPageResultSchema, threadRunsResultSchema, agentDiscoveryInstructions, workoutProgressionInputSchema } from "@shadow/contracts";
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
+import { matchedRoutes } from "hono/route";
 import { bodyLimit } from "hono/body-limit";
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import { createHash } from "node:crypto";
 import { EventEmitter, once } from "node:events";
-import { foundationQueries, type FoundationQueryName } from "@shadow/contracts";
+import { changesInputSchema, foundationQueries, type FoundationQueryName } from "@shadow/contracts";
 import { agentThreadMessagesInputSchema, agentThreadMessagesResultSchema, agentThreadsResultSchema, capabilityRegistry, consumptionStatsInputSchema, dailyRecordCheckInputSchema, executionResultSchema, findOperationInputSchema, healthReleaseHistoryInputSchema, healthTrendInputSchema, lifeMeResultSchema, lifeRecordInputSchema, lifeSearchInputSchema, lifeTimelineInputSchema, lifeTodayInputSchema, planningAgendaInputSchema, projectDirectoryResultSchema, writeCapabilityNameSchema, type ProjectDirectoryResult } from "@shadow/contracts";
 import { AssetService, visionAvailability, type PostgresUnitOfWork } from "@shadow/database";
 import { healthSleepInsightsInputSchema } from "@shadow/contracts";
@@ -20,7 +21,23 @@ import { installWebSessionRoutes, type WebSessionOptions } from "./web-session.j
 
 export function createApp(dependencies: { unitOfWork: PostgresUnitOfWork; executor: CommandExecutor; queries: QueryService; developmentAuth: boolean; projectLinks?:ProjectDirectoryResult; auth?:{issuer?:string;audience?:string;jwksUrl?:string;webOrigin?:string;proxyAuth?:{secret:string;subjectId:string;clientIds?:readonly string[]}}; webSession?:WebSessionOptions; agent?: { repository: AgentRepository; runtime: AgentRuntimeAdapter; nextId(type: "thread"|"message"|"run"): string } }) {
   const app = new Hono();
-  app.use("*",async(context,next)=>{const started=Date.now(),requestId=safeRequestId(context.req.header("x-request-id"));try{await next();}finally{context.header("X-Request-Id",requestId);const path=new URL(context.req.url).pathname;if(path.startsWith("/api/")||path.startsWith("/auth/"))console.log(JSON.stringify({event:"http.request",request_id:requestId,method:context.req.method,route:requestLogRoute(path),status:context.res.status,duration_ms:Date.now()-started}));}});
+  const changePolls = new WeakMap<Context, { consumer_group: string; returned: number; has_more: boolean }>();
+  app.use("*", async (context, next) => {
+    const started = Date.now();
+    const requestId = safeRequestId(context.req.header("x-request-id"));
+    try { await next(); }
+    finally {
+      context.header("X-Request-Id", requestId);
+      const path = context.req.path;
+      if (path.startsWith("/api/") || path.startsWith("/auth/")) {
+        console.log(JSON.stringify({
+          event: "http.request", request_id: requestId, method: context.req.method,
+          route: requestLogRoute(context), status: context.res.status, duration_ms: Date.now() - started,
+          ...changePolls.get(context),
+        }));
+      }
+    }
+  });
   const assets=new AssetService(dependencies.unitOfWork.pool);
   const activeRuns=new Map<string,{subjectId:string;controller:AbortController}>();
   const runChanges = new EventEmitter();
@@ -202,7 +219,22 @@ export function createApp(dependencies: { unitOfWork: PostgresUnitOfWork; execut
   app.get("/api/library/items/:id",async context=>context.json(await dependencies.queries.libraryItem(context.get("requestContext"),context.req.param("id"))));
   app.get("/api/library/vision-status",async context=>{if(!context.get("requestContext").effects.has("library.item.read"))throw permissionDenied("library.item.read");return context.json(visionAvailability());});
   app.get("/api/library/processing",async context=>context.json(await dependencies.queries.libraryProcessingQueue(context.get("requestContext"),{...(context.req.query("kind")?{kind:context.req.query("kind")}:{}),limit:Number(context.req.query("limit")??"20")})));
-  app.post("/api/agent/foundation/:name",async context=>{const name=`agent.${context.req.param("name")}`;if(!(name in foundationQueries))throw new KernelError(404,{protocol:"shadow.error",code:"not_found",message:"Unknown personal data query"});return context.json(await dependencies.queries.foundation(context.get("requestContext"),name as FoundationQueryName,await context.req.json()));});
+  app.post("/api/agent/foundation/:name", async context => {
+    const capability = `agent.${context.req.param("name")}`;
+    if (!(capability in foundationQueries)) throw new KernelError(404, {
+      protocol: "shadow.error", code: "not_found", message: "Unknown personal data query",
+    });
+    const input: unknown = await context.req.json();
+    const result = await dependencies.queries.foundation(context.get("requestContext"), capability as FoundationQueryName, input);
+    if (capability === "agent.changes" && "items" in result && "has_more" in result) {
+      const { consumer } = changesInputSchema.parse(input);
+      const consumerGroup = consumer.startsWith("losna-feed:") ? "losna_library"
+        : consumer.startsWith("losna-health:") ? "losna_health"
+        : consumer.startsWith("losna:") ? "losna_watch" : "other";
+      changePolls.set(context, { consumer_group: consumerGroup, returned: result.items.length, has_more: result.has_more });
+    }
+    return context.json(result);
+  });
   app.post("/api/agent/context",async context=>context.json(await dependencies.queries.agentContext(context.get("requestContext"),await context.req.json())));
   app.get("/api/agent/context-packs/:id",async context=>context.json(await dependencies.queries.agentContextPack(context.get("requestContext"),{context_pack_id:context.req.param("id")},context.req.query("thread_id"))));
   app.get("/api/agent/memories",async context=>context.json(await dependencies.queries.agentMemories(context.get("requestContext"),{...(context.req.query("category")?{category:context.req.query("category")}:{}),limit:Number(context.req.query("limit")??"50")})));
@@ -521,7 +553,7 @@ export function createApp(dependencies: { unitOfWork: PostgresUnitOfWork; execut
     const cause=error.cause??error;
     const code=cause!==null&&typeof cause==="object"&&"code" in cause?cause.code:undefined;
     // Database exceptions can embed raw command values in their message and cause.
-    console.error(JSON.stringify({event:"http.error",method:context.req.method,route:requestLogRoute(context.req.path),
+    console.error(JSON.stringify({event:"http.error",method:context.req.method,route:requestLogRoute(context),
       ...(typeof code==="string"&&/^[0-9][A-Z0-9]{4}$/u.test(code)?{sqlstate:code}:{})}));
     return context.json({ protocol: "shadow.error", code: "outcome_unknown", message: "The request outcome could not be established." }, 500);
   });
@@ -537,18 +569,12 @@ function valueAt(value:unknown,path:readonly PropertyKey[]):unknown{let current=
 function serializedSize(value:unknown):number{try{return Buffer.byteLength(JSON.stringify(value));}catch{return Number.POSITIVE_INFINITY;}}
 function isRuntimeToolError(value:unknown):boolean{return value!==null&&typeof value==="object"&&(value as {protocol?:unknown}).protocol==="shadow.runtime-tool-error";}
 function safeRequestId(value:string|undefined):string{return value&&/^[A-Za-z0-9._:-]{8,128}$/u.test(value)?value:crypto.randomUUID();}
-export function requestLogRoute(path:string):string{
-  if(path==="/api/commands/batch")return path;
-  if(/^\/api\/operations\/by-command\/[^/]+$/u.test(path))return"/api/operations/by-command/:commandId";
-  if(/^\/api\/operations\/[^/]+$/u.test(path))return"/api/operations/:executionId";
-  if(/^\/api\/money\/import-files\/[^/]+$/u.test(path))return "/api/money/import-files/:fileId";
-  if(/^\/api\/assets\/[^/]+(?:\/preview)?$/u.test(path))return path.endsWith("/preview")?"/api/assets/:versionId/preview":"/api/assets/:versionId";
-  if(/^\/api\/commands\/[^/]+$/u.test(path))return"/api/commands/:capability";
-  if(/^\/api\/travel\/visits\/[^/]+$/u.test(path))return"/api/travel/visits/:id";
-  if(/^\/api\/health\/records\/[^/]+$/u.test(path))return"/api/health/records/:id";
-  if(/^\/api\/life\/records\/[^/]+$/u.test(path))return"/api/life/records/:id";
-  if(/^\/api\/runs\/[^/]+\/stream$/u.test(path))return"/api/runs/:runId/stream";
-  return path.length<=160?path:"/:long-path";
+function requestLogRoute(context: Context): string {
+  const path = matchedRoutes(context).findLast(route => route.method === context.req.method)?.path ?? "/:unmatched";
+  if (path === "/api/agent/foundation/:name" && context.req.path === "/api/agent/foundation/changes") {
+    return "/api/agent/foundation/changes";
+  }
+  return path;
 }
 function abortReason(signal:AbortSignal):string{if(signal.reason==="stopped_by_user")return"Run stopped by the user.";if(signal.reason==="deadline_exceeded")return"Runtime deadline exceeded.";return"Run was cancelled.";}
 type MessageCursor={at:string;id:string;as_of:string};
