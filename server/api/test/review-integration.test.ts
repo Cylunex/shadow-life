@@ -80,6 +80,28 @@ test("HTML is available only as an authenticated isolated attachment",pgOnly,asy
   assert.equal((await api.request(`/api/assets/${asset.asset_version_id}`,{headers:{authorization:"Bearer dev:subject_other"}})).status,404);
 });
 
+test("asset revalidation preserves response metadata and checks reader access", pgOnly, async t => {
+  const { pool, context, headers, app } = await fixture(t);
+  const bytes = Buffer.from([137, 80, 78, 71]);
+  const asset = await new AssetService(pool).store(context.subjectId, "image/png", bytes);
+  const path = `/api/assets/${asset.asset_version_id}`;
+  const api = app(completed);
+  for (const url of [path, `${path}/preview`]) {
+    const original = await api.request(url, { headers });
+    assert.equal(original.status, 200);
+    assert.deepEqual(Buffer.from(await original.arrayBuffer()), bytes);
+    const etag = original.headers.get("etag")!;
+    const cached = await api.request(url, { headers: { ...headers, "if-none-match": etag } });
+    assert.equal(cached.status, 304);
+    assert.equal(cached.headers.get("etag"), etag);
+    assert.equal(cached.headers.get("content-length"), String(bytes.length));
+    assert.equal(await cached.text(), "");
+
+    const other = { authorization: "Bearer dev:subject_other", "if-none-match": etag };
+    assert.equal((await api.request(url, { headers: other })).status, 404);
+  }
+});
+
 test("stop between commit and Host publication recovers exactly one real receipt",pgOnly,async t=>{
   const {pool,context,headers,app}=await fixture(t),repository=new AgentRepository(pool);await repository.createThread(context.subjectId,"thread_commit_gap","提交与发布竞争");
   const append=repository.appendEvent.bind(repository);let raced=false;

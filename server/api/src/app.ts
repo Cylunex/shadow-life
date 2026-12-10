@@ -134,9 +134,66 @@ export function createApp(dependencies: { unitOfWork: PostgresUnitOfWork; execut
     return context.json({protocol:"shadow.command-batch-result",items});
   });
   app.post("/api/assets",async context=>{const requestContext=context.get("requestContext");if(!requestContext.effects.has("library.item.write")&&!requestContext.effects.has("library.processor.write"))return context.json({protocol:"shadow.error",code:"permission_denied",message:"Missing asset upload permission."},403);const mediaType=context.req.header("content-type")?.split(";")[0]?.trim();if(!mediaType||!mediaType.includes("/"))return context.json({protocol:"shadow.error",code:"validation",message:"A media Content-Type is required."},422);const bytes=Buffer.from(await context.req.arrayBuffer());if(bytes.length===0)return context.json({protocol:"shadow.error",code:"validation",message:"Asset bytes are empty."},422);await dependencies.unitOfWork.ensurePrincipal(requestContext.subjectId);return context.json(await assets.store(requestContext.subjectId,mediaType,bytes),201);});
-  const readAsset=async(subjectId:string,versionId:string)=>{const result=await dependencies.unitOfWork.pool.query<{bytes:Buffer;media_type:string;sha256:string}>("select blob.bytes,asset.media_type,version.sha256 from asset_blobs blob join asset_versions version on version.id=blob.asset_version_id join assets asset on asset.id=version.asset_id where version.id=$1 and not exists(select 1 from library_derivations d join order_screenshot_sources shot on shot.item_id=d.item_id and shot.subject_id=d.subject_id where d.derived_asset_version_id=version.id and not exists(select 1 from library_processing_jobs safe where safe.item_id=d.item_id and safe.derived_asset_version_id=version.id and safe.order_text_redacted)) and not exists(select 1 from capture_recording_segments deleted where deleted.asset_version_id=version.id and (deleted.deleted_at is not null or deleted.audio_expired_at is not null) and not exists(select 1 from sources independent where independent.asset_version_id=version.id) and not exists(select 1 from capture_recording_segments live where live.asset_version_id=version.id and live.deleted_at is null and live.audio_expired_at is null)) and (asset.subject_id=$2 or exists(select 1 from asset_access_grants grant_row where grant_row.asset_id=asset.id and grant_row.grantee_subject_id=$2 and grant_row.permission='read' and (grant_row.expires_at is null or grant_row.expires_at>now())))",[versionId,subjectId]);return result.rows[0];};
-  app.get("/api/assets/:versionId/preview",async context=>{const requestContext=context.get("requestContext");if(!requestContext.effects.has("library.asset.read"))return context.json({protocol:"shadow.error",code:"permission_denied",message:"Missing permission: library.asset.read"},403);const versionId=context.req.param("versionId"),row=await readAsset(requestContext.subjectId,versionId);if(!row)return context.json({protocol:"shadow.error",code:"not_found",message:"Asset version not found."},404);if(!safePreviewMediaTypes.has(row.media_type))return context.json({protocol:"shadow.error",code:"validation",message:"This media type has no inline preview; download the protected original instead."},415,secureAssetHeaders());const headers=secureAssetHeaders({"content-type":row.media_type,"content-length":String(row.bytes.length),etag:`\"${row.sha256}\"`,"content-disposition":`inline; filename=\"${assetFileName(versionId,row.media_type)}\"`});if(context.req.header("if-none-match")===`\"${row.sha256}\"`)return context.body(null,304,headers);return new Response(Uint8Array.from(row.bytes),{headers});});
-  app.get("/api/assets/:versionId",async context=>{const requestContext=context.get("requestContext");if(!requestContext.effects.has("library.asset.read"))return context.json({protocol:"shadow.error",code:"permission_denied",message:"Missing permission: library.asset.read"},403);const versionId=context.req.param("versionId"),row=await readAsset(requestContext.subjectId,versionId);if(!row)return context.json({protocol:"shadow.error",code:"not_found",message:"Asset version not found."},404);const headers=secureAssetHeaders({"content-type":"application/octet-stream","content-length":String(row.bytes.length),etag:`\"${row.sha256}\"`,"content-disposition":`attachment; filename=\"${assetFileName(versionId,row.media_type)}\"`,"x-shadow-original-media-type":row.media_type});if(context.req.header("if-none-match")===`\"${row.sha256}\"`)return context.body(null,304,headers);return new Response(Uint8Array.from(row.bytes),{headers});});
+  const deliverAsset = async (context: Context, versionId: string, inline: boolean) => {
+    const request = context.get("requestContext");
+    if (!request.effects.has("library.asset.read")) {
+      return context.json({ protocol: "shadow.error", code: "permission_denied", message: "Missing permission: library.asset.read" }, 403);
+    }
+    const ifNoneMatch = context.req.header("if-none-match") ?? null;
+    const previewTypes = inline ? [...safePreviewMediaTypes] : null;
+    const { rows: [row] } = await dependencies.unitOfWork.pool.query<{
+      bytes: Buffer | null; byte_size: string; media_type: string; sha256: string;
+    }>(`
+      select version.byte_size, asset.media_type, version.sha256,
+        case when $3::text is distinct from ('"' || version.sha256 || '"')
+          and ($4::text[] is null or asset.media_type = any($4::text[]))
+          then blob.bytes end as bytes
+      from asset_blobs blob
+      join asset_versions version on version.id=blob.asset_version_id
+      join assets asset on asset.id=version.asset_id
+      where version.id=$1
+        and not exists(
+          select 1 from library_derivations d
+          join order_screenshot_sources shot on shot.item_id=d.item_id and shot.subject_id=d.subject_id
+          where d.derived_asset_version_id=version.id and not exists(
+            select 1 from library_processing_jobs safe
+            where safe.item_id=d.item_id and safe.derived_asset_version_id=version.id and safe.order_text_redacted
+          )
+        )
+        and not exists(
+          select 1 from capture_recording_segments deleted
+          where deleted.asset_version_id=version.id and (deleted.deleted_at is not null or deleted.audio_expired_at is not null)
+            and not exists(select 1 from sources independent where independent.asset_version_id=version.id)
+            and not exists(
+              select 1 from capture_recording_segments live
+              where live.asset_version_id=version.id and live.deleted_at is null and live.audio_expired_at is null
+            )
+        )
+        and (asset.subject_id=$2 or exists(
+          select 1 from asset_access_grants grant_row
+          where grant_row.asset_id=asset.id and grant_row.grantee_subject_id=$2 and grant_row.permission='read'
+            and (grant_row.expires_at is null or grant_row.expires_at>now())
+        ))
+    `, [versionId, request.subjectId, ifNoneMatch, previewTypes]);
+    if (!row) return context.json({ protocol: "shadow.error", code: "not_found", message: "Asset version not found." }, 404);
+    if (inline && !safePreviewMediaTypes.has(row.media_type)) {
+      return context.json({ protocol: "shadow.error", code: "validation",
+        message: "This media type has no inline preview; download the protected original instead." }, 415, secureAssetHeaders());
+    }
+    const etag = `"${row.sha256}"`;
+    const headers = secureAssetHeaders({
+      "content-type": inline ? row.media_type : "application/octet-stream",
+      "content-length": row.bytes === null ? row.byte_size : String(row.bytes.length),
+      etag,
+      "content-disposition": `${inline ? "inline" : "attachment"}; filename="${assetFileName(versionId, row.media_type)}"`,
+      ...(inline ? {} : { "x-shadow-original-media-type": row.media_type }),
+    });
+    if (ifNoneMatch === etag) return context.body(null, 304, headers);
+    if (!row.bytes) throw new Error("Asset bytes unavailable");
+    return new Response(Uint8Array.from(row.bytes), { headers });
+  };
+  app.get("/api/assets/:versionId/preview", context => deliverAsset(context, context.req.param("versionId"), true));
+  app.get("/api/assets/:versionId", context => deliverAsset(context, context.req.param("versionId"), false));
   app.post("/api/commands/:capability", async (context) => {
     const requestContext = context.get("requestContext");
     await dependencies.unitOfWork.ensurePrincipal(requestContext.subjectId);
