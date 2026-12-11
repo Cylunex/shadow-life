@@ -1,19 +1,19 @@
 import {useEffect, useState, type ReactNode} from "react";
 import {listMealsResultSchema} from "@shadow/contracts";
-import {dailyHref,offsetDate,weekStart} from "./daily-navigation.js";
+import {dailyHref} from "./daily-navigation.js";
+import {DayWeek} from "./DayWeek.js";
 import {formatInTimeZone} from "./travel-time.js";
 
 type Meal = ReturnType<typeof listMealsResultSchema.parse>["items"][number];
 const mealLabels = {breakfast:"早餐", lunch:"午餐", dinner:"晚餐", snack:"加餐", other:"其他餐次"};
 
-export function MealDiary({day,onDay,headers,timeZone,refreshKey,onCapture,detail,canReadHealth,canReadDining}:{
+export function MealDiary({day,onDay,headers,timeZone,refreshKey,onCapture,detail,canReadHealth,canReadDining,templateCapture}:{
   day:string;onDay:(day:string)=>void;headers:HeadersInit;timeZone:string;refreshKey:number;
-  onCapture?:(day:string)=>void;detail?:ReactNode;canReadHealth?:boolean;canReadDining?:boolean;
+  onCapture?:(day:string)=>void;detail?:ReactNode;templateCapture?:ReactNode;canReadHealth?:boolean;canReadDining?:boolean;
 }) {
   const [state,setState]=useState<{day:string;meals?:Meal[];error?:string;partial?:boolean}>();
   const [retry,setRetry]=useState(0);
   const today=formatInTimeZone(new Date(),timeZone).slice(0,10);
-  const start=weekStart(day);
   const [nutrient,setNutrient]=useState<{day:string;key:"energy_kcal"|"protein_g"|"carb_g"|"fat_g"}>();
   const current=state?.day===day?state:undefined;
   useEffect(()=>{
@@ -54,17 +54,11 @@ export function MealDiary({day,onDay,headers,timeZone,refreshKey,onCapture,detai
     <div className="panel-heading"><h2>饮食日记</h2><div className="panel-actions">{canReadHealth&&<a href={dailyHref("health",day)}>查看同日健康</a>}
       {canReadDining&&<a href={`?${new URLSearchParams({tab:"record",section:"dining",day})}`}>门店菜单与菜品统计</a>}
       {onCapture&&<button onClick={()=>onCapture(day)}>记一餐</button>}</div></div>
+    {templateCapture}
     <div className="diary-layout">
       <div className="diary-list">
         <label>查看日期<input type="date" max={today} value={day} onChange={event=>{if(event.target.value&&event.target.value<=today)onDay(event.target.value);}}/></label>
-        <div className="diary-week" aria-label="这一周">
-          {Array.from({length:7},(_,index)=>{
-            const date=offsetDate(start,index);
-            return <button type="button" key={date} disabled={date>today} className="secondary" aria-label={date} aria-pressed={day===date} onClick={()=>onDay(date)}>
-              <span>{"一二三四五六日"[index]}</span>{Number(date.slice(-2))}
-            </button>;
-          })}
-        </div>
+        <DayWeek day={day} today={today} onDay={onDay}/>
         {current?.error?<p role="alert">{current.error} <button type="button" onClick={()=>setRetry(value=>value+1)}>重试</button></p>:!current?<p role="status">正在读取当天餐次…</p>:<>
           <div className="daily-nutrition">
             <span>已记录热量</span>

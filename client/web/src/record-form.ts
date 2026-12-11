@@ -1,4 +1,5 @@
 import type { WriteCapabilityName } from "@shadow/contracts";
+import {formatInTimeZone} from "./travel-time.js";
 
 export type RecordKind="expense"|"income"|"meal"|"health";
 export type PlanKind="budget"|"habit"|"goal"|"workout";
@@ -12,7 +13,17 @@ export const healthMetricUnits:Record<HealthMetric,string>={weight:"kg",body_fat
 
 export const goalMetricUnits:Record<HealthGoalMetric,string>={...healthMetricUnits,weight_change_per_week:"kg/week",energy_kcal:"kcal/day"};
 
-export function initialRecordFields(date:string,timeZone:string):RecordFormFields{return{title:"",amount:"",note:"",category:"",paymentMethod:"",kind:"expense",planKind:"budget",scheduleDays:"1,3,5",occurredOn:date,paymentOn:date,timeZone,mealType:"other",mealKcal:"",mealProteinG:"",mealFatG:"",mealCarbG:"",healthMetric:"weight",unit:"kg"};}
+export function suggestedMealType(date:string,timeZone:string,now=new Date()):MealType {
+  const local=formatInTimeZone(now,timeZone);
+  if(local.slice(0,10)!==date)return "other";
+  const hour=Number(local.slice(11,13));
+  if(hour>=5&&hour<10)return "breakfast";
+  if(hour>=11&&hour<14)return "lunch";
+  if(hour>=17&&hour<21)return "dinner";
+  return "snack";
+}
+
+export function initialRecordFields(date:string,timeZone:string):RecordFormFields{return{title:"",amount:"",note:"",category:"",paymentMethod:"",kind:"expense",planKind:"budget",scheduleDays:"1,3,5",occurredOn:date,paymentOn:date,timeZone,mealType:suggestedMealType(date,timeZone),mealKcal:"",mealProteinG:"",mealFatG:"",mealCarbG:"",healthMetric:"weight",unit:"kg"};}
 
 export function buildFormCommand(tab:"record"|"plan"|"library",fields:RecordFormFields):BuiltFormCommand{
   const note=optional(fields.note),title=optional(fields.title),category=optional(fields.category),timeZone=fields.timeZone;

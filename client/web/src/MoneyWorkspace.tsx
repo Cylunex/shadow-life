@@ -11,7 +11,7 @@ import type { Execute } from "./command-controller.js";
 export function moneyRecordHref(id:string,kind="money_entry") {
   return `?${new URLSearchParams({tab:"record",section:"money",domain:"money",kind,id})}`;
 }
-export function MoneyWorkspace({headers,capabilities,execute,onChanged,selection,timeZone,onCapture}:{headers:HeadersInit;capabilities:ReadonlySet<string>;execute:Execute;onChanged:()=>Promise<void>;selection?:RecordSelection|undefined;timeZone:string;onCapture:()=>void}) {
+export function MoneyWorkspace({headers,capabilities,execute,onChanged,selection,timeZone,onCapture,refreshKey=0}:{headers:HeadersInit;capabilities:ReadonlySet<string>;execute:Execute;onChanged:()=>Promise<void>;selection?:RecordSelection|undefined;timeZone:string;onCapture:(day?:string)=>void;refreshKey?:number}) {
   const params=new URLSearchParams(location.search);
   const [page,setPage]=useState<{items:DomainRecordSummary[];next_cursor:string|null}>(),[query,setQuery]=useState(params.get("q")??""),[search,setSearch]=useState(params.get("q")??""),[error,setError]=useState(""),[loading,setLoading]=useState(false),[reload,setReload]=useState(0);
   const defaultMonth=formatInTimeZone(new Date(),timeZone).slice(0,7);
@@ -64,7 +64,7 @@ export function MoneyWorkspace({headers,capabilities,execute,onChanged,selection
     }
     void read().catch(error=>{if(!controller.signal.aborted)setMonthRead({period,error:error instanceof Error?error.message:"月度汇总读取失败"});});
     return()=>controller.abort();
-  },[canSummarize,tab,period,headers,receiptVersion]);
+  },[canSummarize,tab,period,headers,receiptVersion,refreshKey]);
   function filters(extra:Record<string,string>={}){
     return {period,...(currency?{currency}:{}),...(on?{on}:{}),...(type?{entry_type:type}:{}),...(category!==null?{category}:{}),
       ...(search?{q:search}:{}),...extra};
@@ -105,7 +105,7 @@ export function MoneyWorkspace({headers,capabilities,execute,onChanged,selection
       const data=domainRecordsResultSchema.parse(await response.json());if(request===generation.current)setPage(data);
     }).catch(e=>{if(!controller.signal.aborted)setError(e instanceof Error?e.message:"读取失败");}).finally(()=>{if(request===generation.current)setLoading(false);});
     return()=>{controller.abort();++generation.current;};
-  },[headers,search,reload,period,currency,on,type,category,tab,selection?.id]);
+  },[headers,search,reload,period,currency,on,type,category,tab,selection?.id,refreshKey]);
   async function more(){
     if(!page?.next_cursor||loading)return;
     const request=generation.current;setLoading(true);setError("");
@@ -123,7 +123,7 @@ export function MoneyWorkspace({headers,capabilities,execute,onChanged,selection
       onChanged={async()=>{setReload(value=>value+1);await onChanged();}}/>;
   }
   return <section className="money-workspace wide">
-    <div className="panel-heading"><h2>消费与账单</h2>{capabilities.has("money.record_entry")&&<button onClick={onCapture}>记一笔</button>}</div>
+    <div className="panel-heading"><h2>消费与账单</h2>{capabilities.has("money.record_entry")&&<button onClick={()=>onCapture(on||undefined)}>记一笔</button>}</div>
     <nav className="panel-actions" aria-label="消费与账单分区">
       <button aria-pressed={tab==="records"} onClick={()=>changeTab("records")}>消费明细</button>
       {capabilities.has("money.import_review")&&<button aria-pressed={tab==="imports"} onClick={()=>changeTab("imports")}>账单待处理

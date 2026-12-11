@@ -4,6 +4,7 @@ export const reservationStates = { pending: "待确认", waitlisted: "候补", c
 export const reservationTypes = { flight: "航班", rail: "铁路", hotel: "住宿", restaurant: "餐厅", activity: "活动", other: "其他" } as const;
 export interface TravelReservation {
   id?: string;
+  revision?: number;
   title: string;
   reservation_type: string;
   state: string;

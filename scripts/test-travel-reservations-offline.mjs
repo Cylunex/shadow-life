@@ -114,6 +114,14 @@ await withOfflinePostgres(async url=>{
     await page.getByLabel('当前旅程').selectOption(tripId);await requested;await page.getByLabel('当前旅程').selectOption(otherId);
     await panel.getByText('未定时间 · 1 项',{exact:true}).waitFor();release();await page.unroute(`**/api/travel/trips/${tripId}`,{behavior:'wait'});await panel.getByText('未定时间 · 1 项',{exact:true}).click();await panel.getByText('另一旅程专属预订',{exact:true}).waitFor();assert.equal(await panel.getByText('湖畔两晚住宿',{exact:true}).count(),0);
     console.log('PASS detail load failure/retry and delayed response cannot cross trip selection');
+    const booking=panel.locator('.reservation-cards li').filter({hasText:'另一旅程专属预订'});
+    await booking.getByText('作废预订',{exact:true}).click();
+    const voidForm=booking.getByRole('form',{name:'作废预订'});
+    await voidForm.getByLabel('作废原因').fill('误录的合成预订');
+    await voidForm.getByRole('button',{name:'确认作废'}).click();
+    await booking.waitFor({state:'detached'});
+    assert.equal((await pool.query("select voided_at is not null as voided from reservations where title='另一旅程专属预订'")).rows[0].voided,true);
+    console.log('PASS reservation void updates the original revision and refreshes the trip');
     assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
     await writeFile(`${output}/result.json`,JSON.stringify({passed:true,pageErrors:errors,externalRequests:external},null,2));console.log(`Browser artifacts: ${output}`);
   }catch(error){if(debugPage){await debugPage.screenshot({path:`${output}/failure.png`,fullPage:true}).catch(()=>{});await writeFile(`${output}/failure.html`,await debugPage.content()).catch(()=>{});console.log(`Failure artifacts: ${output}`);}throw error;}finally{if(browser)await browser.close();if(web)await web.close();if(server)await new Promise(resolve=>server.close(resolve));await unitOfWork.close();}

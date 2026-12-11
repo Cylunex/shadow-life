@@ -1,6 +1,7 @@
 import {useEffect,useState} from "react";
 import {healthDailyResultSchema} from "@shadow/contracts";
-import {dailyHref,offsetDate,weekStart} from "./daily-navigation.js";
+import {dailyHref} from "./daily-navigation.js";
+import {DayWeek} from "./DayWeek.js";
 import {formatInTimeZone} from "./travel-time.js";
 import {formatHealthReading} from "./health-display.js";
 
@@ -26,7 +27,6 @@ export function HealthDayOverview({day,today,headers,onDay,canOpenRecords,canRea
   },[day,version,retry,headers]);
   const current=read?.day===day&&read.version===version&&read.retry===retry?read:undefined;
   const data=current?.data?.result;
-  const start=weekStart(day);
   const metric=(title:string,value:number|string|null|undefined,unit:string)=><div><small>{title}</small><strong>{value==null?"—":formatHealthReading(value)} {value!=null&&unit}</strong></div>;
   const record=(kind:string,id:string,label:string)=>canOpenRecords
     ?<a href={dailyHref("health",day,{domain:"health",kind,id})}>{label}</a>
@@ -35,11 +35,7 @@ export function HealthDayOverview({day,today,headers,onDay,canOpenRecords,canRea
     <div className="panel-heading"><h3>{day===today?"今日健康":"当日健康"}</h3>
       {canReadMeals&&<a href={dailyHref("food",day)}>查看同日饮食</a>}</div>
     <label className="workspace-date">查看日期<input type="date" value={day} max={today} onChange={e=>{if(e.target.value&&e.target.value<=today)onDay(e.target.value);}}/></label>
-    <div className="diary-week" aria-label="这一周">{Array.from({length:7},(_,i)=>{
-      const date=offsetDate(start,i);
-      return <button type="button" key={date} className="secondary" aria-label={date} disabled={date>today}
-        aria-pressed={date===day} onClick={()=>onDay(date)}><span>{"一二三四五六日"[i]}</span>{Number(date.slice(-2))}</button>;
-    })}</div>
+    <DayWeek day={day} today={today} onDay={onDay}/>
     {current?.error?<p role="alert">{current.error} <button onClick={()=>setRetry(n=>n+1)}>重试</button></p>
       :!current?<p role="status">正在读取当天健康记录…</p>:!data?<p>当天没有已同步的健康记录。</p>:<>
       {data.activity&&<div className="event-metrics">{metric("步数",data.activity.steps,"步")}{metric("活跃时间",data.activity.active_minutes,"分钟")}

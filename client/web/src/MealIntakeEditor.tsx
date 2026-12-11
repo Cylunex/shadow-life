@@ -1,5 +1,6 @@
 import {useState, type FormEvent} from "react";
 import type {Execute} from "./command-controller.js";
+import {VoidRecordForm} from "./VoidRecordForm.js";
 
 interface MealIntake {
   id:string;
@@ -10,22 +11,42 @@ interface MealIntake {
   consumed_fraction?:string|null;
 }
 
-export function MealIntakeEditor({items,execute,onChanged}:{
-  items:unknown[];execute:Execute;onChanged:()=>Promise<void>;
+export function MealIntakeEditor({items,mealId,revision,capabilities,execute,onChanged}:{
+  items:unknown[];mealId:string;revision:number;capabilities:ReadonlySet<string>;execute:Execute;onChanged:()=>Promise<void>;
 }){
   const foods=items.filter((value):value is MealIntake=>{
     if(!value||typeof value!=="object")return false;
     const row=value as Partial<MealIntake>;
     return typeof row.id==="string"&&typeof row.name==="string"&&Number.isInteger(row.revision);
   });
+  const [name,setName]=useState(""),[pending,setPending]=useState(false),[error,setError]=useState<string>();
+  async function add(event:FormEvent){
+    event.preventDefault();
+    if(pending||!name.trim())return;
+    setPending(true);setError(undefined);
+    try{
+      await execute("life.add_intake",{meal_id:mealId,expected_meal_revision:revision,
+        item:{name:name.trim(),estimate:false},reason:"在餐次详情补记食物"},`intake:add:${mealId}:${revision}`);
+      setName("");await onChanged();
+    }catch(caught){setError(caught instanceof Error?caught.message:"补记食物失败");}
+    finally{setPending(false);}
+  }
   return <section className="meal-intake-editor">
     <h3>本餐食物</h3>
     {!foods.length&&<p>暂无可更正的食物。</p>}
-    {foods.map(food=><IntakeRow key={`${food.id}:${food.revision}`} food={food} execute={execute} onChanged={onChanged}/>)}
+    {foods.map(food=><IntakeRow key={`${food.id}:${food.revision}`} food={food} execute={execute} onChanged={onChanged}
+      canCorrect={capabilities.has("life.correct_intake")} canRemove={capabilities.has("life.remove_intake")}/>)}
+    {capabilities.has("life.add_intake")&&<form onSubmit={add}>
+      <label>补记食物<input required maxLength={200} value={name} onChange={event=>setName(event.target.value)}/></label>
+      {error&&<p role="alert" className="inline-error">{error}</p>}
+      <button disabled={pending||!name.trim()}>{pending?"正在保存…":"添加食物"}</button>
+    </form>}
   </section>;
 }
 
-function IntakeRow({food,execute,onChanged}:{food:MealIntake;execute:Execute;onChanged:()=>Promise<void>}){
+function IntakeRow({food,execute,onChanged,canCorrect,canRemove}:{
+  food:MealIntake;execute:Execute;onChanged:()=>Promise<void>;canCorrect:boolean;canRemove:boolean;
+}){
   const original=food.consumed_fraction==null?null:Number((Number(food.consumed_fraction)*100).toFixed(4));
   const [percent,setPercent]=useState(()=>original?.toString()??"");
   const [pending,setPending]=useState(false);
@@ -45,7 +66,7 @@ function IntakeRow({food,execute,onChanged}:{food:MealIntake;execute:Execute;onC
   }
   return <details className="intake-edit-row">
     <summary>{food.name} · {original===null?"食用比例未填":`已吃 ${original}%`}</summary>
-    <form onSubmit={save}>
+    {canCorrect&&<form onSubmit={save}>
       {food.quantity&&food.unit&&<p>原份量 {food.quantity} {food.unit}</p>}
       <label>实际吃了多少（%）<input value={percent} inputMode="decimal" onChange={event=>setPercent(event.target.value)}/></label>
       <div className="panel-actions intake-portion-actions">
@@ -54,6 +75,10 @@ function IntakeRow({food,execute,onChanged}:{food:MealIntake;execute:Execute;onC
       </div>
       {error&&<p role="alert">{error}</p>}
       <button disabled={!valid||pending||Number(percent)===original}>{pending?"正在保存…":"保存份量"}</button>
-    </form>
+    </form>}
+    {canRemove&&<VoidRecordForm label="移除这项食物" onVoid={async reason=>{
+      await execute("life.remove_intake",{item_id:food.id,expected_revision:food.revision,reason},`intake:remove:${food.id}:${food.revision}`);
+      await onChanged();
+    }}/>}
   </details>;
 }

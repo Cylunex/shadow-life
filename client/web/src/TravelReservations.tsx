@@ -1,10 +1,11 @@
+import {VoidRecordForm} from "./VoidRecordForm.js";
 import { useState } from "react";
 import { formatInTimeZone } from "./travel-time.js";
 import { isConfirmedOvernight, reservationDayLabel, reservationIsInactive, reservationsForDay, reservationStateLabel, reservationTypeLabel, type TravelReservation } from "./travel-reservations.js";
 
-export function TravelReservations({ reservations, date, zone, loading, error, onRetry }: {
+export function TravelReservations({ reservations, date, zone, loading, error, onRetry, onVoid }: {
   reservations: readonly TravelReservation[]; date: string | undefined; zone: string;
-  loading: boolean; error: string | undefined; onRetry: () => void;
+  loading: boolean; error: string | undefined; onRetry: () => void; onVoid?:(id:string,revision:number,reason:string)=>Promise<void>;
 }) {
   const [scope, setScope] = useState<"day" | "all">("day");
   const shown = scope === "all" ? reservations : reservationsForDay(reservations, date ?? "", zone);
@@ -18,6 +19,8 @@ export function TravelReservations({ reservations, date, zone, loading, error, o
       <p>{item.reservation_type === "hotel" ? "入住" : "开始"}：{time(item.starts_at)}<br/>{item.reservation_type === "hotel" ? "退房" : "结束"}：{time(item.ends_at)}</p>
       {(item.origin || item.destination) && <p>{item.origin ?? "出发地未填"} → {item.destination ?? "目的地未填"}</p>}
       {(item.confirmation_code || item.seat) && <details><summary>查看确认号与座位</summary>{item.confirmation_code && <p>确认号：<code>{item.confirmation_code}</code></p>}{item.seat && <p>座位：{item.seat}</p>}</details>}
+      {onVoid&&item.id&&item.revision&&"confirmation_code" in item&&<VoidRecordForm label="作废预订"
+        onVoid={reason=>onVoid(item.id!,item.revision!,reason)}/>}
     </li>)}</ul>;
   }
   return <section className="travel-reservations" aria-label="旅行预订">
