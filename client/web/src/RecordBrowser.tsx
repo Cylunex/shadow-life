@@ -9,9 +9,10 @@ import { DishPreferences } from "./DishPreferences.js";
 import { MealConsumptionLink } from "./ConsumptionLinks.js";
 import { DayMemoryPanel } from "./DayMemoryPanel.js";
 import { PurchaseExperiencePanel } from "./PurchaseExperiencePanel.js";
+import { MealTemplateEditor } from "./MealTemplateEditor.js";
 import { MealIntakeEditor } from "./MealIntakeEditor.js";
 import { RecordDetailContent } from "./RecordDetailContent.js";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { DashboardDomain, TimelineItem } from "./dashboard.js";
 import { canCorrectDetail, correctionCommand, detailEditKind, initialEditableFields, loadRecordDetail, selectionHref, type EditableRecordFields, type RecordSelection } from "./record-detail.js";
 import type { Execute } from "./command-controller.js";
@@ -21,55 +22,92 @@ const labels:Record<DashboardDomain,string>={meals:"饮食",money:"账目",healt
 export function RecordBrowser({timeline,nextCursor,selection,capabilities,headers,execute,onChanged,returnTo,initialLoading=false}:{returnTo?:{href:string;label:string};initialLoading?:boolean;timeline:TimelineItem[];nextCursor:string|null;selection:RecordSelection|undefined;capabilities:ReadonlySet<string>;headers:HeadersInit;execute:Execute;onChanged:()=>Promise<void>}){
   const [filter,setFilter]=useState<DashboardDomain|"all">("all"),[items,setItems]=useState(timeline),[cursor,setCursor]=useState(nextCursor),[detail,setDetail]=useState<Record<string,unknown>>(),[error,setError]=useState<string>(),[pending,setPending]=useState(false),[fields,setFields]=useState<EditableRecordFields>();
   const [view,setView]=useState<"events"|"facts">("events");
+  const pagesLoaded=useRef(1);
+  const pageRequest=useRef<AbortController|null>(null);
+  const [refreshing,setRefreshing]=useState(false),[refreshError,setRefreshError]=useState<string>(),[refreshRetry,setRefreshRetry]=useState(0);
   const [owned,setOwned]=useState<Record<string,string>>({});
   const [tracked,setTracked]=useState<Set<string>>(()=>new Set());
   const rows=useMemo(()=>items.map(item=>item.amount?{...item,amount:formatMoneyAmount(item.amount,item.currency)}:item),[items]);
   function recordRow(item:TimelineItem){return <li key={`${item.domain}:${item.kind}:${item.id}`}><a href={selectionHref(item)}><span><b>{labels[item.domain]}</b> · {item.title}</span><small>{formatDate(item.happened_at)}{item.amount?` · ${item.amount} ${item.currency??""}`:""}</small></a></li>;}
-  useEffect(()=>{if(view==="events"&&filter==="all"&&items.length<=30){setItems(timeline);setCursor(nextCursor);}},[timeline,nextCursor]);
+  useEffect(()=>{
+    pageRequest.current?.abort();
+    setRefreshError(undefined);
+    if(view==="events"&&filter==="all"&&pagesLoaded.current===1){
+      setItems(timeline);setCursor(nextCursor);setRefreshing(false);
+      return;
+    }
+    const request=new AbortController();
+    setRefreshing(true);
+    async function refreshPages(){
+      let page=view==="events"&&filter==="all"?{items:timeline,next_cursor:nextCursor}:await readPage(view,filter,undefined,request.signal);
+      const count=pagesLoaded.current;
+      const combined=[...page.items];
+      for(let index=1;index<count&&page.next_cursor;index++){
+        page=await readPage(view,filter,page.next_cursor,request.signal);
+        combined.push(...page.items);
+      }
+      if(!request.signal.aborted){setItems(combined);setCursor(page.next_cursor);}
+    }
+    void refreshPages().catch(caught=>{
+      if(!request.signal.aborted)setRefreshError(caught instanceof Error?caught.message:"刷新记录失败");
+    }).finally(()=>{if(!request.signal.aborted)setRefreshing(false);});
+    return()=>request.abort();
+  },[timeline,nextCursor,refreshRetry]);
+  useEffect(()=>()=>pageRequest.current?.abort(),[]);
   useEffect(()=>{let active=true;setDetail(undefined);setFields(undefined);setError(undefined);if(!selection)return()=>{active=false};void loadRecordDetail(fetch,headers,selection).then(value=>{if(active){setDetail(value);setFields(initialEditableFields(value));}}).catch(caught=>{if(active)setError(caught instanceof Error?caught.message:"读取详情失败");});return()=>{active=false};},[selection?.domain,selection?.kind,selection?.id,selection?.recordId]);
   async function refreshDetail(){
     if(!selection)return;
-    const refreshed=await loadRecordDetail(fetch,headers,selection);
+    const [refreshed]=await Promise.all([loadRecordDetail(fetch,headers,selection),onChanged()]);
     setDetail(refreshed);setFields(initialEditableFields(refreshed));
-    await onChanged();
   }
   const isMeal=detail?.kind==="meal"&&detail.state==="active";
+  const templateFoods=isMeal&&Array.isArray(detail.items)?detail.items.flatMap(item=>
+    typeof item?.name==="string"&&item.name.trim()?[item.name]:[]):[];
   const voidTarget=detail&&typeof detail.revision==="number"?(isMeal&&typeof detail.meal_id==="string"
     ? {capability:"life.void_meal" as const,label:"作废餐次",input:{meal_id:detail.meal_id,expected_revision:detail.revision}}
     : detail.kind==="record"&&detail.state==="confirmed"&&typeof detail.record_id==="string"&&(detail.purchase||detail.money_entry)
     ? {capability:detail.purchase?"life.void_purchase" as const:"money.void_entry" as const,label:detail.purchase?"作废购买":"作废账目",
       input:{record_id:detail.record_id,expected_revision:detail.revision}}
     : undefined) : undefined;
-  async function correct(event:FormEvent){event.preventDefault();if(!detail||!fields||!selection)return;setPending(true);setError(undefined);try{const built=correctionCommand(detail,fields);await execute(built.capability,built.input,`record:correct:${selection.domain}:${selection.id}`);const refreshed=await loadRecordDetail(fetch,headers,selection);setDetail(refreshed);setFields(initialEditableFields(refreshed));await onChanged();}catch(caught){setError(caught instanceof Error?caught.message:"修正失败");}finally{setPending(false);}}
-  async function readPage(view:"events"|"facts",filter:DashboardDomain|"all",cursor?:string) {
+  async function correct(event:FormEvent){event.preventDefault();if(!detail||!fields||!selection)return;setPending(true);setError(undefined);try{const built=correctionCommand(detail,fields);await execute(built.capability,built.input,`record:correct:${selection.domain}:${selection.id}`);const [refreshed]=await Promise.all([loadRecordDetail(fetch,headers,selection),onChanged()]);setDetail(refreshed);setFields(initialEditableFields(refreshed));}catch(caught){setError(caught instanceof Error?caught.message:"修正失败");}finally{setPending(false);}}
+  async function readPage(view:"events"|"facts",filter:DashboardDomain|"all",cursor?:string,signal:AbortSignal|null=null) {
     const query=new URLSearchParams({view,limit:"30"});
     if(filter!=="all")query.set("domains",filter);
     if(cursor)query.set("cursor",cursor);
-    const response=await fetch(`/api/timeline?${query}`,{headers});
+    const response=await fetch(`/api/timeline?${query}`,{headers,signal});
     if(!response.ok)throw new Error(`读取记录失败（HTTP ${response.status}）`);
     return response.json() as Promise<{items:TimelineItem[];next_cursor:string|null}>;
   }
   async function loadMore(){
-    if(pending||!cursor)return;
+    if(pending||refreshing||!cursor)return;
+    const request=new AbortController();
+    pageRequest.current=request;
     setPending(true);setError(undefined);
     try {
-      const page=await readPage(view,filter,cursor);
+      const page=await readPage(view,filter,cursor,request.signal);
+      if(request.signal.aborted)return;
+      pagesLoaded.current++;
       setItems(current=>[...current,...page.items]);setCursor(page.next_cursor);
-    }catch(e){setError(e instanceof Error?e.message:"读取失败");}
+    }catch(e){if(!request.signal.aborted)setError(e instanceof Error?e.message:"读取失败");}
     finally{setPending(false);}
   }
   async function changeView(nextView:"events"|"facts",nextFilter=filter){
-    if(pending||(nextView===view&&nextFilter===filter))return;
+    if(pending||refreshing||(nextView===view&&nextFilter===filter))return;
+    const request=new AbortController();
+    pageRequest.current=request;
     setPending(true);setError(undefined);
     try {
-      const page=await readPage(nextView,nextFilter);
+      const page=await readPage(nextView,nextFilter,undefined,request.signal);
+      if(request.signal.aborted)return;
+      pagesLoaded.current=1;
       setView(nextView);setFilter(nextFilter);setItems(page.items);setCursor(page.next_cursor);
-    }catch(e){setError(e instanceof Error?e.message:"读取失败");}
+    }catch(e){if(!request.signal.aborted)setError(e instanceof Error?e.message:"读取失败");}
     finally{setPending(false);}
   }
   async function addOwnedItem(purchaseItem:Record<string,unknown>){setPending(true);setError(undefined);try{const receipt=await execute("life.save_owned_item",{purchase_item_id:String(purchaseItem.id),reuse_purchase_link:true,name:String(purchaseItem.raw_name??"物品"),ownership_state:"owned",documents:[]},`owned-item:purchase:${String(purchaseItem.id)}`);const ref=receipt.resources.find(item=>item.type==="owned_item");if(ref)setOwned(current=>({...current,[String(purchaseItem.id)]:ref.id}));await onChanged();}catch(caught){setError(caught instanceof Error?caught.message:"加入物品失败");}finally{setPending(false);}}
   async function trackConsumable(item:Record<string,unknown>){if(!detail)return;setPending(true);setError(undefined);try{await execute("money.set_use_cycle",{purchase_record_id:String(detail.record_id),purchase_item_id:String(item.id),reuse_purchase_link:true,item_name:String(item.raw_name),started_on:String(detail.occurred_on),time_zone:String(detail.time_zone),state:"active",usage_state:"pending",quantity_unit:"count",note:"从已有购买建立，开封日期和当前余量待确认"},`consumable-purchase:${String(item.id)}`);await onChanged();setError(undefined);setTracked(current=>new Set([...current,String(item.id)]));}catch(e){setError(e instanceof Error?e.message:"追踪失败");}finally{setPending(false);}}
-  return <section className="record-browser wide">{!selection&&<><div className="panel-heading"><div><span className="eyebrow">HISTORY</span><h2>统一记录</h2></div><label>筛选<select aria-label="筛选记录领域" value={filter} disabled={pending} onChange={event=>void changeView(view,event.target.value as typeof filter)}><option value="all">全部</option>{Object.entries(labels).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label></div><div className="event-view-switch">{(["events","facts"] as const).map(mode=><button key={mode} type="button" disabled={pending} aria-pressed={view===mode} onClick={()=>void changeView(mode)}>{mode==="events"?"生活事件":"全部数据"}</button>)}</div></>}{error&&!selection&&<p className="inline-error">{error}</p>}{!selection&&<><ol className="record-list"><RecordBatches rows={rows} render={recordRow}/></ol>{!rows.length&&(initialLoading||pending?<p role="status">正在读取记录…</p>:<p>当前筛选没有记录。</p>)}{cursor&&<button type="button" className="secondary load-more" disabled={pending} onClick={()=>void loadMore()}>{pending?"读取中…":"加载更早记录"}</button>}</>}{!selection&&<PersonalRecords headers={headers} execute={execute} capabilities={capabilities}/>}{!selection&&capabilities.has("life.purchase_prices")&&<PurchasePricePanel headers={headers} execute={execute} canWrite={capabilities.has("life.set_price_spec")}/>} {!selection&&capabilities.has("life.interval_events")&&<IntervalEvents headers={headers} execute={execute} capabilities={capabilities}/>} {!selection&&capabilities.has("life.dish_preferences")&&<DishPreferences headers={headers} execute={execute} canWrite={capabilities.has("life.save_dish_preference")}/>} {!selection&&<DayMemoryPanel headers={headers}/>} {selection&&<section className="record-detail"><a className="detail-close" href={returnTo?.href??(selection.domain==="money"?"?tab=record&section=money":"?tab=record")}>← {returnTo?.label??(selection.domain==="money"?"返回消费与账单":"返回记录")}</a>{error&&<p className="inline-error">{error}</p>}{!detail&&!error&&<p role="status">正在读取详情…</p>}{detail&&<RecordDetailContent key={`detail:${selection.id}`} value={detail} selection={selection} headers={headers}/>} {detail&&capabilities.has("life.save_owned_item")&&Array.isArray(detail.purchase_items)&&detail.purchase_items.length>0&&<section className="purchase-to-items"><h3>加入我的物品</h3><p>仅选择确实由你持有的购买明细，不会自动导入整张订单。</p>{detail.purchase_items.map((value,index)=>{const item=value&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,unknown>:{};return owned[String(item.id)]?<a key={String(item.id)} href={`?${new URLSearchParams({tab:"record",section:"items",item:owned[String(item.id)]!})}`}>查看{String(item.raw_name??"物品")}并设置售后期限</a>:<button key={String(item.id??index)} type="button" className="secondary" disabled={pending||typeof item.id!=="string"} onClick={()=>void addOwnedItem(item)}>{String(item.raw_name??"购买明细")}</button>})}</section>} {detail&&capabilities.has("money.set_use_cycle")&&Array.isArray(detail.purchase_items)&&detail.purchase_items.length>0&&<section><h3>追踪消耗品</h3><p>咖啡、燕麦、刷头、纸品等可关联待使用记录，购买金额不会再记一次。</p>{detail.purchase_items.map((value,index)=>{const item=value as Record<string,unknown>;return <button key={String(item.id??index)} className="secondary" disabled={pending||tracked.has(String(item.id))} onClick={()=>void trackConsumable(item)}>{tracked.has(String(item.id))?"已加入：":"追踪："}{String(item.raw_name)}</button>})}</section>} {detail&&Array.isArray(detail.purchase_items)&&detail.purchase_items.length>0&&detail.state==="confirmed"&&capabilities.has("life.purchase_prices")&&<PurchasePricePanel key={String(detail.record_id)} lines={detail.purchase_items} headers={headers} execute={execute} canWrite={capabilities.has("life.set_price_spec")}/>} {detail&&detail.kind==="record"&&detail.state==="confirmed"&&capabilities.has("life.amount_evidence")&&<AmountEvidencePanel key={String(detail.record_id)} headers={headers} record={String(detail.record_id)} paid={String((detail.money_entry as {amount?:string}|null)?.amount??(detail.purchase as {amount?:string}|null)?.amount??"")} execute={execute} canWrite={capabilities.has("life.save_amount_evidence")}/>} {detail&&Boolean(detail.purchase)&&detail.state==="confirmed"&&capabilities.has("life.dish_preferences")&&<DishPreferences key={String(detail.record_id)} headers={headers} detail={detail} execute={execute} canWrite={capabilities.has("life.save_dish_preference")}/>} {detail&&Boolean(detail.purchase)&&detail.state==="confirmed"&&capabilities.has("life.correct_purchase")&&<PurchaseExperiencePanel key={`${String(detail.record_id)}:${String(detail.revision)}`} detail={detail} execute={execute} onChanged={async()=>{if(selection){const refreshed=await loadRecordDetail(fetch,headers,selection);setDetail(refreshed);setFields(initialEditableFields(refreshed));}await onChanged();}}/>} {detail&&detail.kind==="record"&&detail.state==="confirmed"&&capabilities.has("life.link_meal_consumption")&&<MealConsumptionLink key={`meal-link:${String(detail.record_id)}`} detail={detail} headers={headers} execute={execute} onChanged={async()=>{if(selection){const refreshed=await loadRecordDetail(fetch,headers,selection);setDetail(refreshed);setFields(initialEditableFields(refreshed));}await onChanged();}}/>} {voidTarget&&capabilities.has(voidTarget.capability)&&<VoidRecordForm label={voidTarget.label} onVoid={async reason=>{
+  return <section className="record-browser wide">{!selection&&<><div className="panel-heading"><div><span className="eyebrow">HISTORY</span><h2>统一记录</h2></div><label>筛选<select aria-label="筛选记录领域" value={filter} disabled={initialLoading||pending||refreshing} onChange={event=>void changeView(view,event.target.value as typeof filter)}><option value="all">全部</option>{Object.entries(labels).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label></div><div className="event-view-switch">{(["events","facts"] as const).map(mode=><button key={mode} type="button" disabled={initialLoading||pending||refreshing} aria-pressed={view===mode} onClick={()=>void changeView(mode)}>{mode==="events"?"生活事件":"全部数据"}</button>)}</div></>}{error&&!selection&&<p className="inline-error">{error}</p>}{refreshError&&!selection&&<p role="alert">{refreshError} <button type="button" onClick={()=>setRefreshRetry(count=>count+1)}>重试刷新</button></p>}{!selection&&<><ol className="record-list"><RecordBatches rows={rows} render={recordRow}/></ol>{!rows.length&&(initialLoading||pending||refreshing?<p role="status">正在读取记录…</p>:<p>当前筛选没有记录。</p>)}{cursor&&<button type="button" className="secondary load-more" disabled={initialLoading||pending||refreshing} onClick={()=>void loadMore()}>{pending?"读取中…":"加载更早记录"}</button>}</>}{!selection&&<PersonalRecords headers={headers} execute={execute} capabilities={capabilities}/>}{!selection&&capabilities.has("life.purchase_prices")&&<PurchasePricePanel headers={headers} execute={execute} canWrite={capabilities.has("life.set_price_spec")}/>} {!selection&&capabilities.has("life.interval_events")&&<IntervalEvents headers={headers} execute={execute} capabilities={capabilities}/>} {!selection&&capabilities.has("life.dish_preferences")&&<DishPreferences headers={headers} execute={execute} canWrite={capabilities.has("life.save_dish_preference")}/>} {!selection&&<DayMemoryPanel headers={headers}/>} {selection&&<section className="record-detail"><a className="detail-close" href={returnTo?.href??(selection.domain==="money"?"?tab=record&section=money":"?tab=record")}>← {returnTo?.label??(selection.domain==="money"?"返回消费与账单":"返回记录")}</a>{error&&<p className="inline-error">{error}</p>}{!detail&&!error&&<p role="status">正在读取详情…</p>}{detail&&<RecordDetailContent key={`detail:${selection.id}`} value={detail} selection={selection} headers={headers}/>}
+    {templateFoods.length>0&&capabilities.has("life.save_meal_template")&&<MealTemplateEditor key={selection.id} execute={execute} initialItems={templateFoods}/> } {detail&&capabilities.has("life.save_owned_item")&&Array.isArray(detail.purchase_items)&&detail.purchase_items.length>0&&<section className="purchase-to-items"><h3>加入我的物品</h3><p>仅选择确实由你持有的购买明细，不会自动导入整张订单。</p>{detail.purchase_items.map((value,index)=>{const item=value&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,unknown>:{};return owned[String(item.id)]?<a key={String(item.id)} href={`?${new URLSearchParams({tab:"record",section:"items",item:owned[String(item.id)]!})}`}>查看{String(item.raw_name??"物品")}并设置售后期限</a>:<button key={String(item.id??index)} type="button" className="secondary" disabled={pending||typeof item.id!=="string"} onClick={()=>void addOwnedItem(item)}>{String(item.raw_name??"购买明细")}</button>})}</section>} {detail&&capabilities.has("money.set_use_cycle")&&Array.isArray(detail.purchase_items)&&detail.purchase_items.length>0&&<section><h3>追踪消耗品</h3><p>咖啡、燕麦、刷头、纸品等可关联待使用记录，购买金额不会再记一次。</p>{detail.purchase_items.map((value,index)=>{const item=value as Record<string,unknown>;return <button key={String(item.id??index)} className="secondary" disabled={pending||tracked.has(String(item.id))} onClick={()=>void trackConsumable(item)}>{tracked.has(String(item.id))?"已加入：":"追踪："}{String(item.raw_name)}</button>})}</section>} {detail&&Array.isArray(detail.purchase_items)&&detail.purchase_items.length>0&&detail.state==="confirmed"&&capabilities.has("life.purchase_prices")&&<PurchasePricePanel key={String(detail.record_id)} lines={detail.purchase_items} headers={headers} execute={execute} canWrite={capabilities.has("life.set_price_spec")}/>} {detail&&detail.kind==="record"&&detail.state==="confirmed"&&capabilities.has("life.amount_evidence")&&<AmountEvidencePanel key={String(detail.record_id)} headers={headers} record={String(detail.record_id)} paid={String((detail.money_entry as {amount?:string}|null)?.amount??(detail.purchase as {amount?:string}|null)?.amount??"")} execute={execute} canWrite={capabilities.has("life.save_amount_evidence")}/>} {detail&&Boolean(detail.purchase)&&detail.state==="confirmed"&&capabilities.has("life.dish_preferences")&&<DishPreferences key={String(detail.record_id)} headers={headers} detail={detail} execute={execute} canWrite={capabilities.has("life.save_dish_preference")}/>} {detail&&Boolean(detail.purchase)&&detail.state==="confirmed"&&capabilities.has("life.correct_purchase")&&<PurchaseExperiencePanel key={`${String(detail.record_id)}:${String(detail.revision)}`} detail={detail} execute={execute} onChanged={async()=>{if(selection){const refreshed=await loadRecordDetail(fetch,headers,selection);setDetail(refreshed);setFields(initialEditableFields(refreshed));}await onChanged();}}/>} {detail&&detail.kind==="record"&&detail.state==="confirmed"&&capabilities.has("life.link_meal_consumption")&&<MealConsumptionLink key={`meal-link:${String(detail.record_id)}`} detail={detail} headers={headers} execute={execute} onChanged={async()=>{if(selection){const refreshed=await loadRecordDetail(fetch,headers,selection);setDetail(refreshed);setFields(initialEditableFields(refreshed));}await onChanged();}}/>} {voidTarget&&capabilities.has(voidTarget.capability)&&<VoidRecordForm label={voidTarget.label} onVoid={async reason=>{
       await execute(voidTarget.capability,{...voidTarget.input,reason},`record:void:${selection.id}:${voidTarget.input.expected_revision}`);
       setItems(current=>current.filter(item=>item.id!==selection.id&&item.record_id!==selection.id));
       setDetail(current=>current?{...current,state:"voided"}:current);

@@ -1,18 +1,19 @@
 import {useEffect,useState,type FormEvent} from "react";
 import {mealTemplatesResultSchema} from "@shadow/contracts";
 import {suggestedMealType,type MealType} from "./record-form.js";
+import {MealTemplateEditor} from "./MealTemplateEditor.js";
 import type {Execute} from "./command-controller.js";
 
 type Template=ReturnType<typeof mealTemplatesResultSchema.parse>["items"][number];
 
-export function MealTemplateCapture({day,timeZone,headers,execute,onRecorded}:{
-  day:string;timeZone:string;headers:HeadersInit;execute:Execute;onRecorded:()=>void;
+export function MealTemplateCapture({day,timeZone,headers,execute,onRecorded,canRecord=true,canCreate=false}:{
+  day:string;timeZone:string;headers:HeadersInit;execute:Execute;onRecorded:()=>void;canRecord?:boolean;canCreate?:boolean;
 }) {
   const [open,setOpen]=useState(false),[list,setList]=useState<Template[]>(),[retry,setRetry]=useState(0);
   const [selected,setSelected]=useState(""),[mealType,setMealType]=useState(suggestedMealType(day,timeZone));
   const [loading,setLoading]=useState(false),[pending,setPending]=useState(false),[error,setError]=useState<string>(),[saved,setSaved]=useState(false);
   useEffect(()=>{
-    if(!open)return;
+    if(!open||!canRecord)return;
     const controller=new AbortController();
     setLoading(true);setError(undefined);
     void (async()=>{
@@ -25,7 +26,7 @@ export function MealTemplateCapture({day,timeZone,headers,execute,onRecorded}:{
       finally{if(!controller.signal.aborted)setLoading(false);}
     })();
     return()=>controller.abort();
-  },[open,retry,headers]);
+  },[open,retry,headers,canRecord]);
   const template=list?.find(item=>item.id===selected);
   async function save(event:FormEvent){
     event.preventDefault();
@@ -40,7 +41,8 @@ export function MealTemplateCapture({day,timeZone,headers,execute,onRecorded}:{
     finally{setPending(false);}
   }
   return <details onToggle={event=>setOpen(event.currentTarget.open)}>
-    <summary>按模板记餐</summary>
+    <summary>{canRecord?"按模板记餐":"餐食模板"}</summary>
+    {open&&canCreate&&<MealTemplateEditor execute={execute} onSaved={id=>{setSelected(id);setSaved(false);setRetry(value=>value+1);}}/>}
     {loading&&<p role="status">正在读取餐食模板…</p>}
     {error&&<p role="alert" className="inline-error">{error} <button type="button" className="secondary" onClick={()=>setRetry(value=>value+1)}>重新读取模板</button></p>}
     {list?.length?<form className="compact-form" onSubmit={save}>

@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {randomUUID} from 'node:crypto';
 import {withOfflinePostgres} from './offline-postgres.mjs';
 const root=resolve(import.meta.dirname,'..');
-const {PostgresUnitOfWork,migrate,materializeRecurringOccurrences}=await import(`${root}/server/database/src/index.ts`);
+const {AssetService,PostgresUnitOfWork,migrate,materializeRecurringOccurrences}=await import(`${root}/server/database/src/index.ts`);
 const {CommandExecutor,QueryService,sha256Fingerprinter,systemClock,uuidIds}=await import(`${root}/server/kernel/src/index.ts`);
 const {capabilityRegistry,paymentMethodSchema}=await import(`${root}/shared/contracts/src/index.ts`);
 const {createApp}=await import(`${root}/server/api/src/app.ts`);
@@ -170,6 +170,12 @@ await withOfflinePostgres(async url=>{
     await diary.getByRole('button',{name:'下一周'}).click();
     assert.equal(await diaryDate.inputValue(),offset(-1));
     await diary.getByText('按模板记餐',{exact:true}).click();
+    await diary.getByText('新建餐食模板',{exact:true}).click();
+    await diary.getByLabel('模板名称').fill('自建早餐');
+    await diary.getByLabel('食物 1',{exact:true}).fill('自建水煮蛋');
+    await diary.getByRole('button',{name:'保存餐食模板',exact:true}).click();
+    await diary.getByText('已保存模板「自建早餐」。',{exact:true}).waitFor();
+    await diary.getByLabel('餐食模板').locator('option',{hasText:'自建早餐'}).waitFor({state:'attached'});
     await diary.getByLabel('餐食模板').selectOption({label:'合成早餐模板'});
     await diary.getByLabel('餐次',{exact:true}).selectOption('breakfast');
     await diary.getByRole('button',{name:'记录这份餐食'}).click();
@@ -178,6 +184,11 @@ await withOfflinePostgres(async url=>{
     await page.evaluate(()=>{window.lifeSpaFixture=true;});
     await templateMeal.click();
     assert.equal(await page.evaluate(()=>window.lifeSpaFixture),true);
+    await page.getByText('按这餐的食物创建模板',{exact:true}).click();
+    assert.equal(await page.getByLabel('食物 1',{exact:true}).inputValue(),'模板鸡蛋');
+    await page.getByLabel('模板名称').fill('以该餐命名的模板');
+    await page.getByRole('button',{name:'保存餐食模板',exact:true}).click();
+    await page.getByText('已保存模板「以该餐命名的模板」。',{exact:true}).waitFor();
     await page.getByText('编辑餐次',{exact:true}).click();
     await page.getByLabel('补记食物').fill('合成补记项');
     await page.getByRole('button',{name:'添加食物',exact:true}).click();
@@ -247,6 +258,37 @@ await withOfflinePostgres(async url=>{
     await page.goBack();
     assert.equal(await filter.inputValue(),'money');
     console.log('PASS server-side timeline filter and preserved selection after browser Back');
+    for(let index=0;index<33;index++){
+      await run('money.record_entry',{entry_type:'income',amount:'1.21',currency:'CNY',occurred_on:offset(-2),
+        time_zone:'Asia/Shanghai',counterparty:`翻页收支 ${String(index).padStart(2,'0')}`});
+    }
+    await page.reload();
+    await filter.selectOption('money');
+    await page.getByRole('button',{name:'加载更早记录'}).click();
+    const olderRecord=page.locator('.record-list').getByRole('link',{name:/翻页收支 00/u});
+    await olderRecord.waitFor();
+    await page.getByRole('button',{name:'快速新增',exact:true}).click();
+    await capture.getByRole('button',{name:/收入/u}).click();
+    await capture.getByLabel('商家或对象（可选）').fill('筛选时记下的收入');
+    await capture.getByLabel('金额',{exact:true}).fill('2.34');
+    await capture.getByRole('button',{name:'保存记录'}).click();
+    await capture.getByRole('heading',{name:'已经记下'}).waitFor();
+    await page.keyboard.press('Escape');
+    await page.locator('.record-list').getByRole('link',{name:/筛选时记下的收入/u}).waitFor();
+    await olderRecord.click();
+    await page.getByText('更正这条记录',{exact:true}).click();
+    await page.getByLabel('金额',{exact:true}).fill('9.89');
+    await page.getByRole('button',{name:'保存修正'}).click();
+    await page.getByRole('link',{name:/返回记录/u}).click();
+    await page.locator('.record-list').getByRole('link',{name:/翻页收支 00.*9\.89/u}).waitFor();
+    assert.equal(await filter.inputValue(),'money');
+    await page.getByRole('button',{name:'查找功能',exact:true}).click();
+    const directory=page.getByRole('dialog',{name:'全部功能'});
+    await directory.getByLabel('找功能').fill('筛选时记下的收入');
+    await directory.getByRole('link',{name:/筛选时记下的收入/u}).click();
+    await directory.waitFor({state:'detached'});
+    await page.getByRole('link',{name:/返回记录/u}).waitFor();
+    console.log('PASS filtered paging refresh after create and correction, and feature search dismisses on selection');
     await navigate('library','browse');await page.getByRole('button',{name:'加载更多资料',exact:true}).waitFor();assert.equal(await page.locator('.library-list li').count(),50);
     await page.getByLabel('全文搜索').fill('分页资料');await page.getByRole('button',{name:'搜索',exact:true}).click();await page.getByRole('button',{name:'加载更多资料',exact:true}).waitFor();
     await page.getByLabel('全文搜索').fill('未提交的搜索');
@@ -264,6 +306,17 @@ await withOfflinePostgres(async url=>{
     await page.locator('.library-list').getByRole('button',{name:/分页资料 064/}).click();await detailStarted;
     await page.locator('.library-list').getByRole('button',{name:/分页资料 063/}).click();await page.locator('.library-reader h3').filter({hasText:'分页资料 063'}).waitFor();releaseDetail();await page.unroute(`**/api/library/items/${slowId}`,{behavior:'wait'});assert.equal(await page.locator('.library-reader h3').textContent(),'分页资料 063');await screenshot('library-desktop');console.log('PASS 65-row paging, retry, submitted query binding, search and reader response races');
     await page.setViewportSize({width:390,height:844});await page.locator('.library-reader').getByRole('button',{name:'关闭',exact:true}).click();await page.locator('.library-list').getByRole('button',{name:/分页资料 063/}).click();await page.waitForFunction(()=>{const reader=document.querySelector('.library-reader h3')?.getBoundingClientRect();return reader&&reader.top>=0&&reader.bottom<innerHeight;});await screenshot('library-narrow');
+    const pdf=await new AssetService(pool).store(ctx.subjectId,'application/pdf',Buffer.from('%PDF-1.4 local test fixture'));
+    const document=await run('library.capture',{title:'合成 PDF',item_type:'document',
+      source:{kind:'receipt',captured_on:date,asset_version_id:pdf.asset_version_id}});
+    const previewRequests=[];
+    page.on('request',request=>{if(new URL(request.url()).pathname.endsWith(`/${pdf.asset_version_id}/preview`))previewRequests.push(request);});
+    await page.goto(`${origin}?tab=library&section=browse&item=${document.actual_values.library_item_id}`);
+    await page.getByText('PDF 原件可下载查看。',{exact:true}).waitFor();
+    const downloading=page.waitForEvent('download');
+    await page.getByRole('button',{name:'下载原件',exact:true}).click();
+    assert.equal((await downloading).suggestedFilename(),'合成 PDF.pdf');
+    assert.deepEqual(previewRequests,[]);
     for(const [tab,section,name] of [['plan','meals','food'],['record','items','items'],['plan','budget','money']]){await navigate(tab,section);if(name==='money')await page.getByLabel('查看月份').fill('2026-10');await page.locator(name==='food'?'.attention-toolbar':name==='items'?'.owned-item-list':'.money-planning .plan-grid').waitFor();await screenshot(`${name}-narrow`);}
     const itinerary=renderOfflineItinerary({trip:{title:'合成离线旅行',starts_on:'2026-10-22',ends_on:'2026-10-23',time_zone:'Asia/Shanghai'},day_plans:[],segments:[{origin:'出发点',destination:'目的地',mode:'rail',starts_at:'2026-10-21T08:00:00Z',ends_at:'2026-10-21T10:00:00Z'}],reservations:[{title:'两晚住宿',reservation_type:'hotel',state:'confirmed',starts_at:'2026-10-21T06:00:00Z',ends_at:'2026-10-23T04:00:00Z',origin:null,destination:null,confirmation_code:'EXAMPLE'}],visits:[]},{id:'list_export',trip_id:'trip_export',revision:1,items:[{id:'check_export',title:'证件',state:'packed',note:null}]});
     await writeFile(`${output}/travel-offline.html`,itinerary);await page.setContent(itinerary);await context.setOffline(true);await page.getByText('☑ 证件（已备好）',{exact:true}).waitFor();await screenshot('travel-narrow');await page.setViewportSize({width:1440,height:1000});await screenshot('travel-desktop');console.log('PASS standalone itinerary stays readable without network');
