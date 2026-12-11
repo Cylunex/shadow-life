@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-export type ObjectKind = "trip" | "health_plan" | "recurring_plan" | "owned_item" | "library_item" | "money_entry" | "purchase_item" | "meal" | "recipe";
+export type ObjectKind = "trip" | "health_plan" | "recurring_plan" | "owned_item" | "library_item" | "photo" | "money_entry" | "purchase_item" | "purchase_record" | "meal" | "food" | "recipe";
 export type ObjectOption = { kind: ObjectKind; id: string; revision: number; title: string; subtitle?: string };
 type ObjectPage={items:ObjectOption[];nextCursor:string|null};
 
@@ -38,21 +38,21 @@ export function ObjectPicker({kind,headers,value,onChange,optional=true,label="�
 }
 
 export async function loadObjectOptions(kind:ObjectKind,headers:HeadersInit,query="",cursor?:string,expenseOnly=false):Promise<ObjectPage> {
-  const generic:Partial<Record<ObjectKind,{route:string;recordKind:string}>>={trip:{route:"/api/travel",recordKind:"trip"},health_plan:{route:"/api/health",recordKind:"health_plan"},library_item:{route:"/api/library",recordKind:"library_item"},money_entry:{route:"/api/money",recordKind:"money_entry"}};
+  const generic:Partial<Record<ObjectKind,{route:string;recordKind:string}>>={trip:{route:"/api/travel",recordKind:"trip"},health_plan:{route:"/api/health",recordKind:"health_plan"},library_item:{route:"/api/library",recordKind:"library_item"},photo:{route:"/api/library",recordKind:"library_item"},money_entry:{route:"/api/money",recordKind:"money_entry"},purchase_record:{route:"/api/money",recordKind:"purchase"}};
   const source=generic[kind];
   let route:string;
   if(source){const params=new URLSearchParams({limit:"50"});if(query.trim())params.set("q",query.trim());if(cursor)params.set("cursor",cursor);route=`${source.route}?${params}`;}
-  else {const q=query.trim()?`&q=${encodeURIComponent(query.trim())}`:"",routes:Partial<Record<ObjectKind,string>>={recurring_plan:`/api/money/planning?period=${new Intl.DateTimeFormat("en-CA",{year:"numeric",month:"2-digit"}).format(new Date())}`,owned_item:`/api/life/owned-items?limit=100${q}`,purchase_item:`/api/life/purchase-items?limit=100${q}`,meal:`/api/meals?limit=50${cursor?`&cursor=${encodeURIComponent(cursor)}`:""}`,recipe:`/api/life/foods?limit=100${q}`};route=routes[kind]??"/api/meals?limit=100";}
+  else {const q=query.trim()?`&q=${encodeURIComponent(query.trim())}`:"",routes:Partial<Record<ObjectKind,string>>={recurring_plan:`/api/money/planning?period=${new Intl.DateTimeFormat("en-CA",{year:"numeric",month:"2-digit"}).format(new Date())}`,owned_item:`/api/life/owned-items?limit=100${q}`,purchase_item:`/api/life/purchase-items?limit=100${q}`,meal:`/api/meals?limit=50${cursor?`&cursor=${encodeURIComponent(cursor)}`:""}`,food:`/api/life/foods?limit=100${q}`,recipe:`/api/life/foods?limit=100${q}`};route=routes[kind]??"/api/meals?limit=100";}
   const response=await fetch(route,{headers});
   if(!response.ok)throw new Error(`读取${kindLabel(kind)}失败（HTTP ${response.status}）`);
   const body=await response.json() as Record<string,unknown>;
-  let candidates=kind==="recipe"?array(body.recipes):kind==="recurring_plan"?array(body.recurring_plans??body.plans):array(body.items);
-  if(source)candidates=candidates.filter(value=>{const row=object(value),actual=text(row.kind);return kind==="health_plan"?["habit_plan","goal","workout_plan"].includes(actual):actual===source.recordKind;});
-  if(!source&&kind!=="recipe"&&query.trim()){const needle=query.trim().toLocaleLowerCase();candidates=candidates.filter(value=>JSON.stringify(value).toLocaleLowerCase().includes(needle));}
+  let candidates=kind==="recipe"?array(body.recipes):kind==="food"?array(body.foods):kind==="recurring_plan"?array(body.recurring_plans??body.plans):array(body.items);
+  if(source)candidates=candidates.filter(value=>{const row=object(value),actual=text(row.kind);return kind==="health_plan"?["habit_plan","goal","workout_plan"].includes(actual):kind==="purchase_record"?row.state==="confirmed"&&Boolean(row.record_id)&&(actual==="purchase"||row.entry_type==="expense"):actual===source.recordKind;});
+  if(!source&&kind!=="recipe"&&kind!=="food"&&query.trim()){const needle=query.trim().toLocaleLowerCase();candidates=candidates.filter(value=>JSON.stringify(value).toLocaleLowerCase().includes(needle));}
   const items=candidates.map(object).filter(row=>accept(kind,row)&&(!expenseOnly||row.entry_type==="expense"&&row.currency==="CNY"&&row.state!=="voided")).flatMap(row=>{
-    const id=text(row.id??row.meal_id),revision=Number(row.revision??row.current_revision??row.currentRevision),title=text((kind==="meal"?array(row.items).map(item=>text(object(item).name)).join("、")||row.meal_type:undefined)??row.title??row.name??row.counterparty??row.raw_name??row.metric_label??row.metric_key??row.kind);
+    const id=text(kind==="purchase_record"?row.record_id:row.id??row.meal_id),revision=Number(row.revision??row.current_revision??row.currentRevision),title=text((kind==="meal"?array(row.items).map(item=>text(object(item).name)).join("、")||row.meal_type:undefined)??row.title??row.name??row.counterparty??row.raw_name??row.metric_label??row.metric_key??row.kind);
     if(!id||!Number.isInteger(revision)||revision<1)return[];
-    const dates=[row.starts_on,row.ends_on,row.occurred_on,row.due_on].filter(item=>typeof item==="string").join(" 至 "),subtitle=[dates,text(row.state)].filter(Boolean).join(" · ");
+    const dates=[row.starts_on,row.ends_on,row.occurred_on??row.happened_on,row.due_on].filter(item=>typeof item==="string").join(" 至 "),subtitle=[dates,text(row.state)].filter(Boolean).join(" · ");
     return[{kind,id,revision,title:title||kindLabel(kind),...(subtitle?{subtitle}:{})}];
   });
   return{items,nextCursor:(source||kind==="meal")&&typeof body.next_cursor==="string"?body.next_cursor:null};
@@ -62,9 +62,11 @@ function accept(kind:ObjectKind,row:Record<string,unknown>):boolean {
   const value=text(row.kind??row.plan_kind);
   if(kind==="health_plan")return ["goal","habit_plan","workout_plan","health_goal","health_habit"].includes(value);
   if(kind==="money_entry")return value==="money_entry"||value==="expense"||value==="income";
+  if(kind==="photo")return Boolean(object(row.library_preview).image_version_id)||object(row.library_preview).item_type==="image";
+  if(kind==="food")return row.state==="active";
   return true;
 }
 function array(value:unknown):unknown[]{return Array.isArray(value)?value:[];}
 function object(value:unknown):Record<string,unknown>{return value!==null&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,unknown>:{};}
 function text(value:unknown):string{return typeof value==="string"||typeof value==="number"?String(value):"";}
-function kindLabel(kind:ObjectKind):string{return({trip:"旅行",health_plan:"健康计划",recurring_plan:"周期事项",owned_item:"物品",library_item:"资料",money_entry:"账目",purchase_item:"购买明细",meal:"餐次",recipe:"食谱"})[kind];}
+function kindLabel(kind:ObjectKind):string{return({trip:"旅行",health_plan:"健康计划",recurring_plan:"周期事项",owned_item:"物品",library_item:"资料",photo:"照片",money_entry:"账目",purchase_record:"消费记录",purchase_item:"购买明细",meal:"餐次",food:"食物档案",recipe:"食谱"})[kind];}

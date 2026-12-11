@@ -14,7 +14,6 @@ import {localDate, type ExecutionResult} from "@shadow/contracts";
 import "./styles.css";
 import { loadDashboard, loadHealthTrend, type DashboardDomain, type DashboardLoad, type DashboardScope, type HealthTrend, type HealthWorkspace, type TimelineItem, type TodayOverview } from "./dashboard.js";
 import { buildFormCommand, goalMetricUnits, healthMetricUnits, initialRecordFields, type HealthGoalMetric, type HealthMetric, type MealType, type PlanKind, type RecordFormFields, type RecordKind } from "./record-form.js";
-import { MoneyImportPanel } from "./MoneyImportPanel.js";
 import { RecordBrowser } from "./RecordBrowser.js";
 import { loadRecordDetail, selectionFromLocation, selectionHref, type RecordSelection } from "./record-detail.js";
 import { TrainingHomeCard } from "./TrainingHomeCard.js";
@@ -44,7 +43,7 @@ import appIcon from "./assets/shadow-life-icon.png";
 declare global{interface Window{ShadowLifeHost?:{syncHealth?:()=>void;saveExport?:(filename:string,mimeType:string,base64:string)=>void}}}
 type Tab="today"|"record"|"plan"|"library";
 type LoadState="loading"|"ready"|"partial"|"error";
-const workspaceSections={record:[["timeline","全部"],["stats","统计"],["health","健康"],["training","训练"],["food","饮食"],["dining","菜品统计"],["money","消费"],["items","物品"]],plan:[["agent","目标与助手"],["projects","项目"],["budget","预算与周期"],["supplies","消耗品"],["cards","次卡"],["meals","餐单"],["travel","旅行"],["reviews","回顾"],["quick","新建"],["import","账单导入"]],library:[["browse","全部资料"],["quick","新建笔记"]]} as const;
+const workspaceSections={record:[["timeline","全部"],["stats","统计"],["health","健康"],["training","训练"],["food","饮食"],["dining","菜品统计"],["money","消费"],["items","物品"]],plan:[["agent","目标与助手"],["projects","项目"],["budget","预算与周期"],["supplies","消耗品"],["cards","次卡"],["meals","餐单"],["travel","旅行"],["reviews","回顾"],["quick","新建"]],library:[["browse","全部资料"],["quick","新建笔记"]]} as const;
 const defaultSection={record:"timeline",plan:"projects",library:"browse"} as const;
 const healthMetricLabels:Record<HealthMetric,string>={weight:"体重",body_fat:"体脂率",heart_rate:"心率",blood_pressure_systolic:"收缩压",blood_pressure_diastolic:"舒张压",temperature:"体温",sleep_duration:"睡眠时长",steps:"步数",custom:"其他"};
 const auth=import.meta.env.DEV?{authorization:"Bearer dev:subject_example"}:{}; const headers={"content-type":"application/json",...auth};let epochHeader="";const writeHeaders=()=>({...headers,...(epochHeader?{"x-shadow-write-epochs":epochHeader}:{})});
@@ -58,6 +57,16 @@ function dayFromLocation(){
   const value=localDate.safeParse(new URLSearchParams(location.search).get("day"));
   return value.success&&value.data>= "0002-01-01"&&value.data<=today()?value.data:today();
 }
+function normalizeLegacyImportRoute(url: URL){
+  if(url.searchParams.get("tab")!=="plan"||url.searchParams.get("section")!=="import")return;
+  url.searchParams.set("tab","record");
+  url.searchParams.set("section","money");
+  url.searchParams.set("money_tab","imports");
+}
+const initialUrl=new URL(location.href);
+normalizeLegacyImportRoute(initialUrl);
+if(initialUrl.href!==location.href)history.replaceState(history.state,"",initialUrl);
+
 function App(){
   const [mealDay,setMealDay]=useState(dayFromLocation);
   const [routeRevision,setRouteRevision]=useState(0);
@@ -147,6 +156,9 @@ function App(){
   useEffect(()=>{const query=new URLSearchParams(window.location.search);query.set("tab",assistantOpen?"assistant":tab);if(tab!=="today")query.set("section",section);else query.delete("section");history.replaceState(history.state,"",`${location.pathname}?${query.toString()}${location.hash}`);},[tab,section,assistantOpen]);
   useEffect(()=>{
     const restore=()=>{
+      const url=new URL(location.href);
+      normalizeLegacyImportRoute(url);
+      if(url.href!==location.href)history.replaceState(history.state,"",url);
       setRouteRevision(version=>version+1);
       setMealDay(dayFromLocation());
       const query=new URLSearchParams(location.search),next=query.get("tab");
@@ -165,6 +177,7 @@ function App(){
       openRoute(url);
     }
     function openRoute(url:URL){
+      normalizeLegacyImportRoute(url);
       if(url.href===location.href)return;
       history.replaceState({...history.state,shadowScroll:window.scrollY},"");
       history.pushState(null,"",url);
@@ -241,7 +254,7 @@ function App(){
       review={visible.has("life.list_meals")&&(visible.has("life.wellness_review")||visible.has("life.diet_review"))}/>
       :selection.domain==="health"&&<RecordBrowser timeline={[]} nextCursor={null} selection={selection} capabilities={visible} headers={auth}
         execute={command} returnTo={{href:dailyHref("health",mealDay),label:"返回当天健康"}}
-        onChanged={async()=>{setDiaryVersion(n=>n+1);await load();}}/>)} {tab==="record"&&section==="health"&&!selection&&visible.has("health.records")&&<button type="button" onClick={()=>navigate("record","training")}>训练计划 · 选动作与开始训练 →</button>} {tab==="record"&&section==="training"&&visible.has("health.records")&&<WorkoutMenuPanel key={identityKey} identityKey={identityKey} headers={auth} capabilities={visible} execute={command} date={today()} timeZone={zone()} onChanged={load}/>} {tab==="record"&&section==="health"&&!selection&&visible.has("health.record_workout")&&<WorkoutPanel records={data.health??[]} date={today()} timeZone={zone()} execute={command} onChanged={load} headers={auth} canProgression={visible.has("health.workout_progression")}/>} {tab==="plan"&&section==="import"&&<MoneyImportPanel key={routeRevision} enabled={visible.has("money.import_review")} canStage={visible.has("money.stage_import")} canResolve={visible.has("money.resolve_import_candidate")} headers={auth} execute={command} timeZone={zone()}/>} {tab==="plan"&&section==="agent"&&visible.has("agent.intentions")&&<PersonalAgentPanel key={identityKey} identityKey={identityKey} headers={auth} capabilities={visible} execute={command}/>} {tab==="plan"&&section==="projects"&&visible.has("life.projects")&&<LifeProjectPanel headers={auth} capabilities={visible} execute={command} identityKey={identityKey}/>} {tab==="plan"&&section==="budget"&&visible.has("money.planning")&&<MoneyPlanningPanel key={identityKey+routeRevision} headers={auth} capabilities={visible} execute={command}/>} {tab==="plan"&&section==="meals"&&visible.has("life.meal_planning")&&<MealPlanningPanel headers={auth} capabilities={visible} execute={command}/>} {tab==="plan"&&section==="reviews"&&visible.has("life.reviews")&&<LifeReviewPanel headers={auth} capabilities={visible} execute={command}/>} {tab==="plan"&&section==="travel"&&visible.has("travel.workspace")&&<TravelPanel key={routeRevision} headers={auth} capabilities={visible} execute={command}/>}</section>}
+        onChanged={async()=>{setDiaryVersion(n=>n+1);await load();}}/>)} {tab==="record"&&section==="health"&&!selection&&visible.has("health.records")&&<button type="button" onClick={()=>navigate("record","training")}>训练计划 · 选动作与开始训练 →</button>} {tab==="record"&&section==="training"&&visible.has("health.records")&&<WorkoutMenuPanel key={identityKey} identityKey={identityKey} headers={auth} capabilities={visible} execute={command} date={today()} timeZone={zone()} onChanged={load}/>} {tab==="record"&&section==="health"&&!selection&&visible.has("health.record_workout")&&<WorkoutPanel records={data.health??[]} date={today()} timeZone={zone()} execute={command} onChanged={load} headers={auth} canProgression={visible.has("health.workout_progression")}/>}  {tab==="plan"&&section==="agent"&&visible.has("agent.intentions")&&<PersonalAgentPanel key={identityKey} identityKey={identityKey} headers={auth} capabilities={visible} execute={command}/>} {tab==="plan"&&section==="projects"&&visible.has("life.projects")&&<LifeProjectPanel headers={auth} capabilities={visible} execute={command} identityKey={identityKey}/>} {tab==="plan"&&section==="budget"&&visible.has("money.planning")&&<MoneyPlanningPanel key={identityKey+routeRevision} headers={auth} capabilities={visible} execute={command}/>} {tab==="plan"&&section==="meals"&&visible.has("life.meal_planning")&&<MealPlanningPanel headers={auth} capabilities={visible} execute={command}/>} {tab==="plan"&&section==="reviews"&&visible.has("life.reviews")&&<LifeReviewPanel headers={auth} capabilities={visible} execute={command}/>} {tab==="plan"&&section==="travel"&&visible.has("travel.workspace")&&<TravelPanel key={routeRevision} headers={auth} capabilities={visible} execute={command}/>}</section>}
     {tab==="record"&&section==="health"&&!selection&&visible.has("health.morning_window")&&<MorningCheckinPanel key={`morning:${identityKey}:${mealDay}`} headers={auth} execute={command} date={mealDay} canWrite={visible.has("health.save_morning_checkin")}/>}
     {!selection&&((tab==="record"&&["health","training","items","food","money"].includes(section))||(tab==="plan"&&["meals","travel","reviews"].includes(section))||(tab==="library"&&section==="browse"))&&<PersonalRecords key={identityKey+section+routeRevision} mealDay={mealDay} onMealRecorded={refreshDiary} headers={auth} execute={command} capabilities={visible} sections={section==="health"?["体检项目对照","不适发作","路线与训练复盘"]:section==="training"?["路线与训练复盘"]:section==="items"?["收纳位置","售后与消费来源"]:section==="food"||section==="meals"?["门店食品库"]:section==="travel"?["旅行小记与票据"]:section==="money"?["售后与消费来源"]:section==="browse"?["资料筛选","精选录音"]:["精选录音","线下时间线"]}/>}
     {!selection&&tab==="record"&&(section==="health"||section==="food")&&(visible.has("life.diet_review")||visible.has("life.wellness_review"))&&<div id="wellness"><WellnessReviewPanel key={identityKey+section+mealDay} headers={auth} date={mealDay} capabilities={visible} execute={command}/></div>}

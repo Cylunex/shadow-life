@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 type Destination = { tab:"record"|"plan"|"library"; section:string };
-const entries:Array<Destination & {title:string;words:string;group:string;permission:string}> = [
+const entries:Array<Destination & {title:string;words:string;group:string;permission:string;href?:string}> = [
   {title:"体重、睡眠与健康趋势",words:"昨晚 睡了多久 体脂 称重",group:"健康与运动",permission:"health.trend",tab:"record",section:"health"},
   {title:"继续训练与动作库",words:"健身 飞鸟 卧推 运动",group:"健康与运动",permission:"health.records",tab:"record",section:"training"},
   {title:"饮食日记与营养复盘",words:"早餐 午餐 晚餐 摄入 吃了什么",group:"饮食与食材",permission:"life.list_meals",tab:"record",section:"food"},
@@ -9,7 +9,7 @@ const entries:Array<Destination & {title:string;words:string;group:string;permis
   {title:"餐单、食谱与购物清单",words:"买菜 待买 库存 菜谱 食材",group:"饮食与食材",permission:"life.meal_planning",tab:"plan",section:"meals"},
   {title:"消费与账单",words:"付款 支出 收入 退款 摇一摇 邮件 Agent 购物 支付 关联 原件",group:"消费与物品",permission:"money.records",tab:"record",section:"money"},
   {title:"次卡余额与使用",words:"理发卡 课时 洗车 剩余几次",group:"消费与物品",permission:"money.service_cards",tab:"plan",section:"cards"},
-  {title:"账单导入与核对",words:"导入账单 核对 差异",group:"消费与物品",permission:"money.import_review",tab:"plan",section:"import"},
+  {title:"账单导入与核对",words:"导入账单 核对 差异",group:"消费与物品",permission:"money.import_review",tab:"record",section:"money",href:"?tab=record&section=money&money_tab=imports"},
   {title:"预算与周期费用",words:"续费 扣费 订阅 预算",group:"消费与物品",permission:"money.planning",tab:"plan",section:"budget"},
   {title:"物品保修与说明书",words:"家电 退货 凭证 保修期",group:"消费与物品",permission:"life.owned_items",tab:"record",section:"items"},
   {title:"消耗品与补给",words:"用完 剩余 补货 库存",group:"消费与物品",permission:"money.planning",tab:"plan",section:"supplies"},
@@ -43,7 +43,9 @@ export function FeatureDirectory({capabilities,headers,onOpen,onClose}:{capabili
     <section className="quick-sheet">
       <div className="panel-heading"><h2>全部功能</h2><button type="button" onClick={onClose}>关闭</button></div>
       <label>找功能<input autoFocus type="search" value={query} onChange={event=>setQuery(event.target.value)} placeholder="试试理发卡、保修、睡眠"/></label>
-      {shown.map(entry=><button className="feature-result" type="button" key={entry.title} onClick={()=>onOpen(entry)}><b>{entry.title}</b><small>{entry.group} ›</small></button>)}
+      {shown.map(entry=>entry.href
+        ?<a className="feature-result" key={entry.title} href={entry.href} onClick={onClose}><b>{entry.title}</b><small>{entry.group} ›</small></a>
+        :<button className="feature-result" type="button" key={entry.title} onClick={()=>onOpen(entry)}><b>{entry.title}</b><small>{entry.group} ›</small></button>)}
       {query.trim()&&capabilities.has("life.search")&&<section aria-label="相关生活记录"><h3>相关记录</h3><p role="status">{recordStatus}</p>{records.map(record=>{
         const params=new URLSearchParams({tab:"record",section:"timeline",domain:record.domain,kind:record.kind,id:record.id});
         if(record.record_id)params.set("record_id",record.record_id);

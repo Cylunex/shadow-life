@@ -16,8 +16,15 @@ export function ServiceCardsPanel({headers,capabilities,execute}:{headers:Header
   const [error,setError]=useState<string>(),[message,setMessage]=useState<string>(),[pending,setPending]=useState(false);
   const detailSequence=useRef(0),listSequence=useRef(0);
   async function get<T,>(path:string):Promise<T>{const response=await fetch(path,{headers});if(!response.ok)throw new Error(`读取失败（${response.status}）`);return response.json() as Promise<T>;}
-  async function load(after?:string){const sequence=++listSequence.current;const result=await get<{items:ServiceCard[];next_after_id:string|null}>(`/api/money/service-cards?${new URLSearchParams({query,limit:"50",...(after?{after_id:after}:{})})}`);if(sequence!==listSequence.current)return;setCards(current=>after?[...current,...result.items]:result.items);setCursor(result.next_after_id);}
-  useEffect(()=>{const timer=setTimeout(()=>{void load().catch(fail);},200);return()=>{clearTimeout(timer);listSequence.current++;};},[query]);
+  const [loadedQuery,setLoadedQuery]=useState<string>();
+  const [failedQuery,setFailedQuery]=useState<string>();
+  async function load(after?:string){const sequence=++listSequence.current;const result=await get<{items:ServiceCard[];next_after_id:string|null}>(`/api/money/service-cards?${new URLSearchParams({query,limit:"50",...(after?{after_id:after}:{})})}`);if(sequence!==listSequence.current)return;setCards(current=>after?[...current,...result.items]:result.items);setCursor(result.next_after_id);setLoadedQuery(query);setFailedQuery(undefined);}
+  useEffect(()=>{
+    let active=true;
+    setError(undefined);setFailedQuery(undefined);setLoadedQuery(undefined);setCards([]);setCursor(null);
+    const timer=setTimeout(()=>{void load().catch(caught=>{if(active){setFailedQuery(query);fail(caught);}});},200);
+    return()=>{active=false;clearTimeout(timer);listSequence.current++;};
+  },[query]);
   useEffect(()=>{if(!editing)return;let active=true;const timer=setTimeout(()=>{void get<{items:PurchaseOption[]}>(`/api/money?${new URLSearchParams({q:purchaseQuery,limit:"30"})}`).then(result=>{if(active)setPurchases(result.items.filter(item=>item.record_id));}).catch(value=>{if(active)fail(value);});},250);return()=>{active=false;clearTimeout(timer);};},[purchaseQuery,editing]);
   function fail(value:unknown){setError(value instanceof Error?value.message:"操作失败");}
   async function open(id:string){const sequence=++detailSequence.current;const result=await get<{items:ServiceCard[]}>(`/api/money/service-cards?id=${encodeURIComponent(id)}`);if(sequence!==detailSequence.current)return;setSelected(result.items[0]);setEditing(false);resetUse();}
@@ -31,7 +38,7 @@ export function ServiceCardsPanel({headers,capabilities,execute}:{headers:Header
     {error&&<p className="error" role="alert">{error}</p>}{message&&<p className="success" role="status">{message}</p>}
     <label>查找次卡<input value={query} placeholder="卡名或商家" onChange={event=>setQuery(event.target.value)}/></label>
     <div className="record-grid">{cards.map(card=><article className="stats-card" key={card.id}><h3>{card.name}</h3><p>剩余 <strong>{card.remaining_units}</strong> / {card.total_units} {card.unit_label}</p><small>已记录使用 {card.used_units} {card.unit_label} · {statusLabel[card.balance_status]}</small>{card.expires_on&&<p>有效期至 {card.expires_on}</p>}<button className="secondary" disabled={pending} onClick={()=>void open(card.id).catch(fail)}>查看 / 记录使用</button></article>)}</div>
-    {!cards.length&&<p>还没有匹配的次卡。</p>}{cursor&&<button className="secondary" disabled={pending} onClick={()=>void load(cursor).catch(fail)}>更多次卡</button>}
+    {loadedQuery!==query&&failedQuery!==query&&<p role="status">正在读取次卡…</p>}{loadedQuery===query&&!cards.length&&<p>还没有匹配的次卡。</p>}{cursor&&<button className="secondary" disabled={pending} onClick={()=>void load(cursor).catch(fail)}>更多次卡</button>}
     {editing&&<form className="compact-form" onSubmit={save}><h3>{selected?"编辑次卡":"新增次卡"}</h3>
       <label>卡名<input required value={form.name} onChange={event=>setForm({...form,name:event.target.value})}/></label><label>商家<input value={form.merchant_name} onChange={event=>setForm({...form,merchant_name:event.target.value})}/></label>
       <label>总次数<input required type="number" min="1" max="1000000" step="1" value={form.total_units} onChange={event=>setForm({...form,total_units:event.target.value})}/></label><label>单位<input required maxLength={8} value={form.unit_label} onChange={event=>setForm({...form,unit_label:event.target.value})}/></label>

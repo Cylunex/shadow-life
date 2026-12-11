@@ -712,7 +712,9 @@ button.secondary,.soft-button { color:#bdc7d2; border-color:var(--line-strong); 
 .asset-toolbar { display:flex; justify-content:space-between; align-items:center; padding:10px 12px; border-bottom:1px solid var(--line); }
 .asset-preview img { display:block; width:100%; max-height:68vh; object-fit:contain; }
 .asset-preview iframe { display:block; width:100%; min-height:68vh; border:0; background:white; }
-.review-metrics { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.review-domain h3 { margin:14px 0 6px; }
+.review-domain h4 { margin:10px 0 4px; color:var(--muted); }
+.review-metrics { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:0 0 8px; }
 .review-metrics>div { padding:10px; border:1px solid var(--line); border-radius:10px; }
 .review-metrics dt { color:var(--muted); font-size:11px; }
 .review-metrics dd { margin:4px 0 0; overflow-wrap:anywhere; }

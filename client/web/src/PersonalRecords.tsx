@@ -5,6 +5,8 @@ import definitions from "../../features/personal-records.json";
 import type {Execute} from "./command-controller.js";
 import {editableTime, parseEditableTime} from "./travel-time.js";
 import {offlineGaps} from "./offline-gaps.js";
+import {DiaryReferences, type DiaryReference} from "./DiaryReferences.js";
+import {ObjectPicker} from "./ObjectPicker.js";
 
 type Field={key:string;label:string;type:string;initial?:string;choices?:Record<string,string>};
 type Action={title:string;cap:string;fields:Field[];path?:string;nextParam?:string;rows?:string;pick?:Record<string,string>;edit?:{cap:string;title:string}};
@@ -15,16 +17,15 @@ const labels:Record<string,string>={...Object.fromEntries(groups.flatMap(g=>g.ac
 const values:Record<string,string>={same_day_amount:"同日同额，需核对",same_time_amount:"同一时刻同额，需核对",rest:"明确休息",evening:"晚间训练",other:"其他",unknown:"未知",elapsed:"总用时",moving:"移动用时",linked:"已关联",suspected_duplicate:"疑似重复",order_conflict:"订单有冲突",manual:"手工补记",app_usage:"设备使用",mail:"邮件",source:"材料",import_candidate:"导入候选",android_order:"安卓订单"};
 const date=(n=0)=>{const d=new Date();d.setDate(d.getDate()+n);return new Intl.DateTimeFormat("sv-SE").format(d);};
 const initial=(f:Field)=>f.initial==="today"?date():f.initial==="week"?date(-6):f.initial==="zone"?Intl.DateTimeFormat().resolvedOptions().timeZone:f.initial??"";
-const hints:Record<string,string>={refs:"每行填写 类型 编号，如 photo item_…（visit、photo、audio）",allocations:"每行填写 退款编号 分配金额",points:"每行填写 带时区的时刻 程度(0–10) 备注",evidence:"输入出处说明，或 menu_photo 照片编号，或 meal_intake 餐次编号 摄入编号"};
+const hints:Record<string,string>={allocations:"每行填写 退款编号 分配金额",points:"每行填写 带时区的时刻 程度(0–10) 备注",evidence:"输入出处说明，或 menu_photo 照片编号，或 meal_intake 餐次编号 摄入编号"};
 function encodeField(f:Field,s:string):unknown{
   if(f.type==="int")return Number(s);
   if(f.type==="seconds")return Math.round(Number(s)*1000);
   if(f.type==="bool")return s==="true";
   if(f.type==="instant")return new Date(s).toISOString();
   if(f.type==="evidence"){const [kind,a,b]=s.split(/\s+/u);if(kind==="menu_photo")return {kind,library_item_id:a};if(kind==="meal_intake")return {kind,meal_id:a,intake_id:b};return {kind:"note",note:s};}
-  if(["refs","allocations","points"].includes(f.type))return s.split("\n").filter(Boolean).map(line=>{
+  if(["allocations","points"].includes(f.type))return s.split("\n").filter(Boolean).map(line=>{
     const [a,b,...rest]=line.trim().split(/\s+/u);
-    if(f.type==="refs")return {kind:a,id:b};
     if(f.type==="allocations"){
       if(rest.length||!positiveDecimal.safeParse(b).success)throw Error("每笔分配金额须填写大于零的有效小数。");
       return {refund_entry_id:a,amount:b};
@@ -36,7 +37,6 @@ function encodeField(f:Field,s:string):unknown{
 function fill(key:string,val:any,zone?:string){
   if(val==null)return "";
   if(key.endsWith("_ms"))return String(val/1000);
-  if(key==="refs")return val.map((v:Row)=>v.kind+" "+v.id).join("\n");
   if(key==="points")return val.map((v:Row)=>[v.at,v.severity??"",v.note??""].join(" ").trim()).join("\n");
   if(key==="allocations")return val.filter((v:Row)=>Number(v.allocated)>0).map((v:Row)=>v.refund_entry_id+" "+v.allocated).join("\n");
   if(key==="started_at"||key==="ended_at")return editableTime(val,zone??Intl.DateTimeFormat().resolvedOptions().timeZone);
@@ -56,6 +56,7 @@ export function PersonalRecords({headers,execute,capabilities,sections,mealDay,o
   const [form,setForm]=useState<Record<string,string>>(link?{container_id:link}:{}),[data,setData]=useState<Row>(),[rows,setRows]=useState<Row[]>([]),[next,setNext]=useState<Row>();
   const [busy,setBusy]=useState(false),[message,setMessage]=useState(""),[qr,setQr]=useState(""),[selected,setSelected]=useState<string[]>([]);
   const [picked,setPicked]=useState<Row>();
+  const [diaryRefs,setDiaryRefs]=useState<DiaryReference[]>([]);
   const serial=useRef(0);
   const openedLink=useRef(false);
   const actions=(available.find(g=>g.title===group)??available[0])?.actions.filter(a=>capabilities.has(a.cap))??[],active=actions[tab]??actions[0];
@@ -68,17 +69,19 @@ export function PersonalRecords({headers,execute,capabilities,sections,mealDay,o
   }
   function rowFields(action:Action,row:Row):Record<string,string>{
     const zone=action.cap==="life.offline_day"?data?.queryZone:undefined;
-    const patch=Object.fromEntries(Object.entries(action.pick??{}).map(([key,source])=>[key,fill(key,row[source],zone)]));
+    const patch=Object.fromEntries(Object.entries(action.pick??{}).filter(([key])=>key!=="refs").map(([key,source])=>[key,fill(key,row[source],zone)]));
     if(zone)patch.time_zone=zone;
     return patch;
   }
   function editRow(action:Action,row:Row){
+    if(action.cap==="travel.diary")setDiaryRefs(row.refs??[]);
     if(action.edit?.cap==="life.record_meal"){
       openAction(action.edit.cap,{...rowFields(action,row),amount_g:"",use_portion:"true"},row);
     }else if(action.edit)openAction(action.edit.cap,{id:"",expected_revision:"",...rowFields(action,row)},action.cap==="life.offline_day"?row:undefined);
   }
   function pick(a:Action,r:Row){
     const patch=rowFields(a,r);
+    if(a.cap==="travel.diary")setDiaryRefs(r.refs??[]);
     if(a.cap==="life.merchant_menu"){patch.amount_g="";patch.use_portion="true";}
     setForm(p=>({...p,...patch}));
     if(a.cap==="life.offline_day"||a.cap==="life.merchant_menu")setPicked(r);
@@ -93,6 +96,10 @@ export function PersonalRecords({headers,execute,capabilities,sections,mealDay,o
   function build(a:Action){
     const payload:Row={};
     for(const f of a.fields){
+      if(f.type==="refs"){
+        payload[f.key]=diaryRefs.map(({kind,id})=>({kind,id}));
+        continue;
+      }
       const value=fieldValue(a,f).trim();
       if(!value)continue;
       if(a.cap==="life.save_offline_interval"&&f.type==="instant"){
@@ -124,6 +131,7 @@ export function PersonalRecords({headers,execute,capabilities,sections,mealDay,o
       const receipt=await execute(a.cap as WriteCapabilityName,payload,"personal:"+a.cap);
       if(a.cap==="life.record_meal")onMealRecorded?.();
       if(serial.current!==id)return;
+      if(a.cap==="travel.save_diary_entry")setDiaryRefs([]);
       setMessage("已保存 · "+receipt.resources.map(r=>r.id).join("、"));
       setForm(current=>{
         const next:Record<string,string>={...current,id:"",case_id:"",expected_revision:""};
@@ -145,9 +153,16 @@ export function PersonalRecords({headers,execute,capabilities,sections,mealDay,o
   const amounts=new Map((form.allocations??"").split("\n").filter(Boolean).map(line=>line.split(/\s+/u) as [string,string]));
   const gaps=active.cap==="life.offline_day"&&data?.queryDay&&data.queryZone ? offlineGaps(data.queryDay,data.queryZone,rows,!next) : [];
   return <details open={open} onToggle={e=>setOpen(e.currentTarget.open)}><summary>{sections?.join("、")??"生活记录与复盘"}</summary>{open&&<section className="compact-form personal-records-form">
-    <label>方向<select aria-label="方向" value={group||available[0]?.title} onChange={e=>{reset();setGroup(e.target.value);setTab(0);setForm({});setPicked(undefined);}}>{available.map(g=><option key={g.title}>{g.title}</option>)}</select></label>
+    <label>方向<select aria-label="方向" value={group||available[0]?.title} onChange={e=>{reset();setGroup(e.target.value);setTab(0);setForm({});setPicked(undefined);setDiaryRefs([]);}}>{available.map(g=><option key={g.title}>{g.title}</option>)}</select></label>
     <label>操作<select aria-label="操作" value={tab} onChange={e=>{reset();setTab(Number(e.target.value));}}>{actions.map((a,i)=><option key={a.title} value={i}>{a.title}</option>)}</select></label>
     {active.fields.map(f=>{
+      if(f.type==="refs")return <DiaryReferences key={f.key} headers={headers} trip={form.trip_id??""}
+        day={form.local_day??date()} libraryRead={capabilities.has("library.records")} value={diaryRefs} onChange={setDiaryRefs}/>;
+      if((active.cap==="travel.diary"||active.cap==="travel.save_diary_entry")&&f.key==="trip_id")return form.id&&active.cap==="travel.save_diary_entry"
+        ?<p key={f.key}>正在编辑所选小记</p>
+        :<ObjectPicker key={f.key} kind="trip" headers={headers} label="查找旅程" value={form.trip_id??""} optional={false}
+          onChange={option=>{if(option?.id!==form.trip_id){field(f.key,option?.id??"");setDiaryRefs([]);}}}/>;
+      if(active.cap==="travel.save_diary_entry"&&(f.key==="id"||f.key==="expected_revision"))return null;
       if(f.key==="allocations"&&refunds.length)return <fieldset key={f.key}><legend>{f.label}</legend>{refunds.map(refund=><label key={refund.refund_entry_id}>已到账 {refund.amount} · 本项可分配 {refund.available} {form.currency}
         <input type="text" inputMode="decimal" value={amounts.get(refund.refund_entry_id)??""} onChange={e=>{
           if(e.target.value)amounts.set(refund.refund_entry_id,e.target.value);else amounts.delete(refund.refund_entry_id);
@@ -161,7 +176,7 @@ export function PersonalRecords({headers,execute,capabilities,sections,mealDay,o
       <input type="checkbox" checked={form.use_portion==="true"} onChange={e=>field("use_portion",String(e.target.checked))}/>
       按档案记 {portion.quantity} {portion.unit}{portion.grams?`（${portion.estimated?"约 ":""}${portion.grams} 克）`:""}，带入已知营养
     </label>}
-    <div><button type="button" disabled={busy||recordingSeconds>0&&Number(form.end_ms)<=Number(form.start_ms)} onClick={()=>void run(active)}>{busy?"处理中…":active.path?"查询":active.title}</button> <button type="button" className="secondary" disabled={busy} onClick={()=>{setForm({});setPicked(undefined);reset();}}>清空选择</button></div>
+    <div><button type="button" disabled={busy||recordingSeconds>0&&Number(form.end_ms)<=Number(form.start_ms)} onClick={()=>void run(active)}>{busy?"处理中…":active.path?"查询":active.title}</button> <button type="button" className="secondary" disabled={busy} onClick={()=>{setForm({});setPicked(undefined);setDiaryRefs([]);reset();}}>清空选择</button></div>
     {message&&<p role="status">{message}</p>}
     {data?.coverage==="unknown_outside_observations"&&<p>已记录 {data.active_minutes} 分钟 · 其余时段覆盖未知</p>}
     {data&&capabilities.has("life.save_offline_interval")&&gaps.map(({start,end})=>{
