@@ -8,7 +8,7 @@ import {withOfflinePostgres} from './offline-postgres.mjs';
 const root=resolve(import.meta.dirname,'..');
 const {PostgresUnitOfWork,migrate,materializeRecurringOccurrences}=await import(`${root}/server/database/src/index.ts`);
 const {CommandExecutor,QueryService,sha256Fingerprinter,systemClock,uuidIds}=await import(`${root}/server/kernel/src/index.ts`);
-const {capabilityRegistry}=await import(`${root}/shared/contracts/src/index.ts`);
+const {capabilityRegistry,paymentMethodSchema}=await import(`${root}/shared/contracts/src/index.ts`);
 const {createApp}=await import(`${root}/server/api/src/app.ts`);
 const require=createRequire(`${root}/server/api/package.json`),{serve}=require('@hono/node-server');
 const webRequire=createRequire(`${root}/client/web/package.json`),{createServer}=await import(webRequire.resolve('vite'));
@@ -53,7 +53,12 @@ await withOfflinePostgres(async url=>{
     await page.route('**/*',async route=>{const requestUrl=route.request().url();if(!requestUrl.startsWith(origin)&&!requestUrl.startsWith('data:')){external.push(requestUrl);await route.abort();}else await route.continue();});
     const navigate=(tab,section)=>page.goto(`${origin}?tab=${tab}&section=${section}`);
     const screenshot=async name=>{await page.screenshot({path:`${output}/${name}.png`,fullPage:true});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),`${name} must fit viewport`);};
-    await navigate('plan','meals');await page.getByLabel('筛选已加载批次').selectOption('soon');await page.getByText('临期牛奶 · 1 份',{exact:true}).waitFor();assert.equal(await page.locator('.stock-attention-list li').count(),1);
+    for(const [section,label] of [['travel','旅行小记与票据'],['reviews','精选录音、线下时间线']]){
+      await navigate('plan',section);
+      await page.locator('summary').getByText(label,{exact:true}).waitFor();
+    }
+    await navigate('plan','meals');await page.locator('summary').getByText('门店食品库',{exact:true}).waitFor();
+    await page.getByLabel('筛选已加载批次').selectOption('soon');await page.getByText('临期牛奶 · 1 份',{exact:true}).waitFor();assert.equal(await page.locator('.stock-attention-list li').count(),1);
     const recipes=page.locator('.stock-attention-list details');
     await recipes.getByText('用这批食材找菜',{exact:true}).click();
     await recipes.getByRole('heading',{name:'牛奶粥 · 1 份'}).waitFor();
@@ -165,6 +170,33 @@ await withOfflinePostgres(async url=>{
     const preserved=(await pool.query('select state,linked_record_id,feedback,effective_due_on::text from recurring_occurrences where id=$1',[occurrence.id])).rows[0];assert.equal(preserved.state,'handled');assert.equal(preserved.linked_record_id,expense.actual_values.record_id);assert.equal(preserved.feedback.note,'keep-source');assert.equal(preserved.effective_due_on,'2026-11-01');
     await page.getByRole('button',{name:'＋ 周期事项',exact:true}).click();await page.getByLabel('事项名称',{exact:true}).fill('新增无金额事项');await page.getByLabel('下次日期',{exact:true}).fill('2026-10-30');await page.getByLabel('遇到不存在的日期').selectOption('last_day');await page.getByRole('button',{name:'保存周期事项',exact:true}).click();await page.getByText('新增无金额事项',{exact:true}).waitFor();
     assert.equal((await pool.query("select amount from recurring_plans where title='新增无金额事项'")).rows[0].amount,null);assert.equal((await pool.query('select count(*)::int n from money_entries')).rows[0].n,2,'planning UI does not invent transactions');await screenshot('money-desktop');console.log('PASS money gross budget, edit revision, unknown amount and period state preserve evidence without payment');
+    await page.goto(origin);
+    await page.locator('.next-actions').getByRole('button',{name:/未知金额事项/u}).click();
+    await page.getByRole('heading',{name:'预算与周期事项'}).waitFor();
+    assert.equal(await page.getByLabel('查看月份').inputValue(),'2026-10');
+    await page.locator('.occurrence-list li').filter({hasText:'未知金额事项'}).getByRole('button',{name:'标记已处理'}).waitFor();
+    await page.getByRole('button',{name:'快速新增',exact:true}).click();
+    const capture=page.getByRole('dialog',{name:'快速新增'});
+    await capture.getByRole('button',{name:/支出/u}).click();
+    const paymentOptions=select=>select.locator('option').evaluateAll(options=>options.map(option=>option.value));
+    const capturePayment=capture.getByLabel('支付方式');
+    assert.deepEqual(await paymentOptions(capturePayment),['',...paymentMethodSchema.options]);
+    await capturePayment.selectOption({label:'京东白条'});
+    await capture.getByLabel('金额',{exact:true}).fill('1.23');
+    await capture.getByRole('button',{name:'保存记录'}).click();
+    await capture.getByRole('heading',{name:'已经记下'}).waitFor();
+    assert.equal((await pool.query("select payment_method from money_entries where amount=1.23")).rows[0].payment_method,'jd_baitiao');
+    const detailQuery=new URLSearchParams({tab:'record',section:'timeline',domain:'money',kind:'money_entry',id:expense.actual_values.record_id});
+    await page.goto(`${origin}?${detailQuery}`);
+    await page.getByText('更正这条记录',{exact:true}).click();
+    const editPayment=page.getByLabel('支付方式');
+    assert.deepEqual(await paymentOptions(editPayment),['',...paymentMethodSchema.options]);
+    await editPayment.selectOption({label:'礼品卡'});
+    const corrected=page.waitForResponse(response=>response.url().endsWith('/api/commands/money.correct_entry')&&response.ok());
+    await page.getByRole('button',{name:'保存修正'}).click();
+    await corrected;
+    assert.equal((await pool.query("select payment_method from money_entries where id=$1",[expense.actual_values.money_entry_id])).rows[0].payment_method,'gift_card');
+    console.log('PASS plan modules, overdue bill month and payment choices for new and corrected records');
     await navigate('library','browse');await page.getByRole('button',{name:'加载更多资料',exact:true}).waitFor();assert.equal(await page.locator('.library-list li').count(),50);
     await page.getByLabel('全文搜索').fill('分页资料');await page.getByRole('button',{name:'搜索',exact:true}).click();await page.getByRole('button',{name:'加载更多资料',exact:true}).waitFor();
     await page.getByLabel('全文搜索').fill('未提交的搜索');
@@ -185,6 +217,6 @@ await withOfflinePostgres(async url=>{
     for(const [tab,section,name] of [['plan','meals','food'],['record','items','items'],['plan','budget','money']]){await navigate(tab,section);if(name==='money')await page.getByLabel('查看月份').fill('2026-10');await page.locator(name==='food'?'.attention-toolbar':name==='items'?'.owned-item-list':'.money-planning .plan-grid').waitFor();await screenshot(`${name}-narrow`);}
     const itinerary=renderOfflineItinerary({trip:{title:'合成离线旅行',starts_on:'2026-10-22',ends_on:'2026-10-23',time_zone:'Asia/Shanghai'},day_plans:[],segments:[{origin:'出发点',destination:'目的地',mode:'rail',starts_at:'2026-10-21T08:00:00Z',ends_at:'2026-10-21T10:00:00Z'}],reservations:[{title:'两晚住宿',reservation_type:'hotel',state:'confirmed',starts_at:'2026-10-21T06:00:00Z',ends_at:'2026-10-23T04:00:00Z',origin:null,destination:null,confirmation_code:'EXAMPLE'}],visits:[]},{id:'list_export',trip_id:'trip_export',revision:1,items:[{id:'check_export',title:'证件',state:'packed',note:null}]});
     await writeFile(`${output}/travel-offline.html`,itinerary);await page.setContent(itinerary);await context.setOffline(true);await page.getByText('☑ 证件（已备好）',{exact:true}).waitFor();await screenshot('travel-narrow');await page.setViewportSize({width:1440,height:1000});await screenshot('travel-desktop');console.log('PASS standalone itinerary stays readable without network');
-    assert.deepEqual(errors,[]);assert.deepEqual(external,[]);await writeFile(`${output}/result.json`,JSON.stringify({passed:true,cases:['expiry and stock correction','canteen quick-entry serving and manual weight','backdated canteen and recipe meals in the selected diary','multi-food catalog meal and partial serving','item deadline and location filters','gross budget and revision','occurrence evidence preservation','unknown recurring amount','65-row pagination and retry','query binding and search race','reader response race and automatic reading position','desktop and 390px layouts','standalone offline itinerary'],pageErrors:errors,externalRequests:external},null,2));console.log(`Browser artifacts: ${output}`);
+    assert.deepEqual(errors,[]);assert.deepEqual(external,[]);await writeFile(`${output}/result.json`,JSON.stringify({passed:true,cases:['expiry and stock correction','canteen quick-entry serving and manual weight','backdated canteen and recipe meals in the selected diary','multi-food catalog meal and partial serving','item deadline and location filters','gross budget and revision','occurrence evidence preservation','unknown recurring amount','plan panel routes','overdue bill opens its original month','payment method capture and correction','65-row pagination and retry','query binding and search race','reader response race and automatic reading position','desktop and 390px layouts','standalone offline itinerary'],pageErrors:errors,externalRequests:external},null,2));console.log(`Browser artifacts: ${output}`);
   }catch(error){if(debugPage){await debugPage.screenshot({path:`${output}/failure.png`,fullPage:true}).catch(()=>{});await writeFile(`${output}/failure.html`,await debugPage.content()).catch(()=>{});console.log(`Failure artifacts: ${output}`);}throw error;}finally{if(browser)await browser.close();if(web)await web.close();if(server)await new Promise(resolve=>server.close(resolve));await unitOfWork.close();}
 });
