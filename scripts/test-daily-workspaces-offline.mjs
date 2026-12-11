@@ -267,6 +267,17 @@ await withOfflinePostgres(async url=>{
     await page.getByRole('button',{name:'加载更早记录'}).click();
     const olderRecord=page.locator('.record-list').getByRole('link',{name:/翻页收支 00/u});
     await olderRecord.waitFor();
+    let rejectLaterPage=true,unfilteredAfterWrite=0;
+    const observeRefresh=async route=>{
+      const query=new URL(route.request().url()).searchParams;
+      if(!query.has('domains'))unfilteredAfterWrite++;
+      if(rejectLaterPage&&query.get('domains')==='money'&&query.has('cursor')){
+        rejectLaterPage=false;
+        return route.fulfill({status:503,json:{message:'合成分页读取失败'}});
+      }
+      await route.continue();
+    };
+    await page.route('**/api/timeline?**',observeRefresh);
     await page.getByRole('button',{name:'快速新增',exact:true}).click();
     await capture.getByRole('button',{name:/收入/u}).click();
     await capture.getByLabel('商家或对象（可选）').fill('筛选时记下的收入');
@@ -274,7 +285,12 @@ await withOfflinePostgres(async url=>{
     await capture.getByRole('button',{name:'保存记录'}).click();
     await capture.getByRole('heading',{name:'已经记下'}).waitFor();
     await page.keyboard.press('Escape');
+    await page.locator('.record-browser').getByRole('alert').filter({hasText:/HTTP 503/u}).waitFor();
+    await olderRecord.waitFor();
+    await page.getByRole('button',{name:'重试刷新',exact:true}).click();
     await page.locator('.record-list').getByRole('link',{name:/筛选时记下的收入/u}).waitFor();
+    assert.equal(unfilteredAfterWrite,0);
+    await page.unroute('**/api/timeline?**',observeRefresh);
     await olderRecord.click();
     await page.getByText('更正这条记录',{exact:true}).click();
     await page.getByLabel('金额',{exact:true}).fill('9.89');
@@ -288,6 +304,20 @@ await withOfflinePostgres(async url=>{
     await directory.getByRole('link',{name:/筛选时记下的收入/u}).click();
     await directory.waitFor({state:'detached'});
     await page.getByRole('link',{name:/返回记录/u}).waitFor();
+    await page.getByRole('link',{name:/返回记录/u}).click();
+    let rejectFirstPage=true;
+    await page.route('**/api/timeline?**',route=>{
+      if(!rejectFirstPage)return route.continue();
+      return route.fulfill({status:503,json:{message:'合成首屏读取失败'}});
+    });
+    await page.reload();
+    await page.locator('.record-browser').getByRole('alert').filter({hasText:/HTTP 503/u}).waitFor();
+    assert.equal(await page.getByText('当前筛选没有记录。',{exact:true}).count(),0);
+    rejectFirstPage=false;
+    await page.getByRole('button',{name:'重试刷新',exact:true}).click();
+    await page.locator('.record-browser .record-list li a').first().waitFor();
+    assert.equal(await page.locator('.record-browser').getByRole('alert').count(),0);
+    await page.unroute('**/api/timeline?**');
     console.log('PASS filtered paging refresh after create and correction, and feature search dismisses on selection');
     await navigate('library','browse');await page.getByRole('button',{name:'加载更多资料',exact:true}).waitFor();assert.equal(await page.locator('.library-list li').count(),50);
     await page.getByLabel('全文搜索').fill('分页资料');await page.getByRole('button',{name:'搜索',exact:true}).click();await page.getByRole('button',{name:'加载更多资料',exact:true}).waitFor();

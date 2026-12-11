@@ -98,6 +98,8 @@ function App(){
   const [todayData,setTodayData]=useState<TodayOverview>();
   const [timeline,setTimeline]=useState<TimelineItem[]>([]);
   const [timelineCursor,setTimelineCursor]=useState<string|null>(null);
+  const [timelineError,setTimelineError]=useState<string>();
+  const [timelineVersion,setTimelineVersion]=useState(0);
   const [healthWorkspace,setHealthWorkspace]=useState<HealthWorkspace>();
   const [capabilities,setCapabilities]=useState<string[]>([]);
   const [identityKey,setIdentityKey]=useState("");
@@ -113,7 +115,9 @@ function App(){
   const dashboardRequest=useRef(0);
   const scope:DashboardScope=tab==="today"?"today":tab==="record"&&section==="timeline"?"timeline":
     tab==="record"&&(section==="health"||section==="training")?"health":"access";
-  async function load(){
+  const currentScope=useRef(scope);
+  useLayoutEffect(()=>{currentScope.current=scope;},[scope]);
+  async function load(scope=currentScope.current){
     if(scope==="access"&&dashboardAccess.current){setReadError(undefined);setLoadState("ready");return;}
     const request=++dashboardRequest.current;
     setLoadState("loading");
@@ -129,6 +133,7 @@ function App(){
       setCapabilities(previous=>previous.join(",")===capabilities.join(",")?previous:capabilities);
       if(scope==="today"||scope==="health")setData(loaded.data);
       if(scope==="today")setTodayData(loaded.today);
+      if(scope==="timeline")setTimelineError(loaded.errors.timeline);
       if(scope==="today"||scope==="timeline"){
         if(loaded.timeline){setTimeline(loaded.timeline.items);setTimelineCursor(loaded.timeline.next_cursor);}
       }
@@ -141,6 +146,7 @@ function App(){
         current.planKind==="budget"?{...current,planKind:"goal"}:current);
       const labels:Record<DashboardDomain|"today"|"timeline",string>={meals:"饮食",money:"账目",health:"健康",travel:"旅行",library:"资料",today:"生活概览",timeline:"时间线"};
       const messages=(Object.entries(loaded.errors) as [DashboardDomain|"today"|"timeline",string][])
+        .filter(([domain])=>scope!=="timeline"||domain!=="timeline")
         .map(([domain,message])=>`${labels[domain]}：${message}`);
       setReadError(messages.length?messages.join("；"):undefined);
       setLoadState(messages.length||scope==="today"&&!loaded.today?"partial":"ready");
@@ -149,7 +155,12 @@ function App(){
       setReadError(caught instanceof Error?caught.message:"读取失败");setLoadState("error");
     }
   }
-  useEffect(()=>{void load();return()=>{dashboardRequest.current++;};},[scope]);
+  async function refreshAfterWrite(){
+    if(currentScope.current==="timeline"&&dashboardAccess.current?.capabilities.includes("life.timeline")){
+      setTimelineVersion(version=>version+1);
+    }else await load();
+  }
+  useEffect(()=>{void load(scope);return()=>{dashboardRequest.current++;};},[scope]);
   useEffect(()=>{const query=new URLSearchParams(location.search);if(toolsOpen)query.set("tools","1");else query.delete("tools");history.replaceState(null,"",`${location.pathname}?${query}${location.hash}`);},[toolsOpen]);
   useLayoutEffect(()=>{const previous=history.scrollRestoration;history.scrollRestoration="manual";return()=>{history.scrollRestoration=previous;};},[]);
   useLayoutEffect(()=>{window.scrollTo({top:0,left:0,behavior:"instant"});},[tab,section]);
@@ -219,7 +230,7 @@ function App(){
     setCaptureDay(day);setCaptureMessage(undefined);setCaptureError(undefined);setQuickOpen(true);
   }
   async function save(event:FormEvent){event.preventDefault();setPending(true);setError(undefined);try{if(tab==="today"||tab==="record")return;const built=buildFormCommand(tab,fields);setResult(await command(built.capability,built.input,`entry:${tab}`));setFields(initialRecordFields(today(),zone()));await load();}catch(caught){setError(caught instanceof Error?caught.message:"保存失败");}finally{setPending(false);}}
-  async function saveCapture(event:FormEvent){event.preventDefault();setPending(true);setCaptureError(undefined);setCaptureMessage(undefined);const saved={kind:fields.kind,title:fields.title,amount:fields.amount,mealType:fields.mealType,metric:fields.healthMetric};try{const built=buildFormCommand("record",fields);await command(built.capability,built.input,`capture:${fields.kind}`);setCaptureDay(fields.occurredOn);setCaptureMessage(captureSuccess(saved));if(saved.kind==="meal"||saved.kind==="health")setDiaryVersion(value=>value+1);if(saved.kind==="expense"||saved.kind==="income"||saved.kind==="meal")setMoneyVersion(value=>value+1);setFields(initialRecordFields(today(),zone()));await load();}catch(caught){setCaptureError(caught instanceof Error?caught.message:"保存失败");}finally{setPending(false);}}
+  async function saveCapture(event:FormEvent){event.preventDefault();setPending(true);setCaptureError(undefined);setCaptureMessage(undefined);const saved={kind:fields.kind,title:fields.title,amount:fields.amount,mealType:fields.mealType,metric:fields.healthMetric};try{const built=buildFormCommand("record",fields);await command(built.capability,built.input,`capture:${fields.kind}`);setCaptureDay(fields.occurredOn);setCaptureMessage(captureSuccess(saved));if(saved.kind==="meal"||saved.kind==="health")setDiaryVersion(value=>value+1);if(saved.kind==="expense"||saved.kind==="income"||saved.kind==="meal")setMoneyVersion(value=>value+1);setFields(initialRecordFields(today(),zone()));await refreshAfterWrite();}catch(caught){setCaptureError(caught instanceof Error?caught.message:"保存失败");}finally{setPending(false);}}
   useEffect(()=>{
     if(tab!=="record"||section!=="health"||!capabilities.includes("health.trend"))return;
     const controller=new AbortController(),request=++trendRequest.current;
@@ -240,7 +251,7 @@ function App(){
     <nav className="top-nav" aria-label="主要导航"><NavButton value="today" current={tab} set={navigate} icon="today" label="生活"/><NavButton value="record" current={tab} set={navigate} icon="record" label="记录"/><span className="nav-gap" aria-hidden="true"/><NavButton value="plan" current={tab} set={navigate} icon="plan" label="计划"/><NavButton value="library" current={tab} set={navigate} icon="library" label="资料"/></nav>
     {tab!=="today"&&<nav className="section-nav" aria-label={`${tab}二级导航`}>{workspaceSections[tab].filter(([value])=>value!=="dining"||visible.has("life.merchant_menu")).map(([value,label])=><button type="button" key={value} className={section===value?"active":""} onClick={()=>navigate(tab,value)}>{label}</button>)}</nav>}
     {readError&&<aside className="error">{readError}</aside>}
-    {tab==="today"?<TodayPage training={visible.has("health.records")?<TrainingHomeCard key={identityKey} headers={auth} date={today()} onOpen={()=>navigate("record","training")}/>:undefined} loadState={loadState} data={todayData} health={healthWorkspace} timeline={timeline} raw={data} onQuick={openCapture} onOpen={navigate} onAssistant={()=>setAssistantOpen(true)} onTravel={tripId=>{const query=new URLSearchParams(location.search);query.set("trip",tripId);history.replaceState(null,"",`${location.pathname}?${query}${location.hash}`);navigate("plan","travel");}} notifications={visible.has("notifications.list")?<NotificationPanel headers={auth} execute={command}/>:undefined}/>:<section className={`workspace section-${tab}-${section}`}>{!(tab==="record"&&["health","food","money","dining"].includes(section))&&<WorkspaceIntro tab={tab}/>}{tab!=="record"&&section==="quick"&&<EntryForm tab={tab} fields={fields} setFields={setFields} pending={pending} save={save} canBudget={visible.has("money.set_budget")} canHealthPlan={visible.has("health.set_plan")}/>} {tab==="library"&&section==="browse"&&visible.has("library.records")&&<LibraryPanel key={`${identityKey}:${capabilities.join(",")}:${routeRevision}`} identityKey={identityKey} headers={auth} capabilities={visible} execute={command} onChanged={load}/>} {tab==="record"&&section==="timeline"&&<RecordBrowser timeline={timeline} nextCursor={timelineCursor} initialLoading={loadState==="loading"} returnTo={{href:"?tab=record&section=timeline",label:"返回记录"}} selection={selection} capabilities={visible} headers={auth} execute={command} onChanged={load}/>} {tab==="record"&&section==="items"&&visible.has("life.owned_items")&&<OwnedItemsPanel key={routeRevision} headers={auth} capabilities={visible} execute={command} onChanged={load}/>} {tab==="record"&&section==="money"&&visible.has("money.records")&&<MoneyWorkspace key={identityKey+routeRevision} headers={auth} capabilities={visible} execute={command} onChanged={load} selection={selection} timeZone={zone()} refreshKey={moneyVersion} onCapture={day=>openCapture("expense",day)}/>} {tab==="record"&&section==="food"&&visible.has("life.list_meals")&&
+    {tab==="today"?<TodayPage training={visible.has("health.records")?<TrainingHomeCard key={identityKey} headers={auth} date={today()} onOpen={()=>navigate("record","training")}/>:undefined} loadState={loadState} data={todayData} health={healthWorkspace} timeline={timeline} raw={data} onQuick={openCapture} onOpen={navigate} onAssistant={()=>setAssistantOpen(true)} onTravel={tripId=>{const query=new URLSearchParams(location.search);query.set("trip",tripId);history.replaceState(null,"",`${location.pathname}?${query}${location.hash}`);navigate("plan","travel");}} notifications={visible.has("notifications.list")?<NotificationPanel headers={auth} execute={command}/>:undefined}/>:<section className={`workspace section-${tab}-${section}`}>{!(tab==="record"&&["health","food","money","dining"].includes(section))&&<WorkspaceIntro tab={tab}/>}{tab!=="record"&&section==="quick"&&<EntryForm tab={tab} fields={fields} setFields={setFields} pending={pending} save={save} canBudget={visible.has("money.set_budget")} canHealthPlan={visible.has("health.set_plan")}/>} {tab==="library"&&section==="browse"&&visible.has("library.records")&&<LibraryPanel key={`${identityKey}:${capabilities.join(",")}:${routeRevision}`} identityKey={identityKey} headers={auth} capabilities={visible} execute={command} onChanged={load}/>} {tab==="record"&&section==="timeline"&&<RecordBrowser timeline={timeline} nextCursor={timelineCursor} initialLoading={loadState==="loading"} initialError={timelineError} refreshVersion={timelineVersion} returnTo={{href:"?tab=record&section=timeline",label:"返回记录"}} selection={selection} capabilities={visible} headers={auth} execute={command} onChanged={refreshAfterWrite}/>} {tab==="record"&&section==="items"&&visible.has("life.owned_items")&&<OwnedItemsPanel key={routeRevision} headers={auth} capabilities={visible} execute={command} onChanged={load}/>} {tab==="record"&&section==="money"&&visible.has("money.records")&&<MoneyWorkspace key={identityKey+routeRevision} headers={auth} capabilities={visible} execute={command} onChanged={load} selection={selection} timeZone={zone()} refreshKey={moneyVersion} onCapture={day=>openCapture("expense",day)}/>} {tab==="record"&&section==="food"&&visible.has("life.list_meals")&&
       <MealDiary key={identityKey} canReadDining={visible.has("life.merchant_menu")} day={mealDay} onDay={day=>{
         if(selection){
           history.pushState(null,"",dailyHref("food",day));
@@ -282,7 +293,7 @@ function App(){
       }else navigate("record","money",captureDay.slice(0,7));
     }} onLibrary={()=>{setQuickOpen(false);navigate("library","browse");}}/>}
     {assistantOpen&&<div className="assistant-layer" role="dialog" aria-modal="true" aria-label="生活助手"><button type="button" className="layer-scrim" aria-label="关闭助手" onClick={()=>setAssistantOpen(false)}/><section className="assistant-sheet"><div className="sheet-handle"/><div className="panel-heading"><div><span className="eyebrow">SHADOW ASSISTANT</span><h2>生活助手</h2></div><button type="button" className="icon-button" aria-label="关闭" onClick={()=>setAssistantOpen(false)}>×</button></div><Assistant key={`${identityKey}:${capabilities.join(",")}`} headers={auth} writeHeaders={writeHeaders} storage={persistentStorage} execute={command} hasSelection={Boolean(selection)} contextReference={()=>{if(!selection)throw new Error("没有选择记录");return contextReference(selection);}} canAttach={visible.has("agent.create_context_pack")} identityKey={identityKey} scopeKey={capabilities.join(",")}/></section></div>}
-    {toolsOpen&&visible.has("agent.discover")&&<Suspense fallback={<p role="status">正在打开能力目录…</p>}><AgentToolsPanel key={identityKey} headers={auth} execute={command} onClose={()=>setToolsOpen(false)} onChanged={load}/></Suspense>}
+    {toolsOpen&&visible.has("agent.discover")&&<Suspense fallback={<p role="status">正在打开能力目录…</p>}><AgentToolsPanel key={identityKey} headers={auth} execute={command} onClose={()=>setToolsOpen(false)} onChanged={refreshAfterWrite}/></Suspense>}
     {error&&<aside className="error">{error}</aside>}{result&&<section className="receipt"><b>已保存</b><p>内容已经写入对应工作空间，列表也已刷新。</p></section>}
   </main>;
 }
