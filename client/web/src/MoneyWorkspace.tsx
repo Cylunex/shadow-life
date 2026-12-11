@@ -8,12 +8,16 @@ import { formatMoneyAmount } from "./money-display.js";
 import type { RecordSelection } from "./record-detail.js";
 import type { Execute } from "./command-controller.js";
 
+type MoneyPage={items:DomainRecordSummary[];next_cursor:string|null};
+type MoneyListSnapshot={scope:string;page:MoneyPage;depth:number};
+export type MoneyListCache={current?:MoneyListSnapshot};
+
 export function moneyRecordHref(id:string,kind="money_entry") {
   return `?${new URLSearchParams({tab:"record",section:"money",domain:"money",kind,id})}`;
 }
-export function MoneyWorkspace({headers,capabilities,execute,onChanged,selection,timeZone,onCapture,refreshKey=0}:{headers:HeadersInit;capabilities:ReadonlySet<string>;execute:Execute;onChanged:()=>Promise<void>;selection?:RecordSelection|undefined;timeZone:string;onCapture:(day?:string)=>void;refreshKey?:number}) {
+export function MoneyWorkspace({headers,capabilities,execute,onChanged,selection,timeZone,onCapture,cache,refreshKey=0}:{headers:HeadersInit;capabilities:ReadonlySet<string>;execute:Execute;onChanged:()=>Promise<void>;selection?:RecordSelection|undefined;timeZone:string;onCapture:(day?:string)=>void;cache:MoneyListCache;refreshKey?:number}) {
   const params=new URLSearchParams(location.search);
-  const [page,setPage]=useState<{items:DomainRecordSummary[];next_cursor:string|null}>(),[query,setQuery]=useState(params.get("q")??""),[search,setSearch]=useState(params.get("q")??""),[error,setError]=useState(""),[loading,setLoading]=useState(false),[reload,setReload]=useState(0);
+  const [query,setQuery]=useState(params.get("q")??""),[search,setSearch]=useState(params.get("q")??""),[error,setError]=useState(""),[loading,setLoading]=useState(false),[reload,setReload]=useState(0);
   const defaultMonth=formatInTimeZone(new Date(),timeZone).slice(0,7);
   const [tab,setTab]=useState(params.get("money_tab")==="imports"&&capabilities.has("money.import_review")?"imports":params.get("money_tab")==="foreign"&&capabilities.has("money.foreign_entries")?"foreign":"records");
   const [period,setPeriod]=useState(/^\d{4}-(0[1-9]|1[0-2])$/u.test(params.get("period")??"")?params.get("period")!:defaultMonth);
@@ -21,6 +25,11 @@ export function MoneyWorkspace({headers,capabilities,execute,onChanged,selection
   const [on,setOn]=useState(localDate.safeParse(params.get("money_on")).success&&params.get("money_on")?.startsWith(period+"-")?params.get("money_on")!:"");
   const [type,setType]=useState(["expense","refund","income"].includes(params.get("entry_type")??"")?params.get("entry_type")!:"");
   const [category,setCategory]=useState(params.get("category"));
+  const listScope=new URLSearchParams({period,...(currency?{currency}:{}),...(on?{on}:{}),...(type?{entry_type:type}:{}),
+    ...(category!==null?{category}:{}),...(search?{q:search}:{})}).toString();
+  const [listed,setListed]=useState(()=>cache.current?.scope===listScope?cache.current:undefined);
+  const activeList=listed?.scope===listScope?listed:undefined;
+  const page=activeList?.page;
   const [monthRead,setMonthRead]=useState<{period:string;data?:MoneySummary;error?:string}>();
   const [receiptVersion,setReceiptVersion]=useState(0);
   const summary=monthRead?.period===period?monthRead:undefined;
@@ -65,10 +74,6 @@ export function MoneyWorkspace({headers,capabilities,execute,onChanged,selection
     void read().catch(error=>{if(!controller.signal.aborted)setMonthRead({period,error:error instanceof Error?error.message:"月度汇总读取失败"});});
     return()=>controller.abort();
   },[canSummarize,tab,period,headers,receiptVersion,refreshKey]);
-  function filters(extra:Record<string,string>={}){
-    return {period,...(currency?{currency}:{}),...(on?{on}:{}),...(type?{entry_type:type}:{}),...(category!==null?{category}:{}),
-      ...(search?{q:search}:{}),...extra};
-  }
   function applyFilters(next:{currency?:string;on?:string;type?:string;category?:string|null;search?:string}){
     const query=new URLSearchParams(location.search);
     const keys={currency:"money_currency",on:"money_on",type:"entry_type",category:"category",search:"q"} as const;
@@ -95,27 +100,52 @@ export function MoneyWorkspace({headers,capabilities,execute,onChanged,selection
     return `?${query}`;
   }
   const generation=useRef(0);
+  const moreRequest=useRef<AbortController|null>(null);
+  async function readPage(scope:string,signal:AbortSignal,cursor?:string){
+    const params=new URLSearchParams(scope);
+    params.set("limit","30");
+    if(cursor)params.set("cursor",cursor);
+    const response=await fetch(`/api/money?${params}`,{headers,signal});
+    if(!response.ok)throw new Error(`消费记录读取失败（HTTP ${response.status}）`);
+    return domainRecordsResultSchema.parse(await response.json());
+  }
+  function publish(snapshot:MoneyListSnapshot){
+    cache.current=snapshot;
+    setListed(snapshot);
+  }
   useEffect(()=>{
     if(tab!=="records"||selection)return;
     const controller=new AbortController(),request=++generation.current;
-    setPage(undefined);setError("");setLoading(true);
-    const params=new URLSearchParams(filters({limit:"30"}));
-    void fetch(`/api/money?${params}`,{headers,signal:controller.signal}).then(async response=>{
-      if(!response.ok)throw new Error(`消费记录读取失败（HTTP ${response.status}）`);
-      const data=domainRecordsResultSchema.parse(await response.json());if(request===generation.current)setPage(data);
-    }).catch(e=>{if(!controller.signal.aborted)setError(e instanceof Error?e.message:"读取失败");}).finally(()=>{if(request===generation.current)setLoading(false);});
-    return()=>{controller.abort();++generation.current;};
-  },[headers,search,reload,period,currency,on,type,category,tab,selection?.id,refreshKey]);
+    const previous=cache.current?.scope===listScope?cache.current:undefined;
+    setListed(previous);setError("");setLoading(true);
+    async function read(){
+      let data=await readPage(listScope,controller.signal);
+      const items=[...data.items];
+      let depth=1;
+      for(;depth<(previous?.depth??1)&&data.next_cursor;depth++){
+        data=await readPage(listScope,controller.signal,data.next_cursor);
+        items.push(...data.items);
+      }
+      if(request===generation.current)publish({scope:listScope,depth,page:{items:uniqueMoneyRows(items),next_cursor:data.next_cursor}});
+    }
+    void read().catch(e=>{if(!controller.signal.aborted)setError(e instanceof Error?e.message:"读取失败");})
+      .finally(()=>{if(request===generation.current)setLoading(false);});
+    return()=>{controller.abort();moreRequest.current?.abort();++generation.current;};
+  },[headers,listScope,reload,tab,selection?.id,refreshKey,cache]);
   async function more(){
-    if(!page?.next_cursor||loading)return;
+    if(!activeList||!page?.next_cursor||loading||moreRequest.current)return;
+    const controller=new AbortController();
+    moreRequest.current=controller;
     const request=generation.current;setLoading(true);setError("");
     try{
-      const response=await fetch(`/api/money?${new URLSearchParams(filters({limit:"30",cursor:page.next_cursor}))}`,{headers});
-      if(!response.ok)throw new Error(`加载更多失败（HTTP ${response.status}）`);
-      const next=domainRecordsResultSchema.parse(await response.json());
-      if(request===generation.current)setPage(current=>({items:[...new Map([...(current?.items??[]),...next.items].map(row=>[`${row.kind}:${row.id}`,row])).values()],next_cursor:next.next_cursor}));
+      const next=await readPage(listScope,controller.signal,page.next_cursor);
+      if(request===generation.current)publish({scope:listScope,depth:activeList.depth+1,
+        page:{items:uniqueMoneyRows([...page.items,...next.items]),next_cursor:next.next_cursor}});
     }catch(e){if(request===generation.current)setError(e instanceof Error?e.message:"读取失败");}
-    finally{if(request===generation.current)setLoading(false);}
+    finally{
+      if(moreRequest.current===controller)moreRequest.current=null;
+      if(request===generation.current)setLoading(false);
+    }
   }
   if(selection){
     return <RecordBrowser timeline={[]} nextCursor={null} selection={selection} capabilities={capabilities} headers={headers} execute={execute}
@@ -153,6 +183,9 @@ export function MoneyWorkspace({headers,capabilities,execute,onChanged,selection
       onChanged={()=>{setReload(value=>value+1);setReceiptVersion(value=>value+1);}}/>}
     {tab==="foreign"&&<ForeignMoneyPanel headers={headers} capabilities={capabilities} execute={execute} onChanged={onChanged}/>}
   </section>;
+}
+function uniqueMoneyRows(rows:DomainRecordSummary[]):DomainRecordSummary[]{
+  return [...new Map(rows.map(row=>[`${row.kind}:${row.id}`,row])).values()];
 }
 
 

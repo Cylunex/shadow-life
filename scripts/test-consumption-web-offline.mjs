@@ -182,6 +182,37 @@ ${date} 13:00:00,商户消费,合成批量乙,样品,支出,4.50,零钱,支付�
     await preview.getByRole('button',{name:'确认入账 2 笔'}).click();
     await page.getByText('合成批量乙 · 已入账',{exact:true}).waitFor();
     assert.equal((await pool.query('select count(*)::int n from money_entries')).rows[0].n,4);
+    for(let index=0;index<34;index++){
+      await run('money.record_entry',{entry_type:'income',amount:'1.30',currency:'CNY',occurred_on:date,time_zone:'Asia/Shanghai',
+        counterparty:`回看流水 ${String(index).padStart(2,'0')}`});
+    }
+    await page.goto(origin+`?tab=record&section=money&period=${date.slice(0,7)}&q=回看流水&entry_type=income`);
+    await page.getByRole('button',{name:'加载更多消费'}).click();
+    const earlierPayment=page.locator('.money-records').getByRole('link',{name:/回看流水 00/});
+    await earlierPayment.click();
+    await page.getByText('更正这条记录',{exact:true}).click();
+    await page.getByLabel('金额',{exact:true}).fill('8.91');
+    const corrected=page.waitForResponse(response=>response.ok()&&response.url().endsWith('/api/commands/money.correct_entry'));
+    await page.getByRole('button',{name:'保存修正'}).click();
+    await corrected;
+    let failContinuation=true;
+    const onMoney=route=>{
+      if(failContinuation&&new URL(route.request().url()).searchParams.has('cursor')){
+        failContinuation=false;
+        return route.fulfill({status:503,json:{message:'合成续页不可读'}});
+      }
+      return route.continue();
+    };
+    await page.route('**/api/money?**',onMoney);
+    await page.getByRole('link',{name:/返回消费与账单/}).click();
+    await page.locator('.money-workspace').getByRole('alert').filter({hasText:'HTTP 503'}).waitFor();
+    await earlierPayment.waitFor();
+    assert.equal(await page.locator('.money-records li').count(),34);
+    assert.equal(await page.getByLabel('收支类型').inputValue(),'income');
+    await page.locator('.money-workspace').getByRole('alert').getByRole('button',{name:'重试',exact:true}).click();
+    await page.locator('.money-records').getByRole('link',{name:/回看流水 00.*8\.91/}).waitFor();
+    await page.unroute('**/api/money?**',onMoney);
+    console.log('PASS monthly detail keeps search, multiple pages and retry after correction');
     assert.deepEqual(errors,[]);await writeFile(join(output,'result.json'),JSON.stringify({passed:true,cases:['health detail and date return','device sleep stages across midnight','workout time cursor','same-day health and meals','nutrient evidence and half portion','formal month rollup and calendar filters','statement file and explicit bulk confirmation','320px batch preview','diary day/coverage/half portion','dated capture','compact import review','home navigation','paid/unpaid unified list','original text','meal association reread without duplicate money','import receipt opens record','search','390px layout'],pageErrors:errors},null,2));console.log(`PASS consumption browser journey; artifacts: ${output}`);
   }catch(error){if(page){await page.screenshot({path:join(output,"failure.png"),fullPage:true});console.error(await page.locator("body").innerText());console.error(`Failure artifact: ${output}`)}throw error;}finally{if(browser)await browser.close();if(web)await web.close();if(server)await new Promise(resolve=>server.close(resolve));await unitOfWork.close();}
 });

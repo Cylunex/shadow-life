@@ -294,9 +294,37 @@ await withOfflinePostgres(async url=>{
     await olderRecord.click();
     await page.getByText('更正这条记录',{exact:true}).click();
     await page.getByLabel('金额',{exact:true}).fill('9.89');
-    await page.getByRole('button',{name:'保存修正'}).click();
+    const editedParams=new URL(page.url()).searchParams;
+    const editedId=editedParams.get('record_id')??editedParams.get('id');
+    const editedPath=`/api/life/records/${editedId}`;
+    let releaseEditedRead;
+    const editedReadGate=new Promise(resolve=>{releaseEditedRead=resolve;});
+    await page.route(`**${editedPath}`,async route=>{
+      const result=await route.fetch();
+      await editedReadGate;
+      await route.fulfill({response:result});
+    });
+    try {
+      await Promise.all([
+        page.waitForRequest(request=>request.method()==='GET'&&new URL(request.url()).pathname===editedPath),
+        page.getByRole('button',{name:'保存修正'}).click(),
+      ]);
+      await page.getByRole('link',{name:/返回记录/u}).click();
+      await page.locator('.record-list').getByRole('link',{name:/翻页收支 00.*9\.89/u}).waitFor();
+      await page.locator('.record-list').getByRole('link',{name:/筛选时记下的收入/u}).click();
+      const displayedRecord=page.locator('.record-detail .record-hero').getByText('筛选时记下的收入',{exact:true}).first();
+      await displayedRecord.waitFor();
+      const lateRead=page.waitForResponse(response=>new URL(response.url()).pathname===editedPath);
+      releaseEditedRead();
+      await lateRead;
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+      await displayedRecord.waitFor();
+      assert.equal(await page.locator('.record-detail').getByText('翻页收支 00',{exact:true}).count(),0);
+    }finally{
+      releaseEditedRead();
+      await page.unroute(`**${editedPath}`);
+    }
     await page.getByRole('link',{name:/返回记录/u}).click();
-    await page.locator('.record-list').getByRole('link',{name:/翻页收支 00.*9\.89/u}).waitFor();
     assert.equal(await filter.inputValue(),'money');
     await page.getByRole('button',{name:'查找功能',exact:true}).click();
     const directory=page.getByRole('dialog',{name:'全部功能'});
