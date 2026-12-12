@@ -30,6 +30,7 @@
     "migration:mapping": "pnpm --filter @shadow/legacy-importer mapping",
     "test:experience:offline": "node --import tsx scripts/test-experience-offline.mjs",
     "test:workout:offline": "node --import tsx scripts/test-workout-menu-offline.mjs",
+    "test:travel-maps:offline": "node scripts/test-travel-maps-offline.mjs",
     "test:web:offline": "node --import tsx scripts/test-web-snapshots-offline.mjs",
     "test:wellness:offline": "node --import tsx scripts/test-wellness-offline.mjs",
     "test:consumption:web:offline": "node --import tsx scripts/test-consumption-web-offline.mjs",

@@ -11,7 +11,7 @@ const { serve } = createRequire(new URL('../server/api/package.json', import.met
 const { createServer } = await import(webRequire.resolve('vite'));
 const { default: react } = await import(webRequire.resolve('@vitejs/plugin-react'));
 
-export async function startOfflineWeb(app, channel) {
+export async function startOfflineWeb(app, channel, { mockMaps = false } = {}) {
   const resources = new AsyncDisposableStack();
   try {
     const server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: 0 });
@@ -23,7 +23,10 @@ export async function startOfflineWeb(app, channel) {
     resources.defer(() => rm(cacheDir, { recursive: true, force: true }));
     const web = await createServer({
       root, cacheDir, configFile: false, envFile: false, plugins: [react()],
-      define: { __SHADOW_GOOGLE_MAPS_KEY__: '""' },
+      define: {
+        __SHADOW_AMAP_CONFIG__: mockMaps ? JSON.stringify({ key: 'REPLACE_AMAP', securityJsCode: 'REPLACE_JSCODE' }) : 'null',
+        __SHADOW_GOOGLE_MAPS_KEY__: mockMaps ? '"REPLACE_GOOGLE"' : '""'
+      },
       server: { host: '127.0.0.1', port: 0, proxy: { '/api': { target: `http://127.0.0.1:${server.address().port}` } } }
     });
     resources.defer(() => web.close());

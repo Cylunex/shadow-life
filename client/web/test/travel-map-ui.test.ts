@@ -32,3 +32,29 @@ test("seven travel date tabs keep two trip versions and their map stops separate
   assert.match(mapAll,/末日停留点/);
   assert.doesNotMatch(mapAll,/原版停留点/);
 });
+
+test("AMap links come first, and providers use their own coordinates for the same leg",async()=>{
+  const {amapDirectionsUrl}=await import("../src/travel-map.js");
+  const a={latitude:39.908823,longitude:116.39747},b={latitude:39.91,longitude:116.4};
+  const url=new URL(amapDirectionsUrl(a,b));
+  assert.equal(url.origin,"https://uri.amap.com");
+  const from=url.searchParams.get("from")!.split(",").map(Number);
+  assert.ok(Math.abs(from[0]!-116.403714)<0.00001&&Math.abs(from[1]!-39.910226)<0.00001);
+  const places=[a,b].map((p,i)=>({id:String(i),name:String(i),address:null,latitude:String(p.latitude),longitude:String(p.longitude),tags:[],favorite:false,revision:1}));
+  const day={id:"day",plan_date:"2026-09-25",trip_id:"trip",revision:1,items:places.map(x=>({title:x.name,place_id:x.id,stop_id:x.id}))};
+  const html=renderToStaticMarkup(React.createElement(TravelMapItinerary,{places,plans:[day],selectedDate:day.plan_date,scope:"day"}));
+  assert.match(html,/uri\.amap\.com\/navigation.*google\.com\/maps\/dir.*origin=39.908823%2C116.39747/);
+});
+
+test("all-day maps keep routes separate and share one sampled, unmodified track between providers",async()=>{
+  const {mapScene}=await import("../src/travel-map.js");
+  const places=["a","b"].map((id,i)=>({id,name:id,latitude:"30",longitude:String(120+i),address:null,favorite:false,tags:[],revision:1}));
+  const allPlans=["01","02"].map(day=>({id:day,plan_date:"2026-11-"+day,trip_id:"trip",revision:1,items:places.map(p=>({stop_id:p.id+day,place_id:p.id,title:p.name}))}));
+  const points=Array.from({length:2000},(_,i)=>({latitude:30+i/1e4,longitude:120}));
+  const scene=mapScene({places,allPlans,tracks:[{id:"track",name:"walk",original_sha256:"",points}]});
+  assert.equal(scene.markers[0]!.label,"1-1/2-1");
+  assert.deepEqual(scene.routes.map(line=>line.length),[2,2]);
+  assert.equal(scene.paths[0]!.length,1200);
+  assert.deepEqual(scene.paths[0]!.at(-1),points.at(-1));
+  assert.equal(points.length,2000);
+});

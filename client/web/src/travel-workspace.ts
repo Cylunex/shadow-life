@@ -27,8 +27,8 @@ export function placesForTrip(places:readonly TravelPlace[],plans:readonly Trave
 export function isOptionalTravelStop(stop:Pick<TravelStop,"title"|"note">):boolean{return /(?:备选|可选|候选|弹性|视情况|如果有时间|自由活动)/.test(`${stop.title} ${stop.note??""}`);}
 export function isNonSpatialTravelStop(stop:Pick<TravelStop,"title"|"note">):boolean{return /(?:早餐|午餐|晚餐|用餐|休息|整理行李|收拾行李)/.test(stop.title)&&!isOptionalTravelStop(stop);}
 export function googleDirectionsUrl(origin:{latitude:number;longitude:number},destination:{latitude:number;longitude:number}):string{const url=new URL("https://www.google.com/maps/dir/");url.search=new URLSearchParams({api:"1",origin:`${origin.latitude},${origin.longitude}`,destination:`${destination.latitude},${destination.longitude}`}).toString();return url.toString();}
-export function routeForDay(places:readonly TravelPlace[],plan:TravelDayPlan|undefined):{lines:Array<Array<{latitude:number;longitude:number}>>;stopNumbers:Map<string,number[]>}{
-  const byId=new Map(places.map(place=>[place.id,place]));
+export function routeForDay(places:readonly TravelPlace[]|Map<string,TravelPlace>,plan:TravelDayPlan|undefined):{lines:Array<Array<{latitude:number;longitude:number}>>;stopNumbers:Map<string,number[]>}{
+  const byId=places instanceof Map?places:new Map(places.map(place=>[place.id,place]));
   const lines:Array<Array<{latitude:number;longitude:number}>>=[],stopNumbers=new Map<string,number[]>();
   let line:Array<{latitude:number;longitude:number}>=[];
   const finish=()=>{if(line.length>1)lines.push(line);line=[];};
