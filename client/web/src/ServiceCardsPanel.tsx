@@ -14,6 +14,7 @@ export function ServiceCardsPanel({headers,capabilities,execute}:{headers:Header
   const [useId,setUseId]=useState<string>(),[date,setDate]=useState(localToday()),[units,setUnits]=useState("1"),[note,setNote]=useState("");
   const [purchaseQuery,setPurchaseQuery]=useState(""),[purchases,setPurchases]=useState<PurchaseOption[]>([]);
   const [error,setError]=useState<string>(),[message,setMessage]=useState<string>(),[pending,setPending]=useState(false);
+  const [refreshId,setRefreshId]=useState("");
   const detailSequence=useRef(0),listSequence=useRef(0);
   async function get<T,>(path:string):Promise<T>{const response=await fetch(path,{headers});if(!response.ok)throw new Error(`读取失败（${response.status}）`);return response.json() as Promise<T>;}
   const [loadedQuery,setLoadedQuery]=useState<string>();
@@ -29,15 +30,31 @@ export function ServiceCardsPanel({headers,capabilities,execute}:{headers:Header
   function fail(value:unknown){setError(value instanceof Error?value.message:"操作失败");}
   async function open(id:string){const sequence=++detailSequence.current;const result=await get<{items:ServiceCard[]}>(`/api/money/service-cards?id=${encodeURIComponent(id)}`);if(sequence!==detailSequence.current)return;setSelected(result.items[0]);setEditing(false);resetUse();}
   function resetUse(){setUseId(undefined);setDate(localToday());setUnits("1");setNote("");}
-  function edit(card?:ServiceCard){detailSequence.current++;setSelected(card);setForm(card?{name:card.name,merchant_name:card.merchant_name??"",purchase_record_id:card.purchase_record_id??"",total_units:String(card.total_units),unit_label:card.unit_label,started_on:card.started_on,expires_on:card.expires_on??"",note:card.note??"",state:card.state}:blankCard());setEditing(true);setMessage(undefined);setError(undefined);}
-  async function write(capability:"money.save_service_card"|"money.record_service_card_use",input:unknown,key:string){setPending(true);setError(undefined);setMessage(undefined);try{const receipt=await execute(capability,input,key);const id=String(receipt.actual_values.card_id);await load();await open(id);setMessage(capability==="money.save_service_card"?"次卡已保存":"使用记录已保存，余量已更新");}catch(value){fail(value);}finally{setPending(false);}}
+  function edit(card?:ServiceCard){detailSequence.current++;setRefreshId("");setSelected(card);setForm(card?{name:card.name,merchant_name:card.merchant_name??"",purchase_record_id:card.purchase_record_id??"",total_units:String(card.total_units),unit_label:card.unit_label,started_on:card.started_on,expires_on:card.expires_on??"",note:card.note??"",state:card.state}:blankCard());setEditing(true);setMessage(undefined);setError(undefined);}
+  async function refreshSaved(id:string){
+    setPending(true);setError(undefined);
+    try{
+      await load();await open(id);setRefreshId("");
+    }catch(value){setRefreshId(id);fail(value);}
+    finally{setPending(false);}
+  }
+  async function write(capability:"money.save_service_card"|"money.record_service_card_use",input:unknown,key:string){
+    setPending(true);setError(undefined);setMessage(undefined);setRefreshId("");
+    try{
+      const receipt=await execute(capability,input,key);
+      setEditing(false);setSelected(undefined);resetUse();
+      setMessage(capability==="money.save_service_card"?"次卡已保存":"使用记录已保存，余量已更新");
+      await refreshSaved(String(receipt.actual_values.card_id));
+    }catch(value){fail(value);setPending(false);}
+  }
   function save(event:FormEvent){event.preventDefault();void write("money.save_service_card",{...(selected?{card_id:selected.id,expected_revision:selected.revision,reason:"更新次卡资料"}:{}),name:form.name,merchant_name:form.merchant_name||undefined,purchase_record_id:form.purchase_record_id||undefined,total_units:Number(form.total_units),unit_label:form.unit_label,started_on:form.started_on,expires_on:form.expires_on||undefined,time_zone:selected?.time_zone??Intl.DateTimeFormat().resolvedOptions().timeZone,state:form.state,note:form.note||undefined},`service-card:${selected?.id??"new"}`);}
   function recordUse(event:FormEvent){event.preventDefault();if(!selected)return;void write("money.record_service_card_use",{card_id:selected.id,expected_revision:selected.revision,use_id:useId,occurred_on:date,units:Number(units),note:note||undefined,...(useId?{reason:"更正实际用卡记录"}:{})},`service-card-use:${selected.id}:${useId??"new"}`);}
-  async function older(){if(!selected?.next_uses_before_id)return;const card=selected;try{const result=await get<{items:ServiceCard[]}>(`/api/money/service-cards?${new URLSearchParams({id:card.id,uses_before_id:card.next_uses_before_id!})}`);const next=result.items[0];if(next)setSelected(current=>current?.id===next.id?(current.revision===next.revision?{...next,uses:[...current.uses,...next.uses]}:next):current);}catch(value){fail(value);}}
+  async function older(){if(!selected?.next_uses_before_id)return;const card=selected;try{const result=await get<{items:ServiceCard[]}>(`/api/money/service-cards?${new URLSearchParams({id:card.id,uses_before_id:card.next_uses_before_id!})}`);const next=result.items[0];if(next)setSelected(current=>current===card&&current.id===next.id?(current.revision===next.revision?{...next,uses:[...current.uses,...next.uses]}:next):current);}catch(value){fail(value);}}
   return <section className="service-cards-panel"><div className="section-heading"><div><h2>次卡与服务权益</h2><p>管理理发卡、洗车卡、课时包，按实际使用扣次。</p></div>{capabilities.has("money.save_service_card")&&<button disabled={pending} onClick={()=>edit()}>新增次卡</button>}</div>
     {error&&<p className="error" role="alert">{error}</p>}{message&&<p className="success" role="status">{message}</p>}
-    <label>查找次卡<input value={query} placeholder="卡名或商家" onChange={event=>setQuery(event.target.value)}/></label>
-    <div className="record-grid">{cards.map(card=><article className="stats-card" key={card.id}><h3>{card.name}</h3><p>剩余 <strong>{card.remaining_units}</strong> / {card.total_units} {card.unit_label}</p><small>已记录使用 {card.used_units} {card.unit_label} · {statusLabel[card.balance_status]}</small>{card.expires_on&&<p>有效期至 {card.expires_on}</p>}<button className="secondary" disabled={pending} onClick={()=>void open(card.id).catch(fail)}>查看 / 记录使用</button></article>)}</div>
+    {refreshId&&<button type="button" disabled={pending} onClick={()=>void refreshSaved(refreshId)}>重新读取已保存的次卡</button>}
+    <label>查找次卡<input value={query} disabled={pending} placeholder="卡名或商家" onChange={event=>setQuery(event.target.value)}/></label>
+    <div className="record-grid">{cards.map(card=><article className="stats-card" key={card.id}><h3>{card.name}</h3><p>剩余 <strong>{card.remaining_units}</strong> / {card.total_units} {card.unit_label}</p><small>已记录使用 {card.used_units} {card.unit_label} · {statusLabel[card.balance_status]}</small>{card.expires_on&&<p>有效期至 {card.expires_on}</p>}<button className="secondary" disabled={pending} onClick={()=>{setRefreshId("");setMessage(undefined);setError(undefined);void open(card.id).catch(fail);}}>查看 / 记录使用</button></article>)}</div>
     {loadedQuery!==query&&failedQuery!==query&&<p role="status">正在读取次卡…</p>}{loadedQuery===query&&!cards.length&&<p>还没有匹配的次卡。</p>}{cursor&&<button className="secondary" disabled={pending} onClick={()=>void load(cursor).catch(fail)}>更多次卡</button>}
     {editing&&<form className="compact-form" onSubmit={save}><h3>{selected?"编辑次卡":"新增次卡"}</h3>
       <label>卡名<input required value={form.name} onChange={event=>setForm({...form,name:event.target.value})}/></label><label>商家<input value={form.merchant_name} onChange={event=>setForm({...form,merchant_name:event.target.value})}/></label>

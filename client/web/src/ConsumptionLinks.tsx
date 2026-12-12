@@ -16,6 +16,7 @@ export function ConsumptionLinkSummary({detail}:{detail:Record<string,unknown>})
   return <section className="detail-section consumption-chain"><h3>消费、付款与饮食</h3><dl className="structured-fields">{consumptionLinkStatus(detail).map(item=><div key={item.label}><dt>{item.label}</dt><dd>{item.value}</dd></div>)}</dl></section>;
 }
 export function MealConsumptionLink({detail,headers,execute,onChanged}:{detail:Record<string,unknown>;headers:HeadersInit;execute:Execute;onChanged:()=>Promise<void>}) {
+  const [opened,setOpened]=useState(false);
   const [meal,setMeal]=useState<ObjectOption>(),[pending,setPending]=useState(false),[message,setMessage]=useState("");
   const linked=new Set((Array.isArray(detail.meals)?detail.meals:[]).map(row=>String(row.id)));
   async function link(){
@@ -23,5 +24,5 @@ export function MealConsumptionLink({detail,headers,execute,onChanged}:{detail:R
     try{await execute("life.link_meal_consumption",{meal_id:meal.id,consumption_record_id:detail.record_id,evidence:"user_confirmed"},`meal-consumption:${detail.record_id}:${meal.id}`);await onChanged();setMeal(undefined);setMessage("已关联，并已重新读取实际结果。付款金额不会再记一次。");}
     catch(error){setMessage(error instanceof Error?error.message:"关联失败");}finally{setPending(false);}
   }
-  return <details className="detail-meta"><summary>关联已有饮食记录</summary><p>选择实际吃过的那一餐。已有付款只建立关联，不再次记账，也不根据订单猜测食用量。</p><fieldset disabled={pending}><ObjectPicker kind="meal" headers={headers} value={meal?.id??""} onChange={setMeal} label="选择餐次"/><button disabled={!meal||pending||linked.has(meal?.id??"")} onClick={()=>void link()}>{linked.has(meal?.id??"")?"这餐已关联":pending?"关联中…":"关联这餐"}</button></fieldset>{message&&<p role="status">{message}</p>}</details>;
+  return <details className="detail-meta" onToggle={event=>{if(event.currentTarget.open)setOpened(true);}}><summary>关联已有饮食记录</summary><p>选择实际吃过的那一餐。已有付款只建立关联，不再次记账，也不根据订单猜测食用量。</p>{opened&&<fieldset disabled={pending}><ObjectPicker kind="meal" headers={headers} value={meal?.id??""} onChange={setMeal} label="选择餐次"/><button disabled={!meal||pending||linked.has(meal?.id??"")} onClick={()=>void link()}>{linked.has(meal?.id??"")?"这餐已关联":pending?"关联中…":"关联这餐"}</button></fieldset>}{message&&<p role="status">{message}</p>}</details>;
 }

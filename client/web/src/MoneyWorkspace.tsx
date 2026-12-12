@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import {domainRecordsResultSchema,localDate,moneySummarySchema,type DomainRecordSummary,type MoneySummary} from "@shadow/contracts";
+import {domainRecordsResultSchema,localDate,moneyImportMonthResultSchema,moneySummarySchema,type DomainRecordSummary,type MoneySummary} from "@shadow/contracts";
 import { RecordBrowser } from "./RecordBrowser.js";
 import { MoneyImportPanel } from "./MoneyImportPanel.js";
 import { ForeignMoneyPanel } from "./ForeignMoneyPanel.js";
@@ -34,7 +34,11 @@ export function MoneyWorkspace({headers,capabilities,execute,onChanged,selection
   const [receiptVersion,setReceiptVersion]=useState(0);
   const summary=monthRead?.period===period?monthRead:undefined;
   const canSummarize=capabilities.has("money.summarize");
-  const [count,setCount]=useState<{period:string;value:number|null}>();
+  const [month,setMonth]=useState<ReturnType<typeof moneyImportMonthResultSchema.parse>>();
+  const [monthError,setMonthError]=useState(""),[monthVersion,setMonthVersion]=useState(0);
+  const canReview=capabilities.has("money.import_review");
+  const activeMonth=month?.period===period?month:undefined;
+  const reloadMonth=()=>setMonthVersion(n=>n+1);
   function changeTab(value:string){
     setTab(value);
     const query=new URLSearchParams(location.search);
@@ -46,23 +50,23 @@ export function MoneyWorkspace({headers,capabilities,execute,onChanged,selection
   function changePeriod(value:string){
     setPeriod(value);setOn("");setCategory(null);
     const query=new URLSearchParams(location.search);
-    query.set("period",value);query.delete("money_on");query.delete("category");
+    query.set("period",value);query.delete("batch");query.delete("money_on");query.delete("category");
     history.replaceState(null,"",`?${query}`);
   }
   useEffect(()=>{
-    if(!capabilities.has("money.import_review"))return;
+    if(!canReview||selection)return;
     const controller=new AbortController();
-    setCount(undefined);
+    setMonth(undefined);setMonthError("");
     void fetch(`/api/money/import-month?period=${encodeURIComponent(period)}`,{headers,signal:controller.signal})
       .then(async response=>{
-        if(!response.ok)throw new Error("读取失败");
-        const data=await response.json() as {totals:{unconfirmed:number}};
-        if(!controller.signal.aborted)setCount({period,value:data.totals.unconfirmed});
-      }).catch(()=>{if(!controller.signal.aborted)setCount({period,value:null});});
+        if(!response.ok)throw new Error(`读取月度核对失败（HTTP ${response.status}）`);
+        const data=moneyImportMonthResultSchema.parse(await response.json());
+        if(!controller.signal.aborted)setMonth(data);
+      }).catch(error=>{if(!controller.signal.aborted)setMonthError(error instanceof Error?error.message:"读取月度核对失败");});
     return()=>controller.abort();
-  },[period,reload,headers,capabilities.has("money.import_review")]);
+  },[period,monthVersion,headers,canReview,selection?.id]);
   useEffect(()=>{
-    if(!canSummarize||tab!=="records")return;
+    if(!canSummarize||tab!=="records"||selection)return;
     const controller=new AbortController();
     setMonthRead(undefined);
     async function read(){
@@ -73,7 +77,7 @@ export function MoneyWorkspace({headers,capabilities,execute,onChanged,selection
     }
     void read().catch(error=>{if(!controller.signal.aborted)setMonthRead({period,error:error instanceof Error?error.message:"月度汇总读取失败"});});
     return()=>controller.abort();
-  },[canSummarize,tab,period,headers,receiptVersion,refreshKey]);
+  },[canSummarize,tab,period,headers,receiptVersion,refreshKey,selection?.id]);
   function applyFilters(next:{currency?:string;on?:string;type?:string;category?:string|null;search?:string}){
     const query=new URLSearchParams(location.search);
     const keys={currency:"money_currency",on:"money_on",type:"entry_type",category:"category",search:"q"} as const;
@@ -156,8 +160,8 @@ export function MoneyWorkspace({headers,capabilities,execute,onChanged,selection
     <div className="panel-heading"><h2>消费与账单</h2>{capabilities.has("money.record_entry")&&<button onClick={()=>onCapture(on||undefined)}>记一笔</button>}</div>
     <nav className="panel-actions" aria-label="消费与账单分区">
       <button aria-pressed={tab==="records"} onClick={()=>changeTab("records")}>消费明细</button>
-      {capabilities.has("money.import_review")&&<button aria-pressed={tab==="imports"} onClick={()=>changeTab("imports")}>账单待处理
-        {count?.period===period&&count.value!==null?` · ${count.value} 笔`:""}
+      {canReview&&<button aria-pressed={tab==="imports"} onClick={()=>changeTab("imports")}>账单待处理
+        {activeMonth?` · ${activeMonth.totals.unconfirmed} 笔`:""}
       </button>}
       {capabilities.has("money.foreign_entries")&&<button aria-pressed={tab==="foreign"} onClick={()=>changeTab("foreign")}>外币与分摊</button>}
       <a href="?tab=record&section=stats">消费统计</a><a href="?tab=plan&section=budget">规划</a><a href="?tab=record&section=food">饮食日记</a>
@@ -179,8 +183,9 @@ export function MoneyWorkspace({headers,capabilities,execute,onChanged,selection
       {page&&!page.items.length&&<p>没有匹配的正式记录；尚未确认的账单可在「账单待处理」查看。</p>}
       {page?.next_cursor&&<button disabled={loading} onClick={()=>void more()}>{loading?"读取中…":"加载更多消费"}</button>}
     </>}
-    {tab==="imports"&&<MoneyImportPanel enabled headers={headers} execute={execute} timeZone={timeZone} canStage={capabilities.has("money.stage_import")} canResolve={capabilities.has("money.resolve_import_candidate")} selectedPeriod={period} onPeriod={changePeriod}
-      onChanged={()=>{setReload(value=>value+1);setReceiptVersion(value=>value+1);}}/>}
+    {tab==="imports"&&monthError&&<p role="alert">{monthError} <button onClick={reloadMonth}>重试</button></p>}
+    {tab==="imports"&&<MoneyImportPanel month={activeMonth} headers={headers} execute={execute} timeZone={timeZone} canStage={capabilities.has("money.stage_import")} canResolve={capabilities.has("money.resolve_import_candidate")} period={period} onPeriod={changePeriod}
+      onChanged={()=>{reloadMonth();setReload(value=>value+1);setReceiptVersion(value=>value+1);}}/>}
     {tab==="foreign"&&<ForeignMoneyPanel headers={headers} capabilities={capabilities} execute={execute} onChanged={onChanged}/>}
   </section>;
 }

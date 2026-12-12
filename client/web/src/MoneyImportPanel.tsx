@@ -14,19 +14,21 @@ import {
 import { loadRecordDetail } from "./record-detail.js";
 import { ObjectPicker } from "./ObjectPicker.js";
 import type { Execute } from "./command-controller.js";
-import { formatInTimeZone } from "./travel-time.js";
+import type { moneyImportMonthResultSchema } from "@shadow/contracts";
 
-export function MoneyImportPanel({enabled,headers,execute,timeZone,canStage=true,canResolve=true,selectedPeriod,onPeriod,onChanged}:{enabled:boolean;canStage?:boolean;canResolve?:boolean;headers:HeadersInit;execute:Execute;timeZone:string;selectedPeriod?:string;onPeriod?:(period:string)=>void;onChanged?:()=>void}){
-  const [localPeriod,setLocalPeriod]=useState(()=>formatInTimeZone(new Date(),timeZone).slice(0,7));
-  const period=selectedPeriod??localPeriod;
-  const monthRequest=useRef(0),reviewRequest=useRef(0);
-  const [month,setMonth]=useState<{batches:Array<{id:string;source_name:string;status:string;created_at:string;total:number;unconfirmed:number;duplicates:number;uncategorized:number;refunds_unlinked:number;platform?:string;source_account?:string}>;totals:{unconfirmed:number;duplicates:number;uncategorized:number;refunds_unlinked:number}}>();
+export function MoneyImportPanel({headers,execute,timeZone,canStage,canResolve,month,period,onPeriod,onChanged}:{
+  headers:HeadersInit;execute:Execute;timeZone:string;canStage:boolean;canResolve:boolean;
+  month:ReturnType<typeof moneyImportMonthResultSchema.parse>|undefined;period:string;onPeriod:(period:string)=>void;onChanged:()=>void;
+}){
+  const [batchId,setBatchId]=useState(()=>new URLSearchParams(location.search).get("batch")??"");
+  const [batchError,setBatchError]=useState(""),[batchVersion,setBatchVersion]=useState(0);
   const [filter,setFilter]=useState<"all"|"unconfirmed"|"duplicates"|"uncategorized"|"refunds">("all");
   const [format,setFormat]=useState<"csv"|"json"|"markdown">("csv");
   const [sourceName,setSourceName]=useState("账单.csv");
   const [content,setContent]=useState("");
   const [review,setReview]=useState<MoneyImportReview>();
-  const [pending,setPending]=useState(false);
+  const [submitting,setSubmitting]=useState(false),[refreshing,setRefreshing]=useState(false);
+  const pending=submitting||refreshing;
   const [error,setError]=useState<string>();
   const [preview,setPreview]=useState(false);
   const [selection,setSelection]=useState<Map<string,number>>(new Map());
@@ -51,7 +53,7 @@ export function MoneyImportPanel({enabled,headers,execute,timeZone,canStage=true
   function resetPreview(){setSelection(new Map());setPreview(false);setOutcomes([]);}
   async function readFile(file:File){
     const request=++fileRead.current;
-    setReadingFile(true);setError(undefined);
+    setReadingFile(true);setError(undefined);setContent("");
     try{
       const extension=file.name.split(".").at(-1)?.toLowerCase();
       if(extension!=="csv"&&extension!=="json"&&extension!=="md"&&extension!=="markdown")throw new Error("请选择 CSV、JSON 或 Markdown 账单");
@@ -66,10 +68,9 @@ export function MoneyImportPanel({enabled,headers,execute,timeZone,canStage=true
   }
   async function confirmSelected(){
     if(!review||!picked.length||pending)return;
-    const rows=picked,batchId=review.batch.id;
-    setPending(true);setError(undefined);setOutcomes([]);
+    setSubmitting(true);setError(undefined);setOutcomes([]);
     try{
-      for(const candidate of rows){
+      for(const candidate of picked){
         const name=candidate.proposed.counterparty||candidate.proposed.occurred_on||`第 ${candidate.position+1} 行`;
         try{
           const built=resolveCandidateCommand(candidate,"confirm",initialCandidateFields(candidate,timeZone));
@@ -80,33 +81,37 @@ export function MoneyImportPanel({enabled,headers,execute,timeZone,canStage=true
           setOutcomes(previous=>[...previous,{id:candidate.id,name,state:"failed",message:error instanceof Error?error.message:"未取得回执"}]);
         }
       }
-      await refresh(batchId);onChanged?.();
+      refresh();onChanged();
     }catch(error){setError(error instanceof Error?error.message:"刷新批次失败");}
-    finally{setPending(false);}
+    finally{setSubmitting(false);}
   }
-  async function loadMonth(value=period){const request=++monthRequest.current;const response=await fetch(`/api/money/import-month?period=${encodeURIComponent(value)}`,{headers});if(!response.ok)throw new Error(`读取月度核对失败（HTTP ${response.status}）`);const result=await response.json();if(request===monthRequest.current)setMonth(result);}
-  useEffect(()=>{if(enabled)void loadMonth().catch(error=>setError(error instanceof Error?error.message:"读取月度核对失败"));},[enabled,period]);
-  async function refresh(batchId:string){
-    const request=++reviewRequest.current;
-    const updated=await loadMoneyImportReview(fetch,headers,batchId);
-    if(request===reviewRequest.current){
-      setReview(updated);
-      if(window.matchMedia("(max-width: 720px)").matches)setShowBatches(false);
-      const query=new URLSearchParams(location.search);
-      query.set("batch",batchId);
-      history.replaceState(null,"",`?${query}`);
-      await loadMonth();
-    }
+  function refresh(id=batchId){
+    setBatchId(id);setBatchVersion(n=>n+1);setBatchError("");
+    setRefreshing(id===batchId&&!!review);
+    if(id!==batchId)setReview(undefined);
   }
   useEffect(()=>{
-    const batch=new URLSearchParams(location.search).get("batch");
-    if(enabled&&batch)void refresh(batch).catch(caught=>setError(caught instanceof Error?caught.message:"读取批次失败"));
-    return()=>{++reviewRequest.current;};
-  },[enabled,headers]);
-  async function stage(event:FormEvent){event.preventDefault();setPending(true);setError(undefined);try{if(content.length>900000)throw new Error("账单文本超过单次提交大小");const result=await execute("money.stage_import",{format,source_name:sourceName,content,time_zone:timeZone},"money-import:stage"),batchId=String(result.actual_values.batch_id);resetPreview();await refresh(batchId);setContent("");setShowStage(false);onChanged?.();}catch(caught){setError(caught instanceof Error?caught.message:"导入失败");}finally{setPending(false);}}
-  async function resolve(candidate:MoneyImportCandidate,decision:"confirm"|"ignore",fields:CandidateFields){setPending(true);setError(undefined);try{const built=resolveCandidateCommand(candidate,decision,fields);await execute(built.capability,built.input,`money-import:candidate:${candidate.id}`);await refresh(review!.batch.id);onChanged?.();}catch(caught){setError(caught instanceof Error?caught.message:"复核失败");}finally{setPending(false);}}
-  async function disableRule(rule:MoneyImportRule){setPending(true);setError(undefined);const built=disableImportRuleCommand(rule);try{await execute(built.capability,built.input,`money-import:rule:${rule.id}`);await refresh(review!.batch.id);}catch(caught){setError(caught instanceof Error?caught.message:"规则更新失败");}finally{setPending(false);}}
-  if(!enabled)return null;
+    if(!batchId)return;
+    const controller=new AbortController();
+    const query=new URLSearchParams(location.search);
+    query.set("batch",batchId);
+    history.replaceState(history.state,"",`?${query}`);
+    void loadMoneyImportReview(fetch,headers,batchId,controller.signal)
+      .then(updated=>{
+        if(controller.signal.aborted)return;
+        setReview(updated);setRefreshing(false);
+        if(window.matchMedia("(max-width: 720px)").matches)setShowBatches(false);
+      })
+      .catch(caught=>{
+        if(controller.signal.aborted)return;
+        setReview(undefined);setRefreshing(false);
+        setBatchError(caught instanceof Error?caught.message:"读取批次失败");
+      });
+    return()=>controller.abort();
+  },[batchId,batchVersion,headers]);
+  async function stage(event:FormEvent){event.preventDefault();setSubmitting(true);setError(undefined);try{if(content.length>900000)throw new Error("账单文本超过单次提交大小");const result=await execute("money.stage_import",{format,source_name:sourceName,content,time_zone:timeZone},"money-import:stage"),batchId=String(result.actual_values.batch_id);resetPreview();setFilter("all");setSource("");refresh(batchId);setContent("");setShowStage(false);onChanged();}catch(caught){setError(caught instanceof Error?caught.message:"导入失败");}finally{setSubmitting(false);}}
+  async function resolve(candidate:MoneyImportCandidate,decision:"confirm"|"ignore",fields:CandidateFields){setSubmitting(true);setError(undefined);try{const built=resolveCandidateCommand(candidate,decision,fields);await execute(built.capability,built.input,`money-import:candidate:${candidate.id}`);refresh();onChanged();}catch(caught){setError(caught instanceof Error?caught.message:"复核失败");}finally{setSubmitting(false);}}
+  async function disableRule(rule:MoneyImportRule){setSubmitting(true);setError(undefined);const built=disableImportRuleCommand(rule);try{await execute(built.capability,built.input,`money-import:rule:${rule.id}`);refresh();}catch(caught){setError(caught instanceof Error?caught.message:"规则更新失败");}finally{setSubmitting(false);}}
   return <section className="import-panel">
     <div className="panel-heading"><h2>账单导入复核</h2>{review&&<span className={`status ${review.batch.status}`}>{review.batch.status==="completed"?"已完成":"待复核"}</span>}</div>
     <div className="import-workspace"><div className="import-batch-list">
@@ -116,21 +121,19 @@ export function MoneyImportPanel({enabled,headers,execute,timeZone,canStage=true
     <label>核对月份<input type="month" value={period} disabled={pending} onChange={event=>{
       const value=event.target.value;
       if(!value)return;
-      ++reviewRequest.current;
-      setReview(undefined);setMonth(undefined);resetPreview();
-      const query=new URLSearchParams(location.search);
-      query.delete("batch");
-      history.replaceState(null,"",`?${query}`);
-      if(onPeriod)onPeriod(value);else setLocalPeriod(value);
+      refresh("");resetPreview();setSource("");setFilter("all");setError(undefined);
+      onPeriod(value);
     }}/></label>{month&&<><span>未确认 {month.totals.unconfirmed} · 疑似重复 {month.totals.duplicates} · 未分类 {month.totals.uncategorized} · 退款待关联 {month.totals.refunds_unlinked}</span><label>来源账号<select value={source} onChange={event=>setSource(event.target.value)}>
       <option value="">全部来源</option>
       {[...new Set(month.batches.map(batch=>[batch.platform,batch.source_account].filter(Boolean).join(" · ")).filter(Boolean))].map(name=><option key={name}>{name}</option>)}
-    </select></label><div className="import-batch-list">{month.batches.filter(batch=>!source||[batch.platform,batch.source_account].filter(Boolean).join(" · ")===source).map(batch=><button type="button" className="secondary" key={batch.id} disabled={pending} aria-pressed={review?.batch.id===batch.id} onClick={()=>{resetPreview();void refresh(batch.id).catch(caught=>setError(caught instanceof Error?caught.message:"读取导入复核失败"));}}>{batch.source_name} · {batch.total} 行 · 待处理 {batch.unconfirmed}</button>)}</div></>}</div></div><div className="import-candidate-pane">
+    </select></label><div className="import-batch-list">{month.batches.filter(batch=>!source||[batch.platform,batch.source_account].filter(Boolean).join(" · ")===source).map(batch=><button type="button" className="secondary" key={batch.id} disabled={pending} aria-pressed={review?.batch.id===batch.id} onClick={()=>{resetPreview();setFilter("all");setError(undefined);refresh(batch.id);}}>{batch.source_name} · {batch.total} 行 · 待处理 {batch.unconfirmed}</button>)}</div></>}</div></div><div className="import-candidate-pane">
     {canStage&&<details className="detail-meta" open={showStage} onToggle={e=>setShowStage(e.currentTarget.open)}><summary>导入新的账单</summary><form className="import-form" onSubmit={stage}><label className="full">选择账单文件
       <input type="file" accept=".csv,.json,.md,.markdown" disabled={pending} onChange={event=>{
         const file=event.currentTarget.files?.[0];if(file)void readFile(file);event.currentTarget.value="";
-      }}/></label><label>格式<select value={format} onChange={event=>setFormat(event.target.value as typeof format)}><option value="csv">CSV</option><option value="json">JSON</option><option value="markdown">Markdown 表格</option></select></label><label>来源名称<input required value={sourceName} onChange={event=>setSourceName(event.target.value)}/></label><label className="full">账单内容<textarea required value={content} onChange={event=>setContent(event.target.value)} placeholder="粘贴平台导出的原始账单内容"/></label><button disabled={pending||readingFile}>{pending?"解析中…":readingFile?"读取文件中…":"生成复核候选"}</button></form></details>}
+      }}/></label><label>格式<select value={format} onChange={event=>setFormat(event.target.value as typeof format)}><option value="csv">CSV</option><option value="json">JSON</option><option value="markdown">Markdown 表格</option></select></label><label>来源名称<input required value={sourceName} onChange={event=>setSourceName(event.target.value)}/></label><label className="full">账单内容<textarea required disabled={readingFile||pending} value={content} onChange={event=>setContent(event.target.value)} placeholder="粘贴平台导出的原始账单内容"/></label><button disabled={pending||readingFile||!content.trim()}>{pending?"解析中…":readingFile?"读取文件中…":"生成复核候选"}</button></form></details>}
     {error&&<p className="inline-error">{error}</p>}
+    {batchError?<p role="alert">{batchError} <button onClick={()=>refresh()}>重新读取批次</button></p>:
+      batchId&&!review&&<p role="status">正在读取批次…</p>}
     {review&&<><div className="import-summary"><b>{review.batch.source_name}</b><span>共 {review.batch.total} · 待确认 {review.batch.pending} · 无效 {review.batch.invalid} · 已确认 {review.batch.confirmed} · 已忽略 {review.batch.ignored}</span></div><div className="panel-actions">{(["all","unconfirmed","duplicates","uncategorized","refunds"] as const).map(value=><button key={value} type="button" className={filter===value?"":"secondary"} disabled={pending} onClick={()=>{setFilter(value);resetPreview();}}>{({all:"全部",unconfirmed:"未确认",duplicates:"疑似重复",uncategorized:"未分类",refunds:"退款待关联"})[value]}</button>)}</div>{canResolve&&eligible.length>0&&<button type="button" className="secondary" disabled={pending}
       onClick={()=>{setPreview(!preview);setSelection(new Map());}}>{preview?"收起批量核对":"选择多笔入账"}</button>}
     {preview&&eligible.length>0&&<section className="import-bulk-preview" aria-label="批量入账预览">
