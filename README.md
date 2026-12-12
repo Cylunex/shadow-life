@@ -22,6 +22,9 @@ The Web dashboard groups upcoming tasks by date. Budgets link to expenses, shopp
 stock, item search includes storage locations, and the library tracks reading by revision.
 See [planning and library workflows](docs/research/planning-and-library-2026-12-12.md) for examples and limits.
 
+The [record calendar, reminders, projects and packing lists](docs/research/recall-and-planning-2026-12-12.md)
+support browsing past days, filtering open work and reusing trip checklists.
+
 See [daily workspace changes](docs/execution/daily-workspaces-2026-10-22.md) and [related project references](docs/research/daily-workspaces-2026-10-22.md).
 
 Travel shows reservations alongside each day's plan, including overnight stays, checkout and arrival days, with explicit booking states.

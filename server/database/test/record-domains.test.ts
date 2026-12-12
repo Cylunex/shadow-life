@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
 import { AssetService, configuredVisionProcessor, processPendingLibrary, visionAvailability, type VisionProcessor } from "../src/index.js";
 import { pgOnly, reviewFixture } from "./review-fixture.js";
 import { sha256Fingerprinter } from "@shadow/kernel";
@@ -51,6 +52,25 @@ test("trip checklist revisions and member visibility follow the shared Executor"
   assert.equal((await f.pool.query("select count(*)::int count from trip_checklist_revisions")).rows[0].count,1);
   await assert.rejects(()=>f.queries.travelWorkspace({...f.context,subjectId:"subject_other"},{trip_id:tripId}),/not found/u);
   assert.equal(first.actual_values.revision,1);
+  const change=(revision:number,state:string)=>f.run("travel.set_checklist",{trip_id:tripId,expected_revision:revision,items:[{id,title:"证件",state}],reason:"反复核对"});
+  assert.equal((await change(2,"skipped")).actual_values.revision,3);
+  assert.equal((await change(3,"needed")).actual_values.revision,4);
+  assert.equal((await change(4,"packed")).actual_values.revision,5);
+  await assert.rejects(()=>change(4,"needed"),/revision/);
+  const snapshots=()=>f.pool.query("select revision,snapshot from trip_checklist_revisions order by revision");
+  const before=(await snapshots()).rows;
+  assert.deepEqual(before.map(row=>row.revision),[1,2,3,4]);
+  // Simulate a current revision colliding with a saved one on the old writer.
+  await f.pool.query("update trip_checklists set revision=2 where trip_id=$1",[tripId]);
+  const fix=await readFile(new URL("../migrations/0082_trip_checklist_revisions.sql",import.meta.url),"utf8");
+  assert.equal((await f.pool.query(fix)).rowCount,1);
+  assert.equal((await f.pool.query(fix)).rowCount,0);
+  assert.deepEqual((await snapshots()).rows,before);
+  const restored=(await f.queries.travelWorkspace(f.context,{trip_id:tripId})).checklist!;
+  assert.equal(restored.revision,5);
+  assert.equal(restored.items[0]?.state,"packed");
+  await assert.rejects(()=>change(2,"skipped"),/revision/);
+  assert.equal((await change(5,"needed")).actual_values.revision,6);
 });
 
 test("vision worker preserves original and writes a correctable sourced revision",pgOnly,async t=>{

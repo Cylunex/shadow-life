@@ -36,3 +36,28 @@ test("project editing preserves invisible links and action sources without grant
   await run("life.save_project",{project_id:id,expected_revision:2,title:"调整",goal:"完成",links:[],reason:"整理关联"});
   assert.deepEqual((await queries.lifeProjects(context,{id})).items[0]!.links,[]);
 });
+
+test("project filters include goals, milestones and open action deadlines before paging",pgOnly,async t=>{
+  const {context,run,queries}=await reviewFixture(t);
+  const on="2026-12-12";
+  for(const [index,due_on] of [null,"2026-12-11",on,"2026-12-13","2026-12-10"].entries()){
+    const project=await run("life.save_project",{title:"旅行"+index,goal:"行李"+index,state:index===3?"paused":"active",
+      milestones:[{title:"核对里程碑"+index,state:"planned"}],links:[]});
+    await run("life.save_action_item",{project_id:project.actual_values.project_id,title:"打包"+index,due_on,state:index===4?"completed":"open"});
+  }
+  const args={query:"打包",action_due:"open",limit:2,on};
+  const page=await queries.lifeProjects(context,args);
+  assert.equal(page.next_offset,2);
+  const next=await queries.lifeProjects(context,{...args,offset:page.next_offset});
+  assert.equal(next.next_offset,undefined);
+  assert.equal(new Set([...page.items,...next.items].map(row=>row.id)).size,4);
+  for(const [action_due,index] of [["undated",0],["overdue",1],["today",2]] as const){
+    const list=await queries.lifeProjects(context,{action_due,on});
+    assert.deepEqual(list.items.map(row=>row.title),["旅行"+index]);
+  }
+  assert.equal((await queries.lifeProjects(context,{query:"行李3",state:"active"})).items.length,0);
+  assert.equal((await queries.lifeProjects(context,{query:"核对里程碑3",state:"paused"})).items.length,1);
+  assert.equal((await queries.lifeProjects(context,{query:"%"})).items.length,0);
+  assert.equal((await queries.lifeProjects({...context,subjectId:"subject_elsewhere"},args)).items.length,0);
+  await assert.rejects(()=>queries.lifeProjects(context,{action_due:"overdue"}));
+});

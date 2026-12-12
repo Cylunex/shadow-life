@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import {testRecallAndPlanning} from "./fixtures/recall-and-planning.mjs";
 import {createRequire} from 'node:module';
 import {randomUUID} from 'node:crypto';
 import {withOfflinePostgres} from './offline-postgres.mjs';
@@ -186,6 +187,7 @@ await withOfflinePostgres(async url=>{
   assert.equal(await week.getByText("12-11",{exact:true}).getAttribute("aria-pressed"),"true");
   assert.ok(await week.evaluate(el=>el.getBoundingClientRect().right<=window.innerWidth));
   await testPlanningLists({page,origin,pool,run,ctx,date});
+  await testRecallAndPlanning({page,origin,pool,run,ctx,date,time_zone});
   assert.deepEqual(errors,[]);
   console.log("Daily accuracy browser regression passed.");
  }finally{if(browser)await browser.close();if(web)await web.close();if(server)await new Promise(resolve=>server.close(resolve));await unitOfWork.close();await rm(cache,{recursive:true,force:true});}

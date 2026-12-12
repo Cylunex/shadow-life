@@ -90,7 +90,7 @@ export interface TransactionStore {
   healthSources(subjectId:string):Promise<unknown>;
   lifeToday(subjectId:string,date:string,timeZone:string,domains:readonly LifeOverviewDomain[],dueOffset?:number):Promise<unknown>;
   dailyRecordCheck(subjectId:string,date:string,timeZone:string,includeDiary?:boolean):Promise<DailyRecordCheckRawData>;
-  lifeTimeline(subjectId:string,domains:readonly LifeOverviewDomain[],options:{view?:"events"|"facts";includePurchase?:boolean;excludeCaptures?:boolean;includeItems?:boolean;includePlans?:boolean;date?:string;timeZone?:string;limit:number;asOf?:string;before?:{at:string;domain:string;kind:string;id:string}}):Promise<{items:readonly LifeTimelineItem[];hasMore:boolean;asOf:string;total:number}>;
+  lifeTimeline(subjectId:string,domains:readonly LifeOverviewDomain[],options:{view?:"events"|"facts";includePurchase?:boolean;excludeCaptures?:boolean;includeItems?:boolean;includePlans?:boolean;date?:string;includeMonth?:boolean;anniversaries?:{dates:readonly string[];limitPerDay:number};timeZone?:string;limit:number;asOf?:string;before?:{at:string;domain:string;kind:string;id:string}}):Promise<{items:readonly LifeTimelineItem[];hasMore:boolean;asOf:string;total:number;days?:Array<{date:string;total:number}>}>;
   lifeDayLinks(subjectId:string,items:readonly LifeTimelineItem[],effects:ReadonlySet<string>):Promise<Record<string,Array<{domain:"meals"|"money"|"travel"|"library"|"items";kind:string;id:string;title:string}>>>;
   lifeSearch(subjectId:string,domains:readonly LifeOverviewDomain[],options:{view?:"events"|"facts";includePurchase?:boolean;query:string;fromOn?:string;toOnExclusive?:string;limit:number;asOf?:string;before?:{on:string;domain:LifeOverviewDomain;kind:string;id:string}}):Promise<{items:readonly import("@shadow/contracts").LifeSearchItem[];hasMore:boolean;asOf:string}>;
   consumptionStatsData(subjectId:string,input:{fromOn:string;toOnExclusive:string;timeZone:string;includeMoney:boolean}):Promise<import("./consumption-stats.js").ConsumptionStatsRawData>;
@@ -123,10 +123,10 @@ export interface TransactionStore {
   agentContextPack(subjectId:string,id:string,threadId?:string):Promise<unknown|undefined>;
   agentContext(subjectId:string,options:import("./agent-context.js").AgentContextReadOptions):Promise<import("./agent-context.js").AgentContextReadData>;
   agentMemories(subjectId:string,category:string|undefined,limit:number):Promise<{items:readonly Record<string,unknown>[];asOf:string}>;
-  notifications(subjectId:string,options:{limit:number;asOf?:string|undefined;before?:{at:string;id:string}|undefined}):Promise<unknown>;
+  notifications(subjectId:string,options:{limit:number;readState?:"read"|"unread";timing?:"due"|"later";asOf?:string|undefined;before?:{at:string;id:string}|undefined}):Promise<unknown>;
   ownedItems(subjectId:string,state:string|undefined,limit:number,visibility:{purchase:boolean;library:boolean;money:boolean},id?:string,query?:string,page?:{offset:number;window?:{kind:"return"|"warranty"|"past";on:string;days:number}}):Promise<unknown>;
   lifeReviews(subjectId:string,limit:number,authorizedDomains:readonly string[],id?:string):Promise<unknown>;
-  lifeProjects(subjectId:string,state:string|undefined,limit:number,authorizedKinds:readonly string[],id?:string):Promise<unknown>;
+  lifeProjects(subjectId:string,state:string|undefined,limit:number,authorizedKinds:readonly string[],id?:string,filter?:{offset:number;query?:string;actionDue?:"open"|"overdue"|"today"|"undated";on?:string}):Promise<unknown>;
   planningAgenda(subjectId:string,input:{openOnly:boolean;offset:number;fromOn:string;toOnExclusive:string;timeZone:string;limit:number;includeProjects:boolean;includeMoney:boolean;includeHealth:boolean}):Promise<{items:readonly PlanningAgendaItem[];truncated:boolean;asOf:string}>;
   mealPlanning(subjectId:string,limit:number,exact?:{kind:"meal_plan"|"shopping_list"|"food_stock_lot";id:string},day?:{date:string;after?:string|undefined},stockOffset?:number):Promise<unknown>;
   purchaseItems(subjectId:string,query:string|undefined,limit:number):Promise<unknown>;

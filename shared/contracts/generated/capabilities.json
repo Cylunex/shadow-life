@@ -85722,7 +85722,7 @@
     },
     "life.day": {
       "name": "life.day",
-      "description": "按用户本地日期分页读取授权的跨领域真实记录和计数。",
+      "description": "按用户本地日期分页读取授权的真实记录。可按 domain 过滤，include_month 返回本月有记录的日期和数量。",
       "possible_effects": [
         "life.meal.read",
         "money.entry.read",
@@ -85738,13 +85738,6 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
-          "view": {
-            "type": "string",
-            "enum": [
-              "events",
-              "facts"
-            ]
-          },
           "date": {
             "type": "string",
             "format": "date",
@@ -85754,6 +85747,28 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 64
+          },
+          "view": {
+            "type": "string",
+            "enum": [
+              "events",
+              "facts"
+            ]
+          },
+          "domain": {
+            "type": "string",
+            "enum": [
+              "meals",
+              "money",
+              "health",
+              "travel",
+              "library",
+              "items",
+              "plans"
+            ]
+          },
+          "include_month": {
+            "type": "boolean"
           },
           "limit": {
             "default": 30,
@@ -85777,13 +85792,6 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
-          "view": {
-            "type": "string",
-            "enum": [
-              "events",
-              "facts"
-            ]
-          },
           "date": {
             "type": "string",
             "format": "date",
@@ -85793,6 +85801,28 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 64
+          },
+          "view": {
+            "type": "string",
+            "enum": [
+              "events",
+              "facts"
+            ]
+          },
+          "domain": {
+            "type": "string",
+            "enum": [
+              "meals",
+              "money",
+              "health",
+              "travel",
+              "library",
+              "items",
+              "plans"
+            ]
+          },
+          "include_month": {
+            "type": "boolean"
           },
           "limit": {
             "default": 30,
@@ -85962,6 +85992,30 @@
             "type": "string",
             "format": "date-time",
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          "month_days": {
+            "maxItems": 31,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string",
+                  "format": "date",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                },
+                "total": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "date",
+                "total"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [
@@ -85978,7 +86032,7 @@
     },
     "life.memories": {
       "name": "life.memories",
-      "description": "从过去五年当日的授权原始记录生成有来源的确定性回忆。",
+      "description": "查看过去五年同日的授权记录，按年返回总数和每年最多 20 条来源，更多可用 life.day 查看。",
       "possible_effects": [
         "life.meal.read",
         "money.entry.read",
@@ -86003,6 +86057,25 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 64
+          },
+          "view": {
+            "type": "string",
+            "enum": [
+              "events",
+              "facts"
+            ]
+          },
+          "domain": {
+            "type": "string",
+            "enum": [
+              "meals",
+              "money",
+              "health",
+              "travel",
+              "library",
+              "items",
+              "plans"
+            ]
           }
         },
         "required": [
@@ -86024,6 +86097,25 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 64
+          },
+          "view": {
+            "type": "string",
+            "enum": [
+              "events",
+              "facts"
+            ]
+          },
+          "domain": {
+            "type": "string",
+            "enum": [
+              "meals",
+              "money",
+              "health",
+              "travel",
+              "library",
+              "items",
+              "plans"
+            ]
           }
         },
         "required": [
@@ -86140,6 +86232,30 @@
             "type": "string",
             "format": "date-time",
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          "days": {
+            "maxItems": 5,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string",
+                  "format": "date",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                },
+                "total": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "date",
+                "total"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [
@@ -110333,7 +110449,7 @@
     },
     "notifications.list": {
       "name": "notifications.list",
-      "description": "稳定分页读取脱敏通知及其静默、关闭、延期或就绪状态。",
+      "description": "分页读取脱敏通知，可按 read_state 和 timing 筛选已读、未读、已到时间或稍后提醒。",
       "possible_effects": [
         "notifications.read"
       ],
@@ -110343,6 +110459,20 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
+          "read_state": {
+            "type": "string",
+            "enum": [
+              "read",
+              "unread"
+            ]
+          },
+          "timing": {
+            "type": "string",
+            "enum": [
+              "due",
+              "later"
+            ]
+          },
           "limit": {
             "default": 50,
             "type": "integer",
@@ -110363,6 +110493,20 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
+          "read_state": {
+            "type": "string",
+            "enum": [
+              "read",
+              "unread"
+            ]
+          },
+          "timing": {
+            "type": "string",
+            "enum": [
+              "due",
+              "later"
+            ]
+          },
           "limit": {
             "default": 50,
             "type": "integer",
@@ -111416,7 +111560,7 @@
     },
     "life.projects": {
       "name": "life.projects",
-      "description": "读取轻量生活项目、里程碑、稳定引用和行动项。",
+      "description": "按 query、项目状态和行动期限筛选生活项目，返回里程碑、可见引用和行动。按今日或逾期筛选需传 on，使用 next_offset 继续。",
       "possible_effects": [
         "life.project.read"
       ],
@@ -111438,6 +111582,30 @@
               "paused",
               "cancelled"
             ]
+          },
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "action_due": {
+            "type": "string",
+            "enum": [
+              "open",
+              "overdue",
+              "today",
+              "undated"
+            ]
+          },
+          "on": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
           },
           "limit": {
             "default": 20,
@@ -111467,6 +111635,30 @@
               "paused",
               "cancelled"
             ]
+          },
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "action_due": {
+            "type": "string",
+            "enum": [
+              "open",
+              "overdue",
+              "today",
+              "undated"
+            ]
+          },
+          "on": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
           },
           "limit": {
             "default": 20,
@@ -111765,6 +111957,11 @@
             "type": "string",
             "format": "date-time",
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          "next_offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
           }
         },
         "required": [

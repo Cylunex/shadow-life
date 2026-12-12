@@ -1347,3 +1347,53 @@ html,body {background:#000;}
 .agenda-entry small { display:block; margin-top:.25rem; }
 .agenda-entry time { font-variant-numeric:tabular-nums; }
 @media(prefers-color-scheme:dark){.budget-balance.over span { color:#ffac90; }}
+
+/* Daily history, inbox and checklists share the current workspace palette. */
+.day-memory,.notice-settings { border-block:1px solid var(--line); padding-block:.9rem; margin-bottom:1rem; min-width:0; }
+.day-memory { scroll-margin-top:5rem; }
+.day-memory>summary,.notice-settings>summary { cursor:pointer; font-weight:650; padding-block:.25rem; }
+.recall-columns { display:grid; grid-template-columns:minmax(260px,.85fr) minmax(0,1.15fr); align-items:start; gap:clamp(.8rem,2.5vw,2.2rem); }
+.recall-nav,.check-progress { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.5rem; margin:.7rem 0; }
+.recall-nav button { padding:.45rem .75rem; min-height:36px; }
+.recall-calendar,.recall-day,.recall-years,.recall-columns>* { min-width:0; overflow-wrap:anywhere; }
+.recall-calendar small,.recall-day small,.recall-years small,.check-progress small { color:var(--muted); }
+.recall-calendar>small { display:block; margin-top:.8rem; }
+.recall-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:clamp(2px,.45vw,6px); text-align:center; font-variant-numeric:tabular-nums; }
+.recall-grid>span { padding:.5rem 0; color:var(--muted); font-size:.85rem; }
+.recall-grid button { display:grid; justify-items:center; gap:1px; min-height:44px; min-width:0; color:var(--text); padding:.35rem 0; background:var(--surface-raised); border:1px solid transparent; border-radius:9px; font-size:.92rem; }
+.recall-grid button[data-level="1"] { background:#203424; }
+.recall-grid button[data-level="2"] { background:#325533; }
+.recall-grid button[data-level="3"] { background:#436838; }
+.recall-grid button[aria-pressed="true"] { border-color:var(--primary); box-shadow:inset 0 0 0 1px var(--primary); }
+.recall-grid button small { color:var(--primary); font-size:.7rem; }
+.recall-grid button:focus-visible,.recall-grid button:hover { outline:2px solid var(--primary); outline-offset:1px; }
+.recall-day>ul,.recall-years .record-list { margin-block:.9rem; }
+.recall-day h4 { margin:.85rem 0 .3rem; }
+.recall-years { border-top:1px solid var(--line); margin-top:1rem; }
+.recall-years .record-list { grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr)); }
+.notification-panel .actions,.trip-checklist .actions,.life-projects .actions { flex-wrap:wrap; }
+.notice-settings fieldset { min-width:0; border:0; margin:0; padding:0; }
+.notice-settings .notice-preferences { margin-bottom:.8rem; }
+.notification-panel>ul>li,.trip-checklist>ul>li { display:flex; flex-wrap:wrap; gap:.75rem; padding:.85rem 0; align-items:center; justify-content:space-between; border-top:1px solid var(--line); }
+.notification-panel>ul>li>div:first-child,.trip-checklist>ul>li>div:first-child { flex:1 1 200px; min-width:0; overflow-wrap:anywhere; }
+.notification-panel .notice-unread { font-size:.78rem; color:var(--primary); margin-right:.55rem; }
+.notification-panel a { color:var(--primary); }
+.notice-snooze { display:flex; align-items:end; flex-wrap:wrap; gap:.6rem; flex-basis:100%; }
+.notice-snooze label { min-width:0; margin:0; }
+.trip-checklist>ul { list-style:none; padding:0; }
+.trip-checklist label.checkbox-row { margin:0; }
+.trip-checklist>ul>li>form { flex-basis:100%; min-width:0; }
+.check-progress progress { flex:1 1 110px; max-width:100%; height:.6rem; accent-color:var(--primary); }
+@media(max-width:780px){.recall-columns { grid-template-columns:minmax(0,1fr); }.day-memory .attention-toolbar label { flex-basis:120px; }}
+.notification-panel label,.trip-checklist label,.day-memory label,.life-projects .attention-toolbar label { color:var(--text); }
+.notification-panel small,.notification-panel li>div>span,.notification-panel .notice-preferences small,.trip-checklist small { color:var(--muted); }
+.notification-panel>ul>li>div:first-child { align-content:start; justify-items:start; text-align:left; gap:6px; }
+.notification-panel .notice-settings .checkbox-row { display:flex; align-items:center; gap:.65rem; margin-bottom:.8rem; }
+.notification-panel .checkbox-row input,.trip-checklist .checkbox-row input { width:18px; height:18px; accent-color:var(--primary); }
+.notification-panel .actions { align-items:center; }
+.trip-checklist .actions button { min-height:44px; padding:8px 12px; }
+@media(max-width:560px){
+  .notification-panel>ul>li { align-items:stretch; flex-direction:column; }
+  .notification-panel>ul>li>div:first-child,.notice-snooze { flex-basis:auto; }
+}
+.notification-panel .panel-heading>.text-button { width:auto; justify-content:center; }

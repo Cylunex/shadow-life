@@ -20,10 +20,15 @@ test("CLI search, paging and reading filters reach the query service intact",asy
   const inputs:unknown[]=[];
   const read=async(_ctx:unknown,input:unknown)=>{inputs.push(input);return {};};
   const app=createApp({unitOfWork:{ensurePrincipal:async()=>undefined,pool:{query:async()=>({rows:[]})}},
-    executor:{},queries:{ownedItems:read,mealPlanning:read,planningAgenda:read,
+    executor:{},queries:{ownedItems:read,mealPlanning:read,planningAgenda:read,lifeProjects:read,lifeDay:read,lifeMemories:read,lifeSearch:read,notifications:read,
       listDomain:(_ctx:unknown,_domain:unknown,input:unknown)=>read(_ctx,input)},
     developmentAuth:true} as unknown as Parameters<typeof createApp>[0]);
   const filters={
+    "life.day":{date:"2026-12-12",time_zone:"Asia/Shanghai",domain:"meals",view:"events",include_month:true,limit:30},
+    "life.memories":{date:"2026-12-12",time_zone:"Asia/Shanghai",domain:"health",view:"facts"},
+    "life.search":{q:"运动",view:"events",limit:30},
+    "life.projects":{query:"打包",action_due:"overdue",on:"2026-12-12",state:"active",offset:20,limit:20},
+    "notifications.list":{read_state:"unread",timing:"due",limit:20},
     "life.owned_items":{query:"书房 & 100%",deadline:"warranty",offset:100,time_zone:"Asia/Shanghai",limit:5},
     "life.meal_planning":{stock_offset:200,time_zone:"Asia/Shanghai",limit:1},
     "life.planning_agenda":{from_on:"2026-12-12",to_on_exclusive:"2026-12-19",time_zone:"Asia/Shanghai",view:"open",offset:20,limit:20},

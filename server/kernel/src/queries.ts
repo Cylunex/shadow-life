@@ -71,7 +71,7 @@ type Cursor={domain:Domain;query:string;filter?:string;on?:string;at:string;kind
 type LifeRecordSection="meal"|"purchase"|"money"|"sources";
 type TimelineCursor={domains:string;at:string;domain:string;kind:string;id:string;as_of:string};
 type SearchCursor={signature:string;on:string;domain:LifeOverviewDomain;kind:string;id:string;as_of:string};
-type NotificationCursor={at:string;id:string;as_of:string};
+type NotificationCursor={at:string;id:string;as_of:string;filter?:string};
 type MealCursor={on:string;at:string;id:string;as_of:string;occurred_on?:string};
 const overviewEffects:Record<LifeOverviewDomain,string>={meals:"life.meal.read",money:"money.entry.read",health:"health.measurement.read",travel:"travel.trip.read",library:"library.item.read"};
 function objectEffect(kind:string):string{return kind==="meal"||kind==="purchase"?"life.meal.read":kind==="money_entry"?"money.entry.read":kind==="health_measurement"||kind==="health_workout"?"health.measurement.read":kind==="trip"?"travel.trip.read":"library.item.read";}
@@ -406,24 +406,59 @@ export class QueryService {
     const next=page.hasMore&&last?Buffer.from(JSON.stringify({domains:signature,at:last.happened_at,domain:last.domain,kind:last.kind,id:last.id,as_of:page.asOf} satisfies TimelineCursor)).toString("base64url"):null;
     return lifeTimelineResultSchema.parse({items:page.items,next_cursor:next,as_of:page.asOf});
   }
+  private historyScope(context:RequestContext,domain?:LifeOverviewDomain|"items"|"plans"){
+    const available=this.overviewDomains(context);
+    const authorized:Array<LifeOverviewDomain|"items"|"plans">=[...available];
+    if(context.effects.has("life.item.read"))authorized.push("items");
+    if(context.effects.has("life.project.read"))authorized.push("plans");
+    if(domain&&!authorized.includes(domain)){
+      throw permissionDenied(domain==="items"?"life.item.read":domain==="plans"?"life.project.read":overviewEffects[domain]);
+    }
+    const selected=domain?[domain]:authorized;
+    return {authorized,domains:available.filter(value=>selected.includes(value)),flags:{
+      includePurchase:context.effects.has("life.meal.read"),
+      includeItems:selected.includes("items"),includePlans:selected.includes("plans")
+    }};
+  }
   async lifeDay(context:RequestContext,input:unknown){
-    const parsed=lifeDayInputSchema.parse(input),domains=this.overviewDomains(context);
-    const signature=`${parsed.date}|${parsed.time_zone}|${parsed.view??"facts"}|${domains.join(",")}|${context.effects.has("life.item.read")}|${context.effects.has("life.project.read")}`;
+    const parsed=lifeDayInputSchema.parse(input),{authorized,domains,flags}=this.historyScope(context,parsed.domain);
+    const signature=`${parsed.date}|${parsed.time_zone}|${parsed.view??"facts"}|${domains.join(",")}|${flags.includeItems}|${flags.includePlans}`+
+      (parsed.domain?`|${parsed.domain}|${flags.includePurchase}`:"");
     let before:{signature:string;at:string;domain:string;kind:string;id:string;as_of:string}|undefined;
-    if(parsed.cursor){try{before=JSON.parse(Buffer.from(parsed.cursor,"base64url").toString("utf8"));}catch{throw invalidInput("day cursor is invalid",["cursor"]);}if(!before||before.signature!==signature||!before.at||!before.domain||!before.kind||!before.id||!before.as_of)throw invalidInput("day cursor does not match this query",["cursor"]);}
-    const {page,links}=await this.unitOfWork.read(async store=>{const page=await store.lifeTimeline(context.subjectId,domains,{...(parsed.view?{view:parsed.view}:{}),limit:parsed.limit,date:parsed.date,timeZone:parsed.time_zone,includePurchase:context.effects.has("life.meal.read"),includeItems:context.effects.has("life.item.read"),includePlans:context.effects.has("life.project.read"),...(before?{asOf:before.as_of,before:{at:before.at,domain:before.domain,kind:before.kind,id:before.id}}:{})});return{page,links:await store.lifeDayLinks(context.subjectId,page.items,context.effects)};});
-    const last=page.items.at(-1),next=page.hasMore&&last?Buffer.from(JSON.stringify({signature,at:last.happened_at,domain:last.domain,kind:last.kind,id:last.id,as_of:page.asOf})).toString("base64url"):null;
-    return lifeDayResultSchema.parse({date:parsed.date,time_zone:parsed.time_zone,authorized_domains:[...domains,...(context.effects.has("life.item.read")?["items"]:[]),...(context.effects.has("life.project.read")?["plans"]:[])],items:page.items.map(item=>({...item,related:links[`${item.domain}:${item.id}`]??[]})),total:page.total,next_cursor:next,as_of:page.asOf});
+    if(parsed.cursor){
+      try{before=JSON.parse(Buffer.from(parsed.cursor,"base64url").toString("utf8"));}
+      catch{throw invalidInput("day cursor is invalid",["cursor"]);}
+      if(!before||before.signature!==signature||!before.at||!before.domain||!before.kind||!before.id||!before.as_of)
+        throw invalidInput("day cursor does not match this query",["cursor"]);
+    }
+    const {page,links}=await this.unitOfWork.read(async store=>{
+      const page=await store.lifeTimeline(context.subjectId,domains,{
+        ...flags,view:parsed.view??"facts",limit:parsed.limit,date:parsed.date,timeZone:parsed.time_zone,
+        includeMonth:parsed.include_month??false,
+        ...(before?{asOf:before.as_of,before:{at:before.at,domain:before.domain,kind:before.kind,id:before.id}}:{})
+      });
+      return {page,links:await store.lifeDayLinks(context.subjectId,page.items,context.effects)};
+    });
+    const last=page.items.at(-1),next=page.hasMore&&last?Buffer.from(JSON.stringify({
+      signature,at:last.happened_at,domain:last.domain,kind:last.kind,id:last.id,as_of:page.asOf
+    })).toString("base64url"):null;
+    return lifeDayResultSchema.parse({date:parsed.date,time_zone:parsed.time_zone,authorized_domains:authorized,
+      items:page.items.map(item=>({...item,related:links[`${item.domain}:${item.id}`]??[]})),total:page.total,
+      next_cursor:next,as_of:page.asOf,...(parsed.include_month?{month_days:page.days??[]}:{})});
   }
   async lifeMemories(context:RequestContext,input:unknown){
-    const parsed=lifeMemoriesInputSchema.parse(input),domains=this.overviewDomains(context),year=Number(parsed.date.slice(0,4)),suffix=parsed.date.slice(4);
-    const groups=await Promise.all(Array.from({length:5},(_,index)=>index+1).map(async yearsAgo=>{
-      const day=`${year-yearsAgo}${suffix}`;
-      if(Number.isNaN(Date.parse(`${day}T12:00:00Z`))||new Date(`${day}T12:00:00Z`).toISOString().slice(0,10)!==day)return [];
-      const page=await this.unitOfWork.read(store=>store.lifeTimeline(context.subjectId,domains,{limit:20,date:day,timeZone:parsed.time_zone,includePurchase:context.effects.has("life.meal.read"),includeItems:context.effects.has("life.item.read"),includePlans:context.effects.has("life.project.read")}));
-      return page.items.map(item=>({...item,years_ago:yearsAgo}));
+    const parsed=lifeMemoriesInputSchema.parse(input),{authorized,domains,flags}=this.historyScope(context,parsed.domain);
+    const year=Number(parsed.date.slice(0,4)),memoryDates:string[]=[];
+    for(let ago=1;ago<=5&&year>ago;ago++){
+      const date=String(year-ago).padStart(4,"0")+parsed.date.slice(4);
+      if(lifeMemoriesInputSchema.shape.date.safeParse(date).success)memoryDates.push(date);
+    }
+    const page=await this.unitOfWork.read(store=>store.lifeTimeline(context.subjectId,domains,{
+      ...flags,view:parsed.view??"facts",anniversaries:{dates:memoryDates,limitPerDay:20},timeZone:parsed.time_zone,limit:100
     }));
-    return lifeMemoriesResultSchema.parse({date:parsed.date,time_zone:parsed.time_zone,authorized_domains:[...domains,...(context.effects.has("life.item.read")?["items"]:[]),...(context.effects.has("life.project.read")?["plans"]:[])],items:groups.flat().slice(0,100),as_of:new Date().toISOString()});
+    return lifeMemoriesResultSchema.parse({date:parsed.date,time_zone:parsed.time_zone,authorized_domains:authorized,
+      items:page.items.map(item=>({...item,years_ago:year-Number(item.happened_on!.slice(0,4))})),
+      days:page.days??[],as_of:page.asOf});
   }
   async lifeSearch(context:RequestContext,input:unknown){
     const parsed=lifeSearchInputSchema.safeParse(input);if(!parsed.success)throw invalidInput("search query is invalid",parsed.error.issues.map(issue=>issue.path.join(".")));
@@ -669,10 +704,12 @@ export class QueryService {
   async notifications(context:RequestContext,input:unknown={}){
     if(!context.effects.has("notifications.read"))throw permissionDenied("notifications.read");
     const parsed=notificationsInputSchema.safeParse(input);if(!parsed.success)throw invalidInput("notification query is invalid",parsed.error.issues.map(issue=>issue.path.join(".")));
+    const {read_state:readState,timing}=parsed.data;
+    const filter=readState||timing?JSON.stringify([readState,timing]):undefined;
     let before:NotificationCursor|undefined;
-    if(parsed.data.cursor){try{before=JSON.parse(Buffer.from(parsed.data.cursor,"base64url").toString("utf8")) as NotificationCursor;}catch{throw invalidInput("notification cursor is invalid",["cursor"]);}if(!before.at||!before.id||!before.as_of)throw invalidInput("notification cursor is invalid",["cursor"]);}
-    const page=await this.unitOfWork.read(store=>store.notifications(context.subjectId,{limit:parsed.data.limit,...(before?{asOf:before.as_of,before:{at:before.at,id:before.id}}:{})})) as {items:Array<Record<string,unknown>&{id:string;_page_at:string}>;hasMore:boolean;preferences:unknown;asOf:string};
-    const last=page.items.at(-1),next=page.hasMore&&last?Buffer.from(JSON.stringify({at:last._page_at,id:last.id,as_of:page.asOf} satisfies NotificationCursor)).toString("base64url"):null,items=page.items.map(({_page_at,_source_type,_source_id,_library_item_id,_due_on,...item})=>{
+    if(parsed.data.cursor){try{before=JSON.parse(Buffer.from(parsed.data.cursor,"base64url").toString("utf8")) as NotificationCursor;}catch{throw invalidInput("notification cursor is invalid",["cursor"]);}if(!before||before.filter!==filter||!before.at||!before.id||!before.as_of)throw invalidInput("notification cursor is invalid",["cursor"]);}
+    const page=await this.unitOfWork.read(store=>store.notifications(context.subjectId,{limit:parsed.data.limit,...(readState?{readState}:{}),...(timing?{timing}:{}),...(before?{asOf:before.as_of,before:{at:before.at,id:before.id}}:{})})) as {items:Array<Record<string,unknown>&{id:string;_page_at:string}>;hasMore:boolean;preferences:unknown;asOf:string};
+    const last=page.items.at(-1),next=page.hasMore&&last?Buffer.from(JSON.stringify({at:last._page_at,id:last.id,as_of:page.asOf,...(filter?{filter}:{})} satisfies NotificationCursor)).toString("base64url"):null,items=page.items.map(({_page_at,_source_type,_source_id,_library_item_id,_due_on,...item})=>{
       const money=context.effects.has("money.entry.read"),library=context.effects.has("library.item.read");
       const target=_source_type==="library_processing_job"&&library&&typeof _library_item_id==="string"?{kind:"library_item",id:_library_item_id,on:null}:
         (_source_type==="recurring_occurrence"||_source_type==="use_cycle")&&money&&typeof _source_id==="string"?{kind:_source_type,id:_source_id,on:typeof _due_on==="string"?_due_on:null}:null;
@@ -693,7 +730,13 @@ export class QueryService {
     const items=raw.items.slice(0,parsed.data.limit);
     return ownedItemsResultSchema.parse({...raw,items,truncated:raw.items.length>parsed.data.limit,attention:buildItemAttention(items,raw.as_of,time_zone,on)});}
   async lifeReviews(context:RequestContext,input:unknown={}){if(!context.effects.has("life.review.read"))throw permissionDenied("life.review.read");const parsed=lifeReviewsInputSchema.safeParse(input);if(!parsed.success)throw invalidInput("life review query is invalid",parsed.error.issues.map(issue=>issue.path.join(".")));const effects={money:"money.entry.read",meals:"life.meal.read",health:"health.measurement.read",items:"life.item.read",library:"library.item.read"} as const,authorized=Object.entries(effects).filter(([,effect])=>context.effects.has(effect)).map(([domain])=>domain);return lifeReviewsResultSchema.parse(await this.unitOfWork.read(store=>store.lifeReviews(context.subjectId,parsed.data.limit,authorized,parsed.data.id)));}
-  async lifeProjects(context:RequestContext,input:unknown={}){if(!context.effects.has("life.project.read"))throw permissionDenied("life.project.read");const parsed=lifeProjectsInputSchema.safeParse(input);if(!parsed.success)throw invalidInput("life project query is invalid",parsed.error.issues.map(issue=>issue.path.join(".")));const effects={trip:"travel.trip.read",health_plan:"health.measurement.read",recurring_plan:"money.entry.read",owned_item:"life.item.read",library_item:"library.item.read",money_entry:"money.entry.read",meal:"life.meal.read",recipe:"life.meal.read"} as const,kinds=Object.entries(effects).filter(([,effect])=>context.effects.has(effect)).map(([kind])=>kind);return lifeProjectsResultSchema.parse(await this.unitOfWork.read(store=>store.lifeProjects(context.subjectId,parsed.data.state,parsed.data.limit,kinds,parsed.data.id)));}
+  async lifeProjects(context:RequestContext,input:unknown={}){if(!context.effects.has("life.project.read"))throw permissionDenied("life.project.read");const parsed=lifeProjectsInputSchema.safeParse(input);if(!parsed.success)throw invalidInput("life project query is invalid",parsed.error.issues.map(issue=>issue.path.join(".")));const effects={trip:"travel.trip.read",health_plan:"health.measurement.read",recurring_plan:"money.entry.read",owned_item:"life.item.read",library_item:"library.item.read",money_entry:"money.entry.read",meal:"life.meal.read",recipe:"life.meal.read"} as const,kinds=Object.entries(effects).filter(([,effect])=>context.effects.has(effect)).map(([kind])=>kind);
+    const {offset=0,query,action_due,on,id,state,limit}=parsed.data;
+    const result=lifeProjectsResultSchema.parse(await this.unitOfWork.read(store=>store.lifeProjects(context.subjectId,state,limit+1,kinds,id,{
+      offset,...(query?{query}:{}),...(action_due?{actionDue:action_due}:{}),...(on?{on}:{})
+    })));
+    return {...result,items:result.items.slice(0,limit),...(result.items.length>limit?{next_offset:offset+limit}:{})};
+  }
   async planningAgenda(context:RequestContext,input:unknown){const parsed=planningAgendaInputSchema.safeParse(input);if(!parsed.success)throw invalidInput("planning agenda query is invalid",parsed.error.issues.map(issue=>issue.path.join(".")));const visibility={includeProjects:context.effects.has("life.project.read"),includeMoney:context.effects.has("money.entry.read"),includeHealth:context.effects.has("health.measurement.read")};if(!Object.values(visibility).some(Boolean))throw permissionDenied("life.project.read");const value=await this.unitOfWork.read(store=>store.planningAgenda(context.subjectId,{openOnly:parsed.data.view==="open",offset:parsed.data.offset??0,fromOn:parsed.data.from_on,toOnExclusive:parsed.data.to_on_exclusive,timeZone:parsed.data.time_zone,limit:parsed.data.limit,...visibility}));return planningAgendaResultSchema.parse({from_on:parsed.data.from_on,to_on_exclusive:parsed.data.to_on_exclusive,time_zone:parsed.data.time_zone,items:value.items,truncated:value.truncated,as_of:value.asOf});}
   async kitchenRecord(context:RequestContext,input:unknown) {
     const parsed=kitchenRecordInputSchema.safeParse(input);
