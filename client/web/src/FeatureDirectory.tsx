@@ -49,21 +49,18 @@ export function FeatureDirectory({open,identityKey,capabilities,headers,onOpen,o
   const [filter,setFilter]=useState(empty);
   const {q:query,types,from,to}=filter;
   const [records,setRecords]=useState<ReturnType<typeof lifeSearchResultSchema.parse>["items"]>([]);
-  const [page,setPage]=useState({cursor:""});
   const [next,setNext]=useState<string|null>(null);
-  const [status,setStatus]=useState(""),[saveError,setSaveError]=useState("");
-  const [busy,setBusy]=useState(false),[failed,setFailed]=useState(false);
+  const [state,setState]=useState<"pending"|"ready"|"failed">("ready");
+  const [saveError,setSaveError]=useState("");
   const sheet=useRef<HTMLElement>(null),scroll=useRef(0);
   const allowed=capabilities.has("life.search");
-  const today=new Intl.DateTimeFormat("en-CA").format(new Date());
-  const ranges=quickPeriods(today);
-  const visibleDomains=Object.entries(domains).filter(([key])=>!key||capabilities.has(readCapability[key]!));
   const active=Boolean(query.trim()||from||to);
-  const invalid=types&&!visibleDomains.some(([key])=>key===types)?"当前没有该领域的读取权限。":
-    (from&&from<"0001-01-01"||to&&to<"0001-01-01")?"请选择有效的日期。":(!query.trim()&&(!from||!to))?"只按日期查找时，请选择开始和结束日期。":
+  const invalid=types&&!capabilities.has(readCapability[types]!)?"当前没有该领域的读取权限。":
+    [from,to].some(day=>day&&(day.length!==10||day<"0001-01-01"))?"请选择有效的日期。":(!query.trim()&&(!from||!to))?"只按日期查找时，请选择开始和结束日期。":
     from&&to&&from>to?"结束日期不能早于开始日期。":to==="9999-12-31"?"结束日期过大。":"";
+  const busy=allowed&&active&&!invalid&&state==="pending";
   function change(patch:Partial<Filter>){
-    setFilter({...filter,...patch});setPage({cursor:""});setRecords([]);setNext(null);setFailed(false);setStatus("");setBusy(false);
+    setFilter({...filter,...patch});setRecords([]);setNext(null);setState("pending");
     scroll.current=0;
   }
   function save(values:Filter[]){
@@ -71,33 +68,35 @@ export function FeatureDirectory({open,identityKey,capabilities,headers,onOpen,o
     catch{setSaveError("浏览器无法保存筛选。");}
   }
   useEffect(()=>{
-    if(!allowed||!active||invalid)return;
+    if(!open||!busy)return;
     const controller=new AbortController();
-    setBusy(true);setFailed(false);setStatus("正在查找相关记录…");
     const params=new URLSearchParams({q:query.trim(),limit:"10"});
     if(types)params.set("types",types);
     if(from)params.set("from_on",from);
     if(to)params.set("to_on_exclusive",offsetDate(to,1));
-    if(page.cursor)params.set("cursor",page.cursor);
+    if(next)params.set("cursor",next);
     const timer=setTimeout(()=>{
       void fetch("/api/search?"+params,{headers,signal:controller.signal}).then(async response=>{
         if(!response.ok)throw new Error();
         const data=lifeSearchResultSchema.parse(await response.json());
         if(controller.signal.aborted)return;
-        if(data.next_cursor===page.cursor)throw new Error();
-        setRecords(prev=>page.cursor?[...prev,...data.items]:data.items);
-        setNext(data.next_cursor);setStatus(page.cursor||data.items.length?"":"没有匹配的生活记录");
-      }).catch(()=>{if(!controller.signal.aborted){setStatus("暂时无法查找记录，功能入口仍可使用");setFailed(true);}})
-        .finally(()=>{if(!controller.signal.aborted)setBusy(false);});
-    },page.cursor?0:250);
+        if(data.next_cursor===(next??""))throw new Error();
+        setRecords(prev=>next?[...prev,...data.items]:data.items);
+        setNext(data.next_cursor);setState("ready");
+      }).catch(()=>{if(!controller.signal.aborted)setState("failed");});
+    },next?0:250);
     return()=>{controller.abort();clearTimeout(timer);};
-  },[page,filter,headers,allowed]);
+  },[open,busy,next,filter,headers]);
   useEffect(()=>{
     if(!open)return;
     const frame=requestAnimationFrame(()=>{if(sheet.current)sheet.current.scrollTop=scroll.current;});
     return()=>cancelAnimationFrame(frame);
   },[open]);
   if(!open)return null;
+  const today=new Intl.DateTimeFormat("en-CA").format(new Date());
+  const ranges=quickPeriods(today);
+  const visibleDomains=Object.entries(domains).filter(([key])=>!key||capabilities.has(readCapability[key]!));
+  const status=busy?"正在查找相关记录…":state==="failed"?"暂时无法查找记录，功能入口仍可使用":records.length?"":"没有匹配的生活记录";
   const shown=entries.filter(entry=>capabilities.has(entry.permission)&&(entry.title+" "+entry.words+" "+entry.group).toLowerCase().includes(query.trim().toLowerCase()))
     .map(entry=>entry.permission==="life.day"?{...entry,href:"?tab=record&section=timeline&recall_on="+today+"#record-calendar"}:entry);
   return <div className="quick-layer" role="dialog" aria-modal="true" aria-label="全部功能">
@@ -114,7 +113,7 @@ export function FeatureDirectory({open,identityKey,capabilities,headers,onOpen,o
           <label>开始日期<input type="date" value={from} max={to} onChange={e=>change({from:e.target.value})}/></label>
           <label>结束日期<input type="date" value={to} min={from} onChange={e=>change({to:e.target.value})}/></label>
           <button className="secondary" onClick={()=>change(empty)}>清空筛选</button>
-          <button disabled={!active||!identityKey||!!invalid||saved.length>=10||saved.some(f=>JSON.stringify(f)===JSON.stringify(filter))} onClick={()=>save([filter,...saved])}>在本机保存筛选（含关键词）</button>
+          <button disabled={!active||!identityKey||!!invalid||saved.length>=10||saved.some(f=>f.q===query&&f.types===types&&f.from===from&&f.to===to)} onClick={()=>save([filter,...saved])}>在本机保存筛选（含关键词）</button>
           {saved.map((f,i)=><div className="full" key={i}><button className="secondary" onClick={()=>change(f)}>{[domains[f.types],f.q,f.from,f.to].filter(Boolean).join(" · ")}</button>
             <button onClick={()=>save(saved.filter(v=>v!==f))}>移除筛选</button></div>)}
           {saveError&&<p role="alert">{saveError}</p>}
@@ -132,7 +131,7 @@ export function FeatureDirectory({open,identityKey,capabilities,headers,onOpen,o
           {record.supporting&&record.supporting!==record.title&&<span><Matches value={record.supporting} query={query}/></span>}
         </a>;
       })}
-        {failed?<button onClick={()=>setPage({...page})}>重新查找</button>:next&&<button disabled={busy} onClick={()=>setPage({cursor:next})}>加载更多记录</button>}
+        {(state==="failed"||next)&&<button disabled={busy} onClick={()=>setState("pending")}>{state==="failed"?"重新查找":"加载更多记录"}</button>}
       </section>}
       {shown.map(entry=>entry.href
         ?<a className="feature-result" key={entry.title} href={entry.href} onClick={onClose}><b>{entry.title}</b><small>{entry.group} ›</small></a>

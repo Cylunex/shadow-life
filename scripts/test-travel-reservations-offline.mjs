@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {createRequire} from 'node:module';
+import { startOfflineWeb } from './offline-web.mjs';
 import {mkdir,mkdtemp,writeFile} from 'node:fs/promises';
 import {resolve,join} from 'node:path';
 import {tmpdir} from 'node:os';
@@ -10,14 +10,10 @@ const {PostgresUnitOfWork,migrate}=await import(`${root}/server/database/src/ind
 const {CommandExecutor,QueryService,sha256Fingerprinter,systemClock,uuidIds}=await import(`${root}/server/kernel/src/index.ts`);
 const {capabilityRegistry}=await import(`${root}/shared/contracts/src/index.ts`);
 const {createApp}=await import(`${root}/server/api/src/app.ts`);
-const require=createRequire(`${root}/server/api/package.json`),{serve}=require('@hono/node-server');
-const webRequire=createRequire(`${root}/client/web/package.json`),{createServer}=await import(webRequire.resolve('vite'));
-const {default:react}=await import(webRequire.resolve('@vitejs/plugin-react'));
-const {chromium}=await import('playwright');
 const output=process.env.SHADOW_WEB_TEST_ARTIFACTS??await mkdtemp(join(tmpdir(),'life-travel-reservations-'));await mkdir(output,{recursive:true});
 await withOfflinePostgres(async url=>{
   const unitOfWork=new PostgresUnitOfWork({connectionString:url}),pool=unitOfWork.pool;
-  let browser,web,server,debugPage;
+  let web,debugPage;
   try{
     await migrate(pool);await pool.query("update write_epochs set stage='life',epoch=epoch+1");await unitOfWork.ensurePrincipal('subject_example');
     const executor=new CommandExecutor({unitOfWork,ids:uuidIds,clock:systemClock,fingerprinter:sha256Fingerprinter}),queries=new QueryService(unitOfWork);
@@ -37,9 +33,8 @@ await withOfflinePostgres(async url=>{
     await run('travel.add_reservation',{trip_id:otherId,title:'另一旅程专属预订',reservation_type:'activity',state:'pending',visibility:'private'});
     await run('travel.set_day_plan',{trip_id:tripId,plan_date:'2026-10-28',items:[{title:'西湖散步',starts_at:'2026-10-28T01:00:00Z'},{title:'杭州东站',starts_at:'2026-10-28T10:00:00Z'}]});
     const app=createApp({unitOfWork,executor,queries,developmentAuth:true});
-    server=serve({fetch:app.fetch,hostname:'127.0.0.1',port:0});await new Promise(resolve=>server.listening?resolve():server.once('listening',resolve));
-    web=await createServer({root:`${root}/client/web`,configFile:false,envFile:false,plugins:[react()],define:{__SHADOW_AMAP_CONFIG__:'null',__SHADOW_GOOGLE_MAPS_KEY__:'""'},server:{host:'127.0.0.1',port:0,proxy:{'/api':{target:`http://127.0.0.1:${server.address().port}`}}}});await web.listen();const origin=web.resolvedUrls.local[0];
-    browser=await chromium.launch({headless:true,...(process.env.SHADOW_TEST_BROWSER_EXECUTABLE?{executablePath:process.env.SHADOW_TEST_BROWSER_EXECUTABLE}:{}),args:['--disable-background-networking']});
+    web = await startOfflineWeb(app);
+    const { browser, origin } = web;
     const context=await browser.newContext({viewport:{width:1440,height:1000},timezoneId:'Asia/Shanghai'}),page=await context.newPage(),errors=[],external=[];
     debugPage=page;page.setDefaultTimeout(15000);
     page.on('pageerror',error=>errors.push(error.message));
@@ -124,5 +119,5 @@ await withOfflinePostgres(async url=>{
     console.log('PASS reservation void updates the original revision and refreshes the trip');
     assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
     await writeFile(`${output}/result.json`,JSON.stringify({passed:true,pageErrors:errors,externalRequests:external},null,2));console.log(`Browser artifacts: ${output}`);
-  }catch(error){if(debugPage){await debugPage.screenshot({path:`${output}/failure.png`,fullPage:true}).catch(()=>{});await writeFile(`${output}/failure.html`,await debugPage.content()).catch(()=>{});console.log(`Failure artifacts: ${output}`);}throw error;}finally{if(browser)await browser.close();if(web)await web.close();if(server)await new Promise(resolve=>server.close(resolve));await unitOfWork.close();}
+  }catch(error){if(debugPage){await debugPage.screenshot({path:`${output}/failure.png`,fullPage:true}).catch(()=>{});await writeFile(`${output}/failure.html`,await debugPage.content()).catch(()=>{});console.log(`Failure artifacts: ${output}`);}throw error;}finally{await web?.close();await unitOfWork.close();}
 });

@@ -120,8 +120,9 @@ Keep 的健身记录工具支持记录力量训练的组数、重量和次数。
 ## 接口与兼容
 
 复用 `health.set_plan`、`health.records`、`health.record_workout`，不增加旁路写入。
-`health.records` 的 `workout_plan` 摘要新增可选 `workout_plan: {schedule, detail}`，支持按 `query: "workout_plan"` 分页读取全部计划。
-HTTP 对应 `/api/health?q=workout_plan&limit=100`；继续使用返回的游标，不依赖最近健康记录的第一页。
+`health.records` 的 `workout_plan` 摘要新增可选 `workout_plan: {schedule, detail}`，支持按 `item_types: ["workout_plan"]` 分页读取全部计划。
+训练历史用 `item_types: ["workout_session"]` 精确查找有效记录。旧版 `query` 仍可用于文本搜索。
+HTTP 请求使用 `/api/health?item_types=workout_plan&limit=100`，按返回的游标继续读取计划。
 
 计划的 `detail.workout_menu` 使用版本 1，包含 `priorities`、`days`、`exercises`。
 实际训练的 `detail.strength_session` 使用版本 1，包含 `focus` 与 `exercises: [{exercise, sets}]`；

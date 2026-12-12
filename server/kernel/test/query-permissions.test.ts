@@ -74,3 +74,52 @@ test("owned item details and stored reviews are trimmed by current read effects"
 test("project links are filtered and D2 workspaces authorize before storage",async()=>{let projectKinds:readonly string[]=[],projectId:string|undefined,mealReads=0,foreignReads=0,includeTrip:unknown;const store={lifeProjects:async(_subject:string,_state:string|undefined,_limit:number,kinds:readonly string[],id?:string)=>{projectKinds=kinds;projectId=id;return{items:[],as_of:"2026-09-10T00:00:00Z"};},mealPlanning:async()=>{mealReads++;return{meal_plans:[],shopping_lists:[],stock_lots:[],stock_truncated:false,as_of:"2026-09-10T00:00:00Z"};},foreignEntries:async(_subject:string,_trip:string|undefined,_limit:number,visible:boolean)=>{foreignReads++;includeTrip=visible;return{items:[],as_of:"2026-09-10T00:00:00Z"};}} as unknown as TransactionStore,unit={read:async<T>(work:(value:TransactionStore)=>Promise<T>)=>work(store)} as unknown as UnitOfWork,queries=new QueryService(unit);await queries.lifeProjects(context(["life.project.read","life.item.read","library.item.read"]),{id:"life_project_12345678"});assert.deepEqual(projectKinds,["owned_item","library_item"]);assert.equal(projectId,"life_project_12345678");await assert.rejects(()=>queries.mealPlanning(context([]),{}),(error:unknown)=>(error as {detail?:{code?:string}}).detail?.code==="permission_denied");await assert.rejects(()=>queries.foreignEntries(context([]),{}),(error:unknown)=>(error as {detail?:{code?:string}}).detail?.code==="permission_denied");assert.equal(mealReads+foreignReads,0);await queries.mealPlanning(context(["life.meal_plan.read"]),{});await queries.foreignEntries(context(["money.entry.read"]),{});assert.equal(includeTrip,false);await assert.rejects(()=>queries.foreignEntries(context(["money.entry.read"]),{trip_id:"trip_12345678"}),(error:unknown)=>(error as {detail?:{code?:string}}).detail?.code==="permission_denied");await queries.foreignEntries(context(["money.entry.read","travel.trip.read"]),{trip_id:"trip_12345678"});assert.equal(includeTrip,true);assert.equal(mealReads,1);assert.equal(foreignReads,2);});
 
 test("planning agenda is window-bounded and reads only visible source kinds",async()=>{let visibility:Record<string,unknown>|undefined,reads=0;const store={planningAgenda:async(_subject:string,input:Record<string,unknown>)=>{reads++;visibility=input;return{items:[{source_kind:"recurring_occurrence",source_id:"occurrence_12345678",source_key:"recurring_occurrence:occurrence_12345678",title:"会员续费",state:"pending",due_on:"2026-09-12",due_at:"2026-09-12T01:00:00.000Z",target:{kind:"money_occurrence",id:"occurrence_12345678",project_id:null},primary_action:{capability:"money.set_occurrence_state",target_id:"occurrence_12345678",expected_revision:2}}],truncated:false,asOf:"2026-09-12T00:00:00.000Z"};}} as unknown as TransactionStore,unit={read:async<T>(work:(value:TransactionStore)=>Promise<T>)=>work(store)} as unknown as UnitOfWork,queries=new QueryService(unit);await assert.rejects(()=>queries.planningAgenda(context([]),{from_on:"2026-09-12",to_on_exclusive:"2026-09-13",time_zone:"Asia/Shanghai"}),(error:unknown)=>(error as {detail?:{code?:string}}).detail?.code==="permission_denied");await assert.rejects(()=>queries.planningAgenda(context(["money.entry.read"]),{from_on:"2026-09-12",to_on_exclusive:"2026-11-01",time_zone:"Asia/Shanghai"}),(error:unknown)=>(error as {detail?:{code?:string}}).detail?.code==="validation");assert.equal(reads,0);const value=await queries.planningAgenda(context(["money.entry.read"]),{from_on:"2026-09-12",to_on_exclusive:"2026-09-19",time_zone:"Asia/Shanghai",limit:20});assert.equal(value.items[0]?.source_kind,"recurring_occurrence");assert.equal(reads,1);assert.equal(visibility?.includeMoney,true);assert.equal(visibility?.includeProjects,false);assert.equal(visibility?.includeHealth,false);});
+
+test("domain cursors fit long Chinese searches and preserve exact page positions", async () => {
+  const id = "money_" + "a".repeat(32), at = "2026-09-10T01:00:00.123456Z", asOf = "2026-09-10T01:10:00.234567Z";
+  const calls: Parameters<TransactionStore["listDomain"]>[2][] = [];
+  const store: Pick<TransactionStore,"listDomain"> = {
+    async listDomain(_subject, _domain, options) {
+      calls.push(options);
+      return {items:[{id, _page_at:at, kind:"money_entry", title:"支出", happened_on:"2026-09-10", supporting:null,
+        record_id:null, state:null, revision:1, amount:null, currency:null}], hasMore:true, asOf};
+    }
+  };
+  const service = new QueryService({read: work => work(store as TransactionStore)} as UnitOfWork);
+  const owner = context(["money.entry.read"]), filters = {query:"餐".repeat(200), period:"2026-09", category:"午餐"};
+  const {next_cursor:cursor} = await service.listDomain(owner,"money",filters);
+  assert.ok(cursor && cursor.length <= 1000);
+  await service.listDomain(owner,"money",{...filters,cursor});
+  assert.deepEqual(calls[1]?.before,{id,at,kind:"money_entry",on:"2026-09-10"});
+  assert.equal(calls[1]?.asOf,asOf);
+  await assert.rejects(service.listDomain(owner,"money",{...filters,cursor,category:"晚餐"}),/cursor/);
+  await assert.rejects(service.listDomain(owner,"money",{...filters,cursor,query:"晚餐"}),/cursor/);
+  assert.equal(calls.length,2);
+});
+
+test("invalid meal cursors are validation errors before storage", async () => {
+  const service = new QueryService({read: async () => assert.fail("invalid cursor reached storage")} as unknown as UnitOfWork);
+  const position = {id:"meal_12345678",at:"2026-09-10T01:00:00Z",on:"2026-09-10",as_of:"2026-09-10T02:00:00Z"};
+  for (const value of [null, {...position,at:"bad"}, {...position,on:"2026-09-31"}, {...position,as_of:[]}, {...position,id:{}}]) {
+    const cursor = Buffer.from(JSON.stringify(value)).toString("base64url");
+    await assert.rejects(service.listMeals(context(["life.meal.read"]),{cursor}),{status:422,message:"meal cursor is invalid"});
+  }
+});
+
+test("meal details project only public fields without walking excluded storage data", async () => {
+  const occurred_at = new Date("2026-09-10T01:00:00.321Z");
+  const meal = {meal_id:"meal_12345678", occurred_at, state:"deleted", get internal() {return assert.fail("read excluded data");},
+    sources:[{id:"source_12345678", kind:"text", role:"evidence", external_id:null, captured_on:"2026-09-10",
+      captured_at:"2026-09-10T09:00:00.654321+08:00", time_zone:"Asia/Shanghai", original_text:"早餐",
+      asset_version_id:null, revision:1, subject_id:"subject_test"}]};
+  const store = {lifeRecord:async()=>meal} as unknown as TransactionStore;
+  const service = new QueryService({read:work=>work(store)} as UnitOfWork);
+  const detail = await service.lifeRecord(context(["life.meal.read"]),meal.meal_id);
+  assert.equal(detail.occurred_at,occurred_at.toISOString());
+  assert.equal(detail.state,"voided");
+  assert.equal(detail.sources?.[0]?.captured_at,"2026-09-10T01:00:00.654Z");
+  assert.equal(detail.sources?.[0]?.role,"evidence");
+  assert.ok(!Object.hasOwn(detail.sources![0]!, "subject_id"));
+  assert.ok(!Object.hasOwn(detail, "payments"));
+  assert.equal(meal.state,"deleted");
+});

@@ -12,10 +12,9 @@ const domainEndpoints:Record<DashboardDomain,string>={meals:"/api/meals",money:"
 
 export type DashboardScope="today"|"timeline"|"health"|"access";
 type DashboardAccess=Pick<DashboardLoad,"identity"|"capabilities"|"epochHeader">;
-const allScopes=new Set<DashboardScope>(["today","timeline","health","access"]);
 
-async function readAccess(fetcher:typeof fetch,headers:HeadersInit):Promise<DashboardAccess>{
-  const [epochResponse,capabilityResponse]=await Promise.all([fetcher("/api/write-epochs",{headers}),fetcher("/api/capabilities",{headers})]);
+async function readAccess(get:(url:string)=>Promise<Response>):Promise<DashboardAccess>{
+  const [epochResponse,capabilityResponse]=await Promise.all([get("/api/write-epochs"),get("/api/capabilities")]);
   if(!capabilityResponse.ok)throw new Error(capabilityResponse.status===401?"登录已失效，请重新登录。":`读取授权能力失败（HTTP ${capabilityResponse.status}）`);
   const capabilityBody=await capabilityResponse.json() as {subject_id?:unknown;client_id?:unknown;issuer?:unknown;capabilities?:Array<{name?:unknown}>},visible=new Set((capabilityBody.capabilities??[]).flatMap(item=>typeof item.name==="string"?[item.name]:[]));
   if(typeof capabilityBody.subject_id!=="string"||!capabilityBody.subject_id||typeof capabilityBody.client_id!=="string"||!capabilityBody.client_id||typeof capabilityBody.issuer!=="string"||!capabilityBody.issuer)throw new Error("服务端没有返回完整的会话身份，写入功能已停用。");
@@ -24,33 +23,73 @@ async function readAccess(fetcher:typeof fetch,headers:HeadersInit):Promise<Dash
 }
 
 export async function loadDashboard(fetcher:typeof fetch,headers:HeadersInit,options:{
-  date?:string;timeZone?:string;scope?:DashboardScope;access?:DashboardAccess
+  date?:string;timeZone?:string;scope?:DashboardScope;access?:DashboardAccess;signal?:AbortSignal
 }={}):Promise<DashboardLoad>{
-  const access=options.access??await readAccess(fetcher,headers),visible=new Set(access.capabilities);
-  const scopes=options.scope?new Set([options.scope]):allScopes;
-  const data:Partial<Record<DashboardDomain,unknown[]>>={},errors:Partial<Record<DashboardDomain|"today"|"timeline",string>>={};
-  await Promise.all((Object.keys(domainCapabilities) as DashboardDomain[]).filter(domain=>
-    visible.has(domainCapabilities[domain])&&(!options.scope||options.scope==="health"&&domain==="health"||
-      options.scope==="today"&&!visible.has("life.timeline"))
-  ).map(async domain=>{try{const response=await fetcher(domainEndpoints[domain],{headers});if(!response.ok)throw new Error(response.status===401?"登录已失效，请重新登录。":`HTTP ${response.status}`);const body=await response.json() as {items?:unknown};if(!Array.isArray(body.items))throw new Error("响应格式无效");data[domain]=body.items;}catch(error){errors[domain]=error instanceof Error?error.message:"读取失败";}}));
-  const date=options.date??new Intl.DateTimeFormat("en-CA").format(new Date()),timeZone=options.timeZone??Intl.DateTimeFormat().resolvedOptions().timeZone;
-  let today:TodayOverview|undefined,timeline:DashboardLoad["timeline"],daily:Record<string,unknown>|undefined,trend:HealthTrend|undefined,sources:HealthSource[]|undefined;const healthErrors:HealthWorkspace["errors"]={};
-  await Promise.all([
-    scopes.has("today")&&visible.has("life.today")?(async()=>{try{const response=await fetcher(`/api/today?date=${encodeURIComponent(date)}&time_zone=${encodeURIComponent(timeZone)}`,{headers});if(!response.ok)throw new Error(`HTTP ${response.status}`);const parsed=lifeTodayResultSchema.safeParse(await response.json());
-      if(!parsed.success||parsed.data.date!==date)throw new Error("概览数据不完整或日期不匹配");
-      today=parsed.data;}catch(error){errors.today=error instanceof Error?error.message:"读取失败";}})():Promise.resolve(),
-    (scopes.has("today")||scopes.has("timeline"))&&visible.has("life.timeline")?(async()=>{try{const response=await fetcher(`/api/timeline?view=events&limit=30&time_zone=${encodeURIComponent(timeZone)}`,{headers});if(!response.ok)throw new Error(`HTTP ${response.status}`);timeline=await response.json() as DashboardLoad["timeline"];}catch(error){errors.timeline=error instanceof Error?error.message:"读取失败";}})():Promise.resolve(),
-    !options.scope&&visible.has("health.daily")?(async()=>{try{const response=await fetcher(`/api/health/daily/${encodeURIComponent(date)}`,{headers});if(response.status===404)return;if(!response.ok)throw new Error(`HTTP ${response.status}`);daily=await response.json() as Record<string,unknown>;}catch(error){healthErrors.daily=error instanceof Error?error.message:"读取失败";}})():Promise.resolve(),
-    scopes.has("today")&&visible.has("health.trend")?(async()=>{try{trend=await loadHealthTrend(fetcher,headers,"weight");}catch(error){healthErrors.trend=error instanceof Error?error.message:"读取失败";}})():Promise.resolve(),
-    scopes.has("health")&&visible.has("health.sources")?(async()=>{try{const response=await fetcher("/api/health/sources",{headers});if(!response.ok)throw new Error(`HTTP ${response.status}`);sources=(await response.json() as {items:HealthSource[]}).items;}catch(error){healthErrors.sources=error instanceof Error?error.message:"读取失败";}})():Promise.resolve()
-  ]);
-  const health=visible.has("health.daily")||visible.has("health.trend")||visible.has("health.sources")?{...(daily?{daily}:{}),...(trend?{trend}:{}),...(sources?{sources}:{}),errors:healthErrors}:undefined;
-  return{data,...(today?{today}:{}),...(timeline?{timeline}:{}),...(health?{health}:{}),...access,errors};
+  const {scope,signal}=options;
+  const get=(url:string)=>fetcher(url,{headers,signal:signal??null});
+  const access=options.access??await readAccess(get);
+  signal?.throwIfAborted();
+  const result:DashboardLoad={...access,data:{},errors:{}};
+  if(scope==="access")return result;
+  const visible=new Set(access.capabilities);
+  const today=!scope||scope==="today";
+  const health:HealthWorkspace={errors:{}};
+  if(visible.has("health.daily")||visible.has("health.trend")||visible.has("health.sources"))result.health=health;
+
+  // Independent reads can start together. One failed panel should not discard its siblings.
+  const tasks:Promise<void>[]=[];
+  function collect<K extends string>(errors:Partial<Record<K,string>>,key:K,read:()=>Promise<void>){
+    tasks.push(read().catch(error=>{
+      signal?.throwIfAborted();
+      errors[key]=error instanceof Error?error.message:"读取失败";
+    }));
+  }
+  async function json(url:string){
+    const response=await get(url);
+    if(!response.ok)throw new Error(response.status===401?"登录已失效，请重新登录。":`HTTP ${response.status}`);
+    return response.json();
+  }
+  if(!scope||today&&!visible.has("life.timeline")){
+    for(const domain of Object.keys(domainCapabilities) as DashboardDomain[]){
+      if(!visible.has(domainCapabilities[domain]))continue;
+      collect(result.errors,domain,async()=>{
+        const body=await json(domainEndpoints[domain]);
+        if(!Array.isArray(body.items))throw new Error("响应格式无效");
+        result.data[domain]=body.items;
+      });
+    }
+  }
+  const date=options.date??new Intl.DateTimeFormat("en-CA").format(new Date());
+  const timeZone=encodeURIComponent(options.timeZone??Intl.DateTimeFormat().resolvedOptions().timeZone);
+  if(today&&visible.has("life.today"))collect(result.errors,"today",async()=>{
+    const parsed=lifeTodayResultSchema.safeParse(await json(`/api/today?date=${encodeURIComponent(date)}&time_zone=${timeZone}`));
+    if(!parsed.success||parsed.data.date!==date)throw new Error("概览数据不完整或日期不匹配");
+    result.today=parsed.data;
+  });
+  if((today||scope==="timeline")&&visible.has("life.timeline"))collect(result.errors,"timeline",async()=>{
+    const limit=scope==="today"?6:30;
+    result.timeline=await json(`/api/timeline?view=events&limit=${limit}&time_zone=${timeZone}`);
+  });
+  if(!scope&&visible.has("health.daily"))collect(health.errors,"daily",async()=>{
+    const response=await get(`/api/health/daily/${encodeURIComponent(date)}`);
+    if(response.status===404)return;
+    if(!response.ok)throw new Error(`HTTP ${response.status}`);
+    health.daily=await response.json();
+  });
+  if(today&&visible.has("health.trend"))collect(health.errors,"trend",async()=>{
+    health.trend=await loadHealthTrend(fetcher,headers,"weight",undefined,signal);
+  });
+  if((!scope||scope==="health")&&visible.has("health.sources"))collect(health.errors,"sources",async()=>{
+    health.sources=(await json("/api/health/sources")).items;
+  });
+  await Promise.all(tasks);
+  signal?.throwIfAborted();
+  return result;
 }
 
-export async function loadHealthTrend(fetcher:typeof fetch,headers:HeadersInit,metric:string,range?:{from:string;to:string;signal:AbortSignal}):Promise<HealthTrend>{
+export async function loadHealthTrend(fetcher:typeof fetch,headers:HeadersInit,metric:string,range?:{from:string;to:string},signal?:AbortSignal):Promise<HealthTrend>{
   const query=`metric_key=${encodeURIComponent(metric)}&limit=90`+(range?`&${new URLSearchParams({from:range.from,to:range.to})}`:"");
-  const response=await fetcher(`/api/health/trend?${query}`,{headers,...(range?{signal:range.signal}:{})});
+  const response=await fetcher(`/api/health/trend?${query}`,{headers,signal:signal??null});
   if(!response.ok)throw new Error(`HTTP ${response.status}`);
   return response.json() as Promise<HealthTrend>;
 }

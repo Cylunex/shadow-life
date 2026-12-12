@@ -1,47 +1,56 @@
 import { PaymentMethodSelect } from "./PaymentMethodSelect.js";
 import { HealthDayOverview } from "./HealthDayOverview.js";
 import { dailyHref, offsetDate } from "./daily-navigation.js";
-import {PersonalRecords} from "./PersonalRecords.js";
 import { MorningCheckinPanel } from "./MorningCheckinPanel.js";
 import {UpcomingAgenda} from "./UpcomingAgenda.js";
 import {IntervalReminders} from "./IntervalEvents.js";
 import { FeatureDirectory } from "./FeatureDirectory.js";
 import { useModalFocus } from "./use-modal-focus.js";
-import { DiningWorkspace } from "./DiningWorkspace.js";
-import { WellnessReviewPanel } from "./WellnessReviewPanel.js";
 import { Assistant } from "./Assistant.js";
-import { lazy, Suspense, StrictMode, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { lazy, Suspense, StrictMode, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type FormEvent, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import {lifeTodayResultSchema, localDate, moneySummarySchema, type ExecutionResult} from "@shadow/contracts";
 import "./styles.css";
 import { timelineDate, loadDashboard, loadHealthTrend, type DashboardDomain, type DashboardLoad, type DashboardScope, type HealthTrend, type HealthWorkspace, type TimelineItem, type TodayOverview } from "./dashboard.js";
 import { buildFormCommand, goalMetricUnits, healthMetricUnits, initialRecordFields, type HealthGoalMetric, type HealthMetric, type MealType, type PlanKind, type RecordFormFields, type RecordKind } from "./record-form.js";
-import { RecordBrowser } from "./RecordBrowser.js";
 import { loadRecordDetail, selectionFromLocation, selectionHref, type RecordSelection } from "./record-detail.js";
 import { TrainingHomeCard } from "./TrainingHomeCard.js";
-import { WorkoutMenuPanel } from "./WorkoutMenuPanel.js";
-import { WorkoutPanel } from "./WorkoutPanel.js";
-import { FoodCatalogPanel } from "./FoodCatalogPanel.js";
-import { TravelPanel } from "./TravelPanel.js";
-import { LibraryPanel } from "./LibraryPanel.js";
 import { NotificationPanel } from "./NotificationPanel.js";
-import { OwnedItemsPanel } from "./OwnedItemsPanel.js";
-import { PersonalAgentPanel } from "./PersonalAgentPanel.js";
-import { LifeReviewPanel } from "./LifeReviewPanel.js";
-import { LifeProjectPanel } from "./LifeProjectPanel.js";
-import { MoneyPlanningPanel } from "./MoneyPlanningPanel.js";
-import { MealPlanningPanel } from "./MealPlanningPanel.js";
 import { MealDiary } from "./MealDiary.js";
 import { MealTemplateCapture } from "./MealTemplateCapture.js";
-import { MoneyWorkspace, type MoneyListCache } from "./MoneyWorkspace.js";
-import { ConsumptionStatsPanel } from "./ConsumptionStatsPanel.js";
-import { ServiceCardsPanel } from "./ServiceCardsPanel.js";
-import { UseCyclePanel } from "./UseCyclePanel.js";
-const AgentToolsPanel = lazy(() => import("./AgentToolsPanel.js").then(module => ({ default: module.AgentToolsPanel })));
+import type { MoneyListCache } from "./MoneyWorkspace.js";
 import { CommandController, type CommandStorage } from "./command-controller.js";
 import { formatMoneyAmount } from "./money-display.js";
 import { formatHealthReading } from "./health-display.js";
 import appIcon from "./assets/shadow-life-icon.png";
+
+function lazyPanel<Props extends object>(load:()=>Promise<ComponentType<Props>>){
+  return lazy(async ():Promise<{default:ComponentType<Props>}>=>{
+    try{return {default:await load()};}
+    catch{return {default:()=> <p role="alert">页面加载失败，请检查网络后重试。 <button onClick={()=>location.reload()}>重新加载</button></p>};}
+  });
+}
+
+const RecordBrowser = lazyPanel(async () => (await import("./RecordBrowser.js")).RecordBrowser);
+const PersonalRecords = lazyPanel(async () => (await import("./PersonalRecords.js")).PersonalRecords);
+const TrainingWorkspace = lazyPanel(async () => (await import("./WorkoutMenuPanel.js")).TrainingWorkspace);
+const FoodCatalogPanel = lazyPanel(async () => (await import("./FoodCatalogPanel.js")).FoodCatalogPanel);
+const TravelPanel = lazyPanel(async () => (await import("./TravelPanel.js")).TravelPanel);
+const LibraryPanel = lazyPanel(async () => (await import("./LibraryPanel.js")).LibraryPanel);
+const OwnedItemsPanel = lazyPanel(async () => (await import("./OwnedItemsPanel.js")).OwnedItemsPanel);
+const PersonalAgentPanel = lazyPanel(async () => (await import("./PersonalAgentPanel.js")).PersonalAgentPanel);
+const LifeReviewPanel = lazyPanel(async () => (await import("./LifeReviewPanel.js")).LifeReviewPanel);
+const LifeProjectPanel = lazyPanel(async () => (await import("./LifeProjectPanel.js")).LifeProjectPanel);
+const MoneyPlanningPanel = lazyPanel(async () => (await import("./MoneyPlanningPanel.js")).MoneyPlanningPanel);
+const MealPlanningPanel = lazyPanel(async () => (await import("./MealPlanningPanel.js")).MealPlanningPanel);
+const MoneyWorkspace = lazyPanel(async () => (await import("./MoneyWorkspace.js")).MoneyWorkspace);
+const ConsumptionStatsPanel = lazyPanel(async () => (await import("./ConsumptionStatsPanel.js")).ConsumptionStatsPanel);
+const ServiceCardsPanel = lazyPanel(async () => (await import("./ServiceCardsPanel.js")).ServiceCardsPanel);
+const UseCyclePanel = lazyPanel(async () => (await import("./UseCyclePanel.js")).UseCyclePanel);
+const DiningWorkspace = lazyPanel(async () => (await import("./DiningWorkspace.js")).DiningWorkspace);
+const WellnessReviewPanel = lazyPanel(async () => (await import("./WellnessReviewPanel.js")).WellnessReviewPanel);
+const AgentToolsPanel = lazyPanel(async () => (await import("./AgentToolsPanel.js")).AgentToolsPanel);
+
 declare global{interface Window{ShadowLifeHost?:{syncHealth?:()=>void;saveExport?:(filename:string,mimeType:string,base64:string)=>void}}}
 type Tab="today"|"record"|"plan"|"library";
 type LoadState="loading"|"ready"|"partial"|"error";
@@ -65,9 +74,23 @@ function normalizeLegacyImportRoute(url: URL){
   url.searchParams.set("section","money");
   url.searchParams.set("money_tab","imports");
 }
+const personalSections:Partial<Record<string,string[]>>={
+  "record/health":["体检项目对照","不适发作","路线与训练复盘"],
+  "record/training":["路线与训练复盘"],
+  "record/items":["收纳位置","售后与消费来源"],
+  "record/food":["门店食品库"],
+  "record/money":["售后与消费来源"],
+  "plan/meals":["门店食品库"],
+  "plan/travel":["旅行小记与票据"],
+  "plan/reviews":["精选录音","线下时间线"],
+  "library/browse":["资料筛选","精选录音"]
+};
 const initialUrl=new URL(location.href);
 normalizeLegacyImportRoute(initialUrl);
 if(initialUrl.href!==location.href)history.replaceState(history.state,"",initialUrl);
+
+const initialTab=initialUrl.searchParams.get("tab");
+const initialSection=initialUrl.searchParams.get("section");
 
 function App(){
   const [mealDay,setMealDay]=useState(dayFromLocation);
@@ -84,12 +107,10 @@ function App(){
     history.replaceState(null,"",`?${params}`);
   }
   const [featuresOpen,setFeaturesOpen]=useState(false);
-  const [toolsOpen, setToolsOpen] = useState(new URLSearchParams(window.location.search).get("tools") === "1");
-  const initialTab=new URLSearchParams(window.location.search).get("tab");
+  const [toolsOpen, setToolsOpen] = useState(initialUrl.searchParams.get("tools") === "1");
   const [tab,setTab]=useState<Tab>(initialTab==="record"||initialTab==="plan"||initialTab==="library"?initialTab:"today");
   const [assistantOpen,setAssistantOpen]=useState(initialTab==="assistant");
-  const initialSection=new URLSearchParams(window.location.search).get("section")??"";
-  const [section,setSection]=useState(initialSection||(initialTab==="record"||initialTab==="plan"||initialTab==="library"?defaultSection[initialTab]:"timeline"));
+  const [section,setSection]=useState<string>(initialSection||(tab==="today"?"timeline":defaultSection[tab]));
   const [quickOpen,setQuickOpen]=useState(false);
   useModalFocus(quickOpen||assistantOpen||featuresOpen);
   useEffect(()=>{
@@ -116,7 +137,6 @@ function App(){
   const [capabilities,setCapabilities]=useState<string[]>([]);
   const [identityKey,setIdentityKey]=useState("");
   const moneyCache=useMemo<MoneyListCache>(()=>({}),[identityKey]);
-  const trendRequest=useRef(0);
   const [healthMetric,setHealthMetric]=useState<HealthMetric>("weight");
   const [result,setResult]=useState<ExecutionResult>();
   const [error,setError]=useState<string>();
@@ -125,35 +145,36 @@ function App(){
   const [pending,setPending]=useState(false);
   const [fields,setFields]=useState<RecordFormFields>(()=>initialRecordFields(today(),zone()));
   const dashboardAccess=useRef<Pick<DashboardLoad,"capabilities"|"identity"|"epochHeader">|undefined>(undefined);
-  const dashboardRequest=useRef(0);
+  const dashboardRequest=useRef<AbortController>(null);
   const scope:DashboardScope=tab==="today"?"today":tab==="record"&&section==="timeline"?"timeline":
-    tab==="record"&&(section==="health"||section==="training")?"health":"access";
+    tab==="record"&&section==="health"?"health":"access";
   const currentScope=useRef(scope);
   useLayoutEffect(()=>{currentScope.current=scope;},[scope]);
   async function load(scope=currentScope.current){
+    dashboardRequest.current?.abort();
     if(scope==="access"&&dashboardAccess.current){setReadError(undefined);setLoadState("ready");return;}
-    const request=++dashboardRequest.current;
+    const controller=new AbortController();
+    dashboardRequest.current=controller;
     setLoadState("loading");
     try{
-      const loaded=await loadDashboard(fetch,auth,{date:today(),timeZone:zone(),scope,
+      const loaded=await loadDashboard(fetch,auth,{date:today(),timeZone:zone(),scope,signal:controller.signal,
         ...(dashboardAccess.current?{access:dashboardAccess.current}:{})});
-      if(request!==dashboardRequest.current)return;
+      if(controller.signal.aborted)return;
       const {identity,capabilities,epochHeader:epoch}=loaded;
       dashboardAccess.current={identity,capabilities,epochHeader:epoch};
       commandController.setIdentity(identity.issuer,identity.subjectId,identity.clientId);
       setIdentityKey(`${identity.issuer}:${identity.subjectId}:${identity.clientId}`);
       epochHeader=epoch;
-      setCapabilities(previous=>previous.join(",")===capabilities.join(",")?previous:capabilities);
-      if(scope==="today"||scope==="health")setData(loaded.data);
-      if(scope==="today")setTodayData(loaded.today);
+      setCapabilities(capabilities);
+      if(scope==="today"){setData(loaded.data);setTodayData(loaded.today);}
       if(scope==="timeline")setTimelineError(loaded.errors.timeline);
       if(scope==="today"||scope==="timeline"){
-        if(loaded.timeline){setTimeline(loaded.timeline.items);setTimelineCursor(loaded.timeline.next_cursor);}
+        setTimeline(loaded.timeline?.items??[]);setTimelineCursor(loaded.timeline?.next_cursor??null);
       }
       if(scope==="health"||scope==="today")setHealthWorkspace(current=>{
         if(scope==="today")return loaded.health;
         const trend=current?.trend;
-        return {...loaded.health,...(trend?{trend}:{}),errors:{...current?.errors,...loaded.health?.errors}};
+        return {...loaded.health,...(trend?{trend}:{}),errors:{...loaded.health?.errors,...(current?.errors.trend?{trend:current.errors.trend}:{})}};
       });
       setFields(current=>!capabilities.includes("money.set_budget")&&capabilities.includes("health.set_plan")&&
         current.planKind==="budget"?{...current,planKind:"goal"}:current);
@@ -164,7 +185,7 @@ function App(){
       setReadError(messages.length?messages.join("；"):undefined);
       setLoadState(messages.length||scope==="today"&&!loaded.today?"partial":"ready");
     }catch(caught){
-      if(request!==dashboardRequest.current)return;
+      if(controller.signal.aborted)return;
       setReadError(caught instanceof Error?caught.message:"读取失败");setLoadState("error");
     }
   }
@@ -173,7 +194,7 @@ function App(){
       setTimelineVersion(version=>version+1);
     }else await load();
   }
-  useEffect(()=>{void load(scope);return()=>{dashboardRequest.current++;};},[scope]);
+  useEffect(()=>{void load(scope);return()=>dashboardRequest.current?.abort();},[scope]);
   useEffect(()=>{const query=new URLSearchParams(location.search);if(toolsOpen)query.set("tools","1");else query.delete("tools");history.replaceState(null,"",`${location.pathname}?${query}${location.hash}`);},[toolsOpen]);
   useLayoutEffect(()=>{const previous=history.scrollRestoration;history.scrollRestoration="manual";return()=>{history.scrollRestoration=previous;};},[]);
   useLayoutEffect(()=>{window.scrollTo({top:0,left:0,behavior:"instant"});},[tab,section]);
@@ -251,28 +272,37 @@ function App(){
   async function saveCapture(event:FormEvent){event.preventDefault();setPending(true);setCaptureError(undefined);setCaptureMessage(undefined);const saved={kind:fields.kind,title:fields.title,amount:fields.amount,mealType:fields.mealType,metric:fields.healthMetric};try{const built=buildFormCommand("record",fields);await command(built.capability,built.input,`capture:${fields.kind}`);setCaptureDay(fields.occurredOn);setCaptureMessage(captureSuccess(saved));if(saved.kind==="meal"||saved.kind==="health")setDiaryVersion(value=>value+1);if(saved.kind==="expense"||saved.kind==="income"||saved.kind==="meal")setMoneyVersion(value=>value+1);setFields(initialRecordFields(today(),zone()));await refreshAfterWrite();}catch(caught){setCaptureError(caught instanceof Error?caught.message:"保存失败");}finally{setPending(false);}}
   useEffect(()=>{
     if(tab!=="record"||section!=="health"||!capabilities.includes("health.trend"))return;
-    const controller=new AbortController(),request=++trendRequest.current;
+    const controller=new AbortController();
     setHealthWorkspace(current=>{const next={...current};delete next.trend;const errors={...next.errors};delete errors.trend;return {...next,errors};});
-    void loadHealthTrend(fetch,auth,healthMetric,{from:offsetDate(mealDay,1-healthWindow),to:mealDay,signal:controller.signal})
+    void loadHealthTrend(fetch,auth,healthMetric,{from:offsetDate(mealDay,1-healthWindow),to:mealDay},controller.signal)
       .then(trend=>{
-        if(request!==trendRequest.current||controller.signal.aborted)return;
+        if(controller.signal.aborted)return;
         setHealthWorkspace(current=>{const errors={...current?.errors};delete errors.trend;return{...current,trend,errors};});
       }).catch(caught=>{
-        if(request===trendRequest.current&&!controller.signal.aborted)setHealthWorkspace(current=>({...current,errors:{...current?.errors,trend:caught instanceof Error?caught.message:"读取失败"}}));
+        if(!controller.signal.aborted)setHealthWorkspace(current=>({...current,errors:{...current?.errors,trend:caught instanceof Error?caught.message:"读取失败"}}));
       });
     return()=>controller.abort();
   },[tab,section,capabilities,healthMetric,mealDay,healthWindow,diaryVersion]);
 
-  const visible=new Set(capabilities),hasHealthWorkspace=visible.has("health.daily")||visible.has("health.trend")||visible.has("health.sources"),selection=selectionFromLocation(window.location.search),header=headerCopy(tab);
+  const sections=personalSections[`${tab}/${section}`];
+  const visible=useMemo(()=>new Set(capabilities),[capabilities]);
+  const hasHealthWorkspace=visible.has("health.daily")||visible.has("health.trend")||visible.has("health.sources"),selection=selectionFromLocation(window.location.search),header=headerCopy(tab);
   return <main className="app-shell">
     <header className={`app-header header-${tab}`}><div className="brand-lockup"><img src={appIcon} alt=""/><div><span className="eyebrow">SHADOW LIFE</span><h1>{header.title}</h1><p>{header.subtitle}</p></div></div><div className="header-actions"><button type="button" aria-keyshortcuts="Control+k Meta+k" title="查找功能和记录（⌘K / Ctrl+K）" onClick={()=>setFeaturesOpen(true)}>查找功能</button><span className="date-chip">{formatToday()}</span>{visible.has("agent.discover")&&<button type="button" className="agent-tools-entry" onClick={()=>setToolsOpen(true)}>能力目录</button>}<button type="button" className="icon-button assistant-button" aria-label="打开生活助手" onClick={()=>setAssistantOpen(true)}><AppIcon name="assistant"/><span className="activity-dot"/></button></div>{readError?.includes("登录")&&<a href="/auth/login">重新登录</a>}</header>
     <nav className="top-nav" aria-label="主要导航"><NavButton value="today" current={tab} set={navigate} icon="today" label="生活"/><NavButton value="record" current={tab} set={navigate} icon="record" label="记录"/><span className="nav-gap" aria-hidden="true"/><NavButton value="plan" current={tab} set={navigate} icon="plan" label="计划"/><NavButton value="library" current={tab} set={navigate} icon="library" label="资料"/></nav>
     {tab!=="today"&&<nav className="section-nav" aria-label={`${tab}二级导航`}>{workspaceSections[tab].filter(([value])=>value!=="dining"||visible.has("life.merchant_menu")).map(([value,label])=><button type="button" key={value} className={section===value?"active":""} onClick={()=>navigate(tab,value)}>{label}</button>)}</nav>}
     {readError&&<aside className="error">{readError}</aside>}
+    <Suspense fallback={<p role="status">正在加载页面…</p>}>
     {tab==="today"?<TodayPage reminders={<>
       {visible.has("life.interval_events")&&<IntervalReminders key={identityKey} headers={auth} day={today()}/>}
       {visible.has("life.planning_agenda")&&<UpcomingAgenda key={identityKey+today()} day={today()} zone={zone()} headers={auth} capabilities={visible}/>}
-    </>} onRetry={()=>void load("today")} training={visible.has("health.records")?<TrainingHomeCard key={identityKey} headers={auth} date={today()} onOpen={()=>navigate("record","training")}/>:undefined} loadState={loadState} data={todayData} health={healthWorkspace} timeline={timeline} raw={data} onQuick={openCapture} onOpen={navigate} onAssistant={()=>setAssistantOpen(true)} onTravel={tripId=>{const query=new URLSearchParams(location.search);query.set("trip",tripId);history.replaceState(null,"",`${location.pathname}?${query}${location.hash}`);navigate("plan","travel");}} canRecall={visible.has("life.day")} notifications={visible.has("notifications.list")?<NotificationPanel key={identityKey} headers={auth} execute={command} capabilities={visible}/>:undefined}/>:<section className={`workspace section-${tab}-${section}`}>{!(tab==="record"&&["health","food","money","dining"].includes(section))&&<WorkspaceIntro tab={tab}/>}{tab!=="record"&&section==="quick"&&<EntryForm tab={tab} fields={fields} setFields={setFields} pending={pending} save={save} canBudget={visible.has("money.set_budget")} canHealthPlan={visible.has("health.set_plan")}/>} {tab==="library"&&section==="browse"&&visible.has("library.records")&&<LibraryPanel key={`${identityKey}:${capabilities.join(",")}:${routeRevision}`} identityKey={identityKey} headers={auth} capabilities={visible} execute={command} onChanged={load}/>} {tab==="record"&&section==="timeline"&&<RecordBrowser timeline={timeline} nextCursor={timelineCursor} initialLoading={loadState==="loading"} initialError={timelineError} refreshVersion={timelineVersion} routeRevision={routeRevision} returnTo={{href:"?tab=record&section=timeline",label:"返回记录"}} selection={selection} capabilities={visible} headers={auth} execute={command} onChanged={refreshAfterWrite}/>} {tab==="record"&&section==="items"&&visible.has("life.owned_items")&&<OwnedItemsPanel key={routeRevision} headers={auth} capabilities={visible} execute={command} onChanged={load}/>} {tab==="record"&&section==="money"&&visible.has("money.records")&&<MoneyWorkspace key={identityKey+routeRevision} cache={moneyCache} headers={auth} capabilities={visible} execute={command} onChanged={load} selection={selection} timeZone={zone()} refreshKey={moneyVersion} onCapture={day=>openCapture("expense",day)}/>} {tab==="record"&&section==="food"&&visible.has("life.list_meals")&&
+    </>} onRetry={()=>void load("today")} training={visible.has("health.records")?<TrainingHomeCard key={identityKey} headers={auth} date={today()} onOpen={()=>navigate("record","training")}/>:undefined} loadState={loadState} data={todayData} health={healthWorkspace} timeline={timeline} raw={data} onQuick={openCapture} onOpen={navigate} onAssistant={()=>setAssistantOpen(true)} onTravel={tripId=>{const query=new URLSearchParams(location.search);query.set("trip",tripId);history.replaceState(null,"",`${location.pathname}?${query}${location.hash}`);navigate("plan","travel");}} canRecall={visible.has("life.day")} notifications={visible.has("notifications.list")?<NotificationPanel key={identityKey} headers={auth} execute={command} capabilities={visible}/>:undefined}/>:<section className="workspace">
+    {tab!=="record"&&section==="quick"&&<EntryForm tab={tab} fields={fields} setFields={setFields} pending={pending} save={save} canBudget={visible.has("money.set_budget")} canHealthPlan={visible.has("health.set_plan")}/>}
+    {tab==="library"&&section==="browse"&&visible.has("library.records")&&<LibraryPanel key={`${identityKey}:${capabilities.join(",")}:${routeRevision}`} identityKey={identityKey} headers={auth} capabilities={visible} execute={command} onChanged={load}/>}
+    {tab==="record"&&section==="timeline"&&<RecordBrowser timeline={timeline} nextCursor={timelineCursor} initialLoading={loadState==="loading"} initialError={timelineError} refreshVersion={timelineVersion} routeRevision={routeRevision} returnTo={{href:"?tab=record&section=timeline",label:"返回记录"}} selection={selection} capabilities={visible} headers={auth} execute={command} onChanged={refreshAfterWrite}/>}
+    {tab==="record"&&section==="items"&&visible.has("life.owned_items")&&<OwnedItemsPanel key={routeRevision} headers={auth} capabilities={visible} execute={command} onChanged={load}/>}
+    {tab==="record"&&section==="money"&&visible.has("money.records")&&<MoneyWorkspace key={identityKey+routeRevision} cache={moneyCache} headers={auth} capabilities={visible} execute={command} onChanged={load} selection={selection} timeZone={zone()} refreshKey={moneyVersion} onCapture={day=>openCapture("expense",day)}/>}
+    {tab==="record"&&section==="food"&&visible.has("life.list_meals")&&
       <MealDiary key={identityKey} canReadDining={visible.has("life.merchant_menu")} day={mealDay} onDay={day=>{
         if(selection){
           history.pushState(null,"",dailyHref("food",day));
@@ -287,16 +317,28 @@ function App(){
           capabilities={visible} headers={auth} execute={command}
           returnTo={{href:`?${new URLSearchParams({tab:"record",section:"food",day:mealDay})}`,label:"返回当天餐次"}}
           onChanged={async()=>{setDiaryVersion(value=>value+1);await load();}}/>:null}/>}
-    {!selection&&tab==="record"&&section==="food"&&visible.has("life.food_catalog")&&<FoodCatalogPanel key={`food-catalog:${identityKey}`} canRecordFood={visible.has("life.record_meal")} headers={auth} date={mealDay} onMealRecorded={refreshDiary} timeZone={zone()} canSaveFood={visible.has("life.save_food")} canSaveRecipe={visible.has("life.save_recipe")} canRecordRecipe={visible.has("life.record_meal_from_recipe")} execute={command} onChanged={load}/>} {tab==="record"&&section==="health"&&hasHealthWorkspace&&(!selection?<HealthPanel workspace={healthWorkspace} metric={healthMetric} onMetric={setHealthMetric}
+    {!selection&&tab==="record"&&section==="food"&&visible.has("life.food_catalog")&&<FoodCatalogPanel key={`food-catalog:${identityKey}`} canRecordFood={visible.has("life.record_meal")} headers={auth} date={mealDay} onMealRecorded={refreshDiary} timeZone={zone()} canSaveFood={visible.has("life.save_food")} canSaveRecipe={visible.has("life.save_recipe")} canRecordRecipe={visible.has("life.record_meal_from_recipe")} execute={command} onChanged={load}/>}
+    {tab==="record"&&section==="health"&&hasHealthWorkspace&&(!selection?<HealthPanel workspace={healthWorkspace} metric={healthMetric} onMetric={setHealthMetric}
       day={mealDay} span={healthWindow} onSpan={setHealthWindow} canTrend={visible.has("health.trend")}
       daily={visible.has("health.daily")&&<HealthDayOverview day={mealDay} today={today()} headers={auth} onDay={chooseMealDay}
         version={diaryVersion} canOpenRecords={visible.has("health.get_record")} canReadMeals={visible.has("life.list_meals")}/>}
       review={visible.has("life.list_meals")&&(visible.has("life.wellness_review")||visible.has("life.diet_review"))}/>
       :selection.domain==="health"&&<RecordBrowser timeline={[]} nextCursor={null} selection={selection} capabilities={visible} headers={auth}
         execute={command} returnTo={{href:dailyHref("health",mealDay),label:"返回当天健康"}}
-        onChanged={async()=>{setDiaryVersion(n=>n+1);await load();}}/>)} {tab==="record"&&section==="health"&&!selection&&visible.has("health.records")&&<button type="button" onClick={()=>navigate("record","training")}>训练计划 · 选动作与开始训练 →</button>} {tab==="record"&&section==="training"&&visible.has("health.records")&&<WorkoutMenuPanel key={identityKey} identityKey={identityKey} headers={auth} capabilities={visible} execute={command} date={today()} timeZone={zone()} onChanged={load}/>} {tab==="record"&&section==="training"&&!selection&&visible.has("health.record_workout")&&<WorkoutPanel records={data.health??[]} date={today()} timeZone={zone()} execute={command} onChanged={load} headers={auth} canProgression={visible.has("health.workout_progression")}/>}  {tab==="plan"&&section==="agent"&&visible.has("agent.intentions")&&<PersonalAgentPanel key={identityKey} identityKey={identityKey} headers={auth} capabilities={visible} execute={command}/>} {tab==="plan"&&section==="projects"&&visible.has("life.projects")&&<LifeProjectPanel headers={auth} capabilities={visible} execute={command} identityKey={identityKey}/>} {tab==="plan"&&section==="budget"&&visible.has("money.planning")&&<MoneyPlanningPanel key={identityKey+routeRevision} headers={auth} capabilities={visible} execute={command}/>} {tab==="plan"&&section==="meals"&&visible.has("life.meal_planning")&&<MealPlanningPanel headers={auth} capabilities={visible} execute={command}/>} {tab==="plan"&&section==="reviews"&&visible.has("life.reviews")&&<LifeReviewPanel key={identityKey+capabilities.join(",")} headers={auth} capabilities={visible} execute={command}/>} {tab==="plan"&&section==="travel"&&visible.has("travel.workspace")&&<TravelPanel key={routeRevision} headers={auth} capabilities={visible} execute={command}/>}</section>}
+        onChanged={async()=>{setDiaryVersion(n=>n+1);await load();}}/>)}
+    {tab==="record"&&section==="health"&&!selection&&visible.has("health.records")&&<button type="button" onClick={()=>navigate("record","training")}>训练计划 · 选动作与开始训练 →</button>}
+    {tab==="record"&&section==="training"&&<TrainingWorkspace key={identityKey} identityKey={identityKey}
+      headers={auth} capabilities={visible} execute={command} date={today()} timeZone={zone()} showEditor={!selection}/>}
+    {tab==="plan"&&section==="agent"&&visible.has("agent.intentions")&&<PersonalAgentPanel key={identityKey} identityKey={identityKey} headers={auth} capabilities={visible} execute={command}/>}
+    {tab==="plan"&&section==="projects"&&visible.has("life.projects")&&<LifeProjectPanel headers={auth} capabilities={visible} execute={command} identityKey={identityKey}/>}
+    {tab==="plan"&&section==="budget"&&visible.has("money.planning")&&<MoneyPlanningPanel key={identityKey+routeRevision} headers={auth} capabilities={visible} execute={command}/>}
+    {tab==="plan"&&section==="meals"&&visible.has("life.meal_planning")&&<MealPlanningPanel headers={auth} capabilities={visible} execute={command}/>}
+    {tab==="plan"&&section==="reviews"&&visible.has("life.reviews")&&<LifeReviewPanel key={identityKey+capabilities.join(",")} headers={auth} capabilities={visible} execute={command}/>}
+    {tab==="plan"&&section==="travel"&&visible.has("travel.workspace")&&<TravelPanel key={routeRevision} headers={auth} capabilities={visible} execute={command}/>}
+    </section>}
     {tab==="record"&&section==="health"&&!selection&&visible.has("health.morning_window")&&<MorningCheckinPanel onChanged={refreshDiary} key={`morning:${identityKey}:${mealDay}`} headers={auth} execute={command} date={mealDay} canWrite={visible.has("health.save_morning_checkin")}/>}
-    {!selection&&((tab==="record"&&["health","training","items","food","money"].includes(section))||(tab==="plan"&&["meals","travel","reviews"].includes(section))||(tab==="library"&&section==="browse"))&&<PersonalRecords key={identityKey+section+routeRevision} mealDay={mealDay} onMealRecorded={refreshDiary} headers={auth} execute={command} capabilities={visible} sections={section==="health"?["体检项目对照","不适发作","路线与训练复盘"]:section==="training"?["路线与训练复盘"]:section==="items"?["收纳位置","售后与消费来源"]:section==="food"||section==="meals"?["门店食品库"]:section==="travel"?["旅行小记与票据"]:section==="money"?["售后与消费来源"]:section==="browse"?["资料筛选","精选录音"]:["精选录音","线下时间线"]}/>}
+    {!selection&&sections&&<PersonalRecords key={identityKey+section+routeRevision} mealDay={mealDay} onMealRecorded={refreshDiary}
+      headers={auth} execute={command} capabilities={visible} sections={sections}/>}
     {!selection&&tab==="record"&&(section==="health"||section==="food")&&(visible.has("life.diet_review")||visible.has("life.wellness_review"))&&<div id="wellness"><WellnessReviewPanel refresh={diaryVersion} key={identityKey+section+mealDay} headers={auth} date={mealDay} capabilities={visible} execute={command}/></div>}
     {tab==="record"&&section==="dining"&&(visible.has("life.merchant_menu")
       ? <DiningWorkspace key={identityKey+routeRevision} headers={auth} execute={command} capabilities={visible} day={mealDay} onDay={chooseMealDay} timeZone={zone()}/>
@@ -304,6 +346,7 @@ function App(){
     {tab==="record"&&section==="stats"&&visible.has("life.consumption_stats")&&<ConsumptionStatsPanel headers={auth}/>}
     {tab==="plan"&&section==="cards"&&visible.has("money.service_cards")&&<ServiceCardsPanel headers={auth} capabilities={visible} execute={command}/>}
     {tab==="plan"&&section==="supplies"&&visible.has("money.planning")&&<UseCyclePanel headers={auth} capabilities={visible} execute={command}/>}
+    </Suspense>
     <button type="button" className="quick-add" aria-label="快速新增" onClick={()=>openCapture()}><AppIcon name="add"/></button>
     <FeatureDirectory key={identityKey+capabilities.join(",")} identityKey={identityKey} open={featuresOpen} capabilities={visible} headers={auth} onClose={()=>setFeaturesOpen(false)} onOpen={target=>{setFeaturesOpen(false);navigate(target.tab,target.section);}}/>
     {quickOpen&&<CaptureSheet canSuggestCategories={visible.has("money.summarize")} kind={captureKind} setKind={kind=>{setCaptureKind(kind);setFields({...initialRecordFields(captureDay,zone()),kind});setCaptureMessage(undefined);setCaptureError(undefined);}} fields={fields} setFields={setFields} pending={pending} save={saveCapture} message={captureMessage} error={captureError} onClose={()=>setQuickOpen(false)} onBack={()=>{setCaptureKind(undefined);setCaptureMessage(undefined);setCaptureError(undefined);}} onRecords={()=>{
@@ -368,11 +411,9 @@ function HealthPanel({workspace,metric,onMetric,day,span,onSpan,canTrend,daily,r
     </div>
   </section>;
 }
-function TrendTable({trend,day}:{trend:HealthTrend|undefined;day:string}){if(!trend)return <p>暂无趋势数据。</p>;if(!trend.points.length)return <p>这个指标还没有有效测量。</p>;const latest=trend.points.at(-1)!;return <><div className="trend-hero"><div><small>最近测量</small><strong>{formatHealthReading(latest.value,trend.metric_key)}<span>{latest.unit}</span></strong></div><Sparkline values={trend.points.map(point=>Number(point.value))}/></div><div className="trend-summary"><b>{trend.coverage.points} 个有效点</b><span>{trend.coverage.from} 至 {trend.coverage.to}{trend.coverage.truncated?" · 仅显示最近 90 个":""}</span></div><ol className="trend-list">{[...trend.points].reverse().slice(0,8).map(point=><li key={point.id}><time>{point.occurred_on}</time><a href={dailyHref("health",day,{domain:"health",kind:"health_measurement",id:point.id})}>{formatHealthReading(point.value,trend.metric_key)} {point.unit}</a><small>{sourceLabel(point.source_kind)}</small></li>)}</ol></>}
+function TrendTable({trend,day}:{trend:HealthTrend;day:string}){if(!trend.points.length)return <p>这个指标还没有有效测量。</p>;const latest=trend.points.at(-1)!;return <><div className="trend-hero"><div><small>最近测量</small><strong>{formatHealthReading(latest.value,trend.metric_key)}<span>{latest.unit}</span></strong></div><Sparkline values={trend.points.map(point=>Number(point.value))}/></div><div className="trend-summary"><b>{trend.coverage.points} 个有效点</b><span>{trend.coverage.from} 至 {trend.coverage.to}{trend.coverage.truncated?" · 仅显示最近 90 个":""}</span></div><ol className="trend-list">{trend.points.slice(-8).reverse().map(point=><li key={point.id}><time>{point.occurred_on}</time><a href={dailyHref("health",day,{domain:"health",kind:"health_measurement",id:point.id})}>{formatHealthReading(point.value,trend.metric_key)} {point.unit}</a><small>{sourceLabel(point.source_kind)}</small></li>)}</ol></>}
 function SourceOverview({icon,title,state,note}:{icon:AppIconName;title:string;state:string|undefined;note:string}){return <article><span className={`panel-icon ${icon}`}><AppIcon name={icon}/></span><div><b>{title}</b><span className={`status ${state??"unknown"}`}>{state?permissionLabel(state):"待连接"}</span><small>{note}</small></div></article>}
-function MetricTerm({label,value}:{label:string;value:string|number}){return <><dt>{label}</dt><dd>{value}</dd></>}
 function asObject(value:unknown):Record<string,unknown>{return value!==null&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,unknown>:{};}
-function asArray(value:unknown):unknown[]{return Array.isArray(value)?value:[];}
 function scalar(value:unknown):string|number{return typeof value==="string"||typeof value==="number"?value:"—";}
 function sourceLabel(value:string):string{if(value.includes("com.sec.android.app.shealth"))return "Samsung Health（经 Health Connect）";if(value.startsWith("health_connect:"))return `Health Connect · ${value.slice("health_connect:".length)}`;return({manual:"手动记录",health_connect:"Health Connect",samsung:"Samsung Health",scale:"体重秤",normalized:"已归一化",file_import:"文件导入",legacy_health:"旧健康数据"} as Record<string,string>)[value]??value;}
 function recordTypeLabel(value:string):string{return({body:"体重与身体指标",steps_interval:"步数",sleep:"睡眠",workout:"训练",daily_activity:"每日活动"} as Record<string,string>)[value]??value;}
@@ -439,7 +480,6 @@ function WorkspaceShortcut({tone,icon,label,note,onClick}:{tone:string;icon:AppI
 function SummaryCard({tone,icon,label,value,suffix,note,onClick,children}:{tone:string;icon:AppIconName;label:string;value:number|string;suffix:string;note:string;onClick:()=>void;children?:ReactNode}){return <button type="button" className={`summary-card ${tone}`} onClick={onClick}><div className="summary-title"><span className="summary-icon"><AppIcon name={icon}/></span><span>{label}</span><i><AppIcon name="chevron"/></i></div><div className="summary-card-content"><div><strong>{value}<small>{suffix}</small></strong><p>{note}</p></div>{children}</div></button>}
 function Sparkline({values}:{values:number[]}){const points=values.filter(Number.isFinite).slice(-14);if(points.length<2)return null;const min=Math.min(...points),max=Math.max(...points),range=max-min||1,path=points.map((value,index)=>`${index?"L":"M"} ${index/(points.length-1)*100} ${32-(value-min)/range*27}`).join(" ");return <svg className="sparkline" viewBox="0 0 100 36" preserveAspectRatio="none" aria-label="最近趋势"><path className="spark-area" d={`${path} L 100 36 L 0 36 Z`}/><path className="spark-line" d={path}/><circle cx="100" cy={32-(points.at(-1)!-min)/range*27} r="2.2"/></svg>}
 function moneySummary(data:TodayOverview|undefined):{value:string|number;currency:string;note:string}{const totals=data?.domains.money?.totals;if(!Array.isArray(totals))return{value:"—",currency:"",note:"账目暂不可用"};if(!totals.length)return{value:"0",currency:"",note:"今天没有账目"};const row=asObject(totals[0]),currency=String(row.currency??"");return{value:formatMoneyAmount(scalar(row.net_spending??row.gross_expense),currency),currency,note:`支出 ${formatMoneyAmount(row.gross_expense,currency)} − 退款 ${formatMoneyAmount(row.refund,currency)} · 收入 ${formatMoneyAmount(row.income,currency)}`+(totals.length>1?` · 另有 ${totals.length-1} 种币种`:"")};}
-function WorkspaceIntro({tab}:{tab:Exclude<Tab,"today">}){const content={record:["所有记录","按真实发生时间浏览、修正并关联生活事实。"],plan:["生活计划","把目标拆成今天能做的一步，计划和事实保持分离。"],library:["资料库","收好票据、文档与灵感，保留原件和版本来源。"]} as const;return <section className={`workspace-intro ${tab}`}><span className="eyebrow">{tab.toUpperCase()}</span><h2>{content[tab][0]}</h2><p>{content[tab][1]}</p></section>}
 function CaptureSheet({kind,setKind,fields,setFields,pending,save,message,error,onClose,onBack,onRecords,onLibrary,canSuggestCategories}:{canSuggestCategories:boolean;kind:RecordKind|undefined;setKind:(kind:RecordKind)=>void;fields:RecordFormFields;setFields:(fields:RecordFormFields)=>void;pending:boolean;save:(event:FormEvent)=>Promise<void>;message:string|undefined;error:string|undefined;onClose:()=>void;onBack:()=>void;onRecords:()=>void;onLibrary:()=>void}){
   const period=canSuggestCategories&&(kind==="expense"||kind==="income")?fields.occurredOn.slice(0,7):"";
   const [categories,setCategories]=useState<{period:string;items:string[]}>();
@@ -462,7 +502,6 @@ function CaptureSheet({kind,setKind,fields,setFields,pending,save,message,error,
 }
 function FactList({data,timeline}:{data:Partial<Record<DashboardDomain,unknown[]>>;timeline:TimelineItem[]}){const labels:Record<DashboardDomain,string>={meals:"饮食",money:"账目",health:"健康",travel:"旅程",library:"资料"};if(timeline.length)return <ul className="activity-list">{timeline.map(item=><li key={`${item.domain}:${item.kind}:${item.id}`}><a href={selectionHref(item)}><span className={`domain-dot ${item.domain}`} aria-hidden="true"/><span><b>{item.title}</b><small>{labels[item.domain]} · {timelineDate(item,true)}</small></span>{item.amount&&<strong>{formatMoneyAmount(item.amount,item.currency)} {item.currency??""}</strong>}<i>›</i></a></li>)}</ul>;const rows=(Object.entries(data) as [DashboardDomain,unknown[]][]).flatMap(([domain,items])=>items.map((item,index)=>normalizeFact(domain,item,index))).sort((left,right)=>right.occurred.localeCompare(left.occurred)).slice(0,12);if(!rows.length)return <p className="empty-copy">还没有可见记录，点击下方 ＋ 留下第一条。</p>;return <ul className="activity-list">{rows.map(row=><li key={`${row.domain}:${row.id}`}><span className={`domain-dot ${row.domain}`}/><span><b>{row.title}</b><small>{labels[row.domain]}{row.occurred?` · ${row.occurred.slice(0,10)}`:""}</small></span>{row.amount&&<strong>{formatMoneyAmount(row.amount,row.currency)} {row.currency??""}</strong>}</li>)}</ul>}
 function normalizeFact(domain:DashboardDomain,item:unknown,index:number){const value=item!==null&&typeof item==="object"?item as Record<string,unknown>:{};return{domain,id:String(value.id??index),title:String(value.title??value.name??value.counterparty??value.metric??value.metric_key??value.entryType??value.entry_type??value.kind??"记录"),amount:typeof value.amount==="string"||typeof value.amount==="number"?String(value.amount):undefined,currency:typeof value.currency==="string"?value.currency:undefined,occurred:String(value.occurred_on??value.occurredOn??value.created_at??value.createdAt??"")};}
-function Card({title,value}:{title:string;value:number|string}){return <article><span>{title}</span><strong>{value}</strong></article>}
 function metric(data:TodayOverview|undefined,domain:DashboardDomain,key:"count"|"entries"|"facts"|"visits"|"captured"):number|string{const value=asObject(data?.domains[domain])[key];return typeof value==="number"?value:"—";}
 async function contextReference(selection:RecordSelection):Promise<{kind:"meal"|"purchase"|"money_entry"|"health_measurement"|"health_workout"|"trip"|"library_item";id:string;revision:number}>{const detail=await loadRecordDetail(fetch,auth,selection),object=(value:unknown)=>value&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,unknown>:{},ref=(kind:"meal"|"purchase"|"money_entry"|"health_measurement"|"health_workout"|"trip"|"library_item",value:Record<string,unknown>,fallback=selection.id)=>{const revision=Number(value.revision),id=String(value.id??value.meal_id??fallback);if(!id||!Number.isInteger(revision)||revision<1)throw new Error("当前对象缺少稳定 ID 或修订版本，无法创建上下文引用。");return{kind,id,revision};};if(selection.domain==="library")return ref("library_item",object(detail.item));if(selection.domain==="travel"&&selection.kind==="visit"&&!detail.trip)throw new Error("独立到访暂不支持附加到助手。");if(selection.domain==="travel")return ref("trip",object(detail.trip),selection.recordId??selection.id);if(selection.domain==="health")return ref(selection.kind==="workout_session"?"health_workout":"health_measurement",object(detail.fact));if(selection.domain==="money")return ref("money_entry",object(detail.money_entry));if(selection.kind==="purchase")return ref("purchase",object(detail.purchase));const meal=detail.meal_id?detail:object(Array.isArray(detail.meals)?detail.meals[0]:undefined);return ref("meal",meal);}
 const root=document.getElementById("root");

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {createRequire} from 'node:module';
+import { startOfflineWeb } from './offline-web.mjs';
 import {mkdtemp,writeFile} from 'node:fs/promises';
 import {resolve,join} from 'node:path';
 import {tmpdir} from 'node:os';
@@ -11,14 +11,10 @@ const {CommandExecutor,QueryService,sha256Fingerprinter,systemClock,uuidIds}=awa
 const {capabilityRegistry}=await import(`${root}/shared/contracts/src/index.ts`);
 const {AssetService}=await import(`${root}/server/database/src/asset-service.ts`);
 const {createApp}=await import(`${root}/server/api/src/app.ts`);
-const require=createRequire(`${root}/server/api/package.json`),{serve}=require('@hono/node-server');
-const webRequire=createRequire(`${root}/client/web/package.json`),{createServer}=await import(webRequire.resolve('vite'));
-const {default:react}=await import(webRequire.resolve('@vitejs/plugin-react'));
-const {chromium}=await import('playwright');
 const output=await mkdtemp(join(tmpdir(),'life-wellness-browser-'));
 await withOfflinePostgres(async url=>{
   const unitOfWork=new PostgresUnitOfWork({connectionString:url}),pool=unitOfWork.pool;
-  let browser,web,server,page;
+  let web,page;
   try{
     await migrate(pool);await pool.query("update write_epochs set stage='life',epoch=epoch+1");await unitOfWork.ensurePrincipal('subject_example');
     const executor=new CommandExecutor({unitOfWork,ids:uuidIds,clock:systemClock,fingerprinter:sha256Fingerprinter}),queries=new QueryService(unitOfWork);
@@ -33,9 +29,8 @@ await withOfflinePostgres(async url=>{
     }
     const before=(await pool.query('select count(*)::int n from operations')).rows[0].n;
     const app=createApp({unitOfWork,executor,queries,developmentAuth:true});
-    server=serve({fetch:app.fetch,hostname:'127.0.0.1',port:0});await new Promise(resolve=>server.listening?resolve():server.once('listening',resolve));
-    web=await createServer({root:`${root}/client/web`,configFile:false,envFile:false,plugins:[react()],define:{__SHADOW_AMAP_CONFIG__:'null',__SHADOW_GOOGLE_MAPS_KEY__:'""'},server:{host:'127.0.0.1',port:0,proxy:{'/api':{target:`http://127.0.0.1:${server.address().port}`}}}});await web.listen();const origin=web.resolvedUrls.local[0];
-    browser=await chromium.launch({headless:true,...(process.env.SHADOW_TEST_BROWSER_EXECUTABLE?{executablePath:process.env.SHADOW_TEST_BROWSER_EXECUTABLE}:{}),args:['--disable-background-networking']});
+    web = await startOfflineWeb(app);
+    const { browser, origin } = web;
     const context=await browser.newContext({viewport:{width:1440,height:1000},timezoneId:'Asia/Shanghai'});page=await context.newPage();const errors=[],external=[];
     page.on('pageerror',error=>errors.push(error.message));
     await page.route('**/*',async route=>{const requestUrl=route.request().url();if(!requestUrl.startsWith(origin)&&!requestUrl.startsWith('data:')&&!requestUrl.startsWith('blob:'+origin+'/')){external.push(requestUrl);await route.abort();}else await route.continue();});
@@ -177,11 +172,11 @@ await withOfflinePostgres(async url=>{
     await page.screenshot({path:`${output}/dish-statistics-desktop.png`});
     await page.getByRole('button',{name:'查找功能'}).click();
     const directory=page.getByRole('dialog',{name:'全部功能'});
-    await directory.locator('input').fill('常吃');await directory.getByRole('button',{name:/门店菜单与菜品统计/}).click();
+    await directory.getByRole('searchbox').fill('常吃');await directory.getByRole('button',{name:/门店菜单与菜品统计/}).click();
     await stats.getByText('22 道菜 · 2 餐').waitFor();
     assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
     await writeFile(`${output}/result.json`,JSON.stringify({passed:true,cases:['next-meal advice from the recorded food and partial nutrition','scale chart and source links','diary completeness writes and reread','meal evidence and calorie coverage','menu profile creation and alias lookup','dish statistics navigation from diary and feature directory','per-store counts, unique meals, zero intake and pagination','dish search, shared URL and source meal','dish date range, retry and 390px layout','7/30/90 periods','failure clears stale result and retry','390px layout','read-only browsing','weekly goal and reported result across weeks','purchase after-sales dates and return to order'],errors,external},null,2));
     console.log(`PASS wellness browser; artifacts: ${output}`);
   }catch(error){if(page)await page.screenshot({path:`${output}/failure.png`,fullPage:true}).catch(()=>{});console.log(`Failure artifacts: ${output}`);throw error;}
-  finally{if(browser)await browser.close();if(web)await web.close();if(server)await new Promise(resolve=>server.close(resolve));await unitOfWork.close();}
+  finally{await web?.close();await unitOfWork.close();}
 });

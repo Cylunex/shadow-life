@@ -4,14 +4,45 @@ import { homeWorkoutMenu, workoutThemeForDate, workoutDifficultyLabels, workoutF
 import type { Execute } from "./command-controller.js";
 import { buildMenuPlan, loadMenuPlans, menuForPlan, type MenuPlan } from "./workout-menu.js";
 import { blankSet, nextWorkoutSet, replaceSessionExercise, buildSessionWorkout, completedSetCount, emptyWorkout, planWeekdays, readWorkoutDraft, restSeconds, suggestedPlan, validWorkoutSet, workoutDraftKey, type SessionExercise, type WorkoutDraft } from "./workout-session.js";
+import { WorkoutPanel } from "./WorkoutPanel.js";
 import "./workout-menu.css";
 
-export function WorkoutMenuPanel({headers,capabilities,execute,date,timeZone,onChanged,identityKey}:{headers:HeadersInit;capabilities:ReadonlySet<string>;execute:Execute;date:string;timeZone:string;onChanged:()=>Promise<void>;identityKey:string}){
+type TrainingProps = {
+  headers: HeadersInit; capabilities: ReadonlySet<string>; execute: Execute;
+  date: string; timeZone: string; identityKey: string;
+};
+
+export function TrainingWorkspace({showEditor,...props}:TrainingProps & {showEditor:boolean}){
+  const {headers,capabilities}=props;
+  const canRead=capabilities.has("health.records");
+  const [plans,setPlans]=useState<MenuPlan[]>();
+  const [loadError,setLoadError]=useState("");
+  const [version,setVersion]=useState(0);
+  const refresh=()=>setVersion(value=>value+1);
+  useEffect(()=>{
+    if(!canRead)return;
+    const controller=new AbortController();
+    void loadMenuPlans(fetch,headers,controller.signal)
+      .then(items=>{if(!controller.signal.aborted)setPlans(items);})
+      .catch(error=>{if(!controller.signal.aborted)setLoadError(String(error));});
+    return()=>controller.abort();
+  },[headers,canRead]);
+  return <>
+    {canRead&&<WorkoutMenuPanel {...props} plans={plans??[]} loaded={!!plans} loadError={loadError}
+      onPlans={items=>{setPlans(items);setLoadError("");refresh();}} onChanged={refresh}/>}
+    {showEditor&&capabilities.has("health.record_workout")&&<WorkoutPanel {...props}
+      plans={plans??[]} version={version} onChanged={refresh}/>}
+  </>;
+}
+
+function WorkoutMenuPanel({headers,capabilities,execute,date,timeZone,onChanged,identityKey,plans,onPlans,loaded,loadError}:TrainingProps & {
+  plans:MenuPlan[]; onPlans:(plans:MenuPlan[])=>void; loaded:boolean; loadError:string; onChanged:()=>void
+}){
   const storageKey=workoutDraftKey(identityKey);
   const [draft,setDraft]=useState<WorkoutDraft>(()=>{try{return readWorkoutDraft(sessionStorage,storageKey)??emptyWorkout(date,timeZone,workoutThemeForDate(homeWorkoutMenu,date));}catch{return emptyWorkout(date,timeZone,workoutThemeForDate(homeWorkoutMenu,date));}});
-  const [plans,setPlans]=useState<MenuPlan[]>([]),[menu,setMenu]=useState<WorkoutMenu>(()=>structuredClone(homeWorkoutMenu));
+  const [menu,setMenu]=useState<WorkoutMenu>(()=>structuredClone(homeWorkoutMenu));
   const [tab,setTab]=useState("today"),[focus,setFocus]=useState<WorkoutFocus>(draft.focus),[difficulty,setDifficulty]=useState("all"),[equipment,setEquipment]=useState("all"),[query,setQuery]=useState("");
-  const [name,setName]=useState("居家力量 · 自选动作"),[error,setError]=useState(""),[message,setMessage]=useState(""),[pending,setPending]=useState(false),[loaded,setLoaded]=useState(false),[loadError,setLoadError]=useState("");
+  const [name,setName]=useState("居家力量 · 自选动作"),[error,setError]=useState(""),[message,setMessage]=useState(""),[pending,setPending]=useState(false);
   const [now,setNow]=useState(Date.now()),[restLength,setRestLength]=useState(60),[draftWarning,setDraftWarning]=useState("");
   const [activeExercise,setActiveExercise]=useState(0),[history,setHistory]=useState<{exercise:WorkoutExercise; date:string; result:ExerciseHistory}>();
   const [preferred,setPreferred]=useState<string[]>([]);
@@ -34,7 +65,6 @@ export function WorkoutMenuPanel({headers,capabilities,execute,date,timeZone,onC
     return()=>controller.abort();
   },[headers,identityKey,draft.started,draft.date,currentExercise]);
   const initialized=useRef(false),canWrite=capabilities.has("health.record_workout"),selected=plans.find(plan=>plan.id===draft.planId);
-  useEffect(()=>{const controller=new AbortController();setLoadError("");void loadMenuPlans(fetch,headers,controller.signal).then(items=>{setPlans(items);setLoaded(true);}).catch(caught=>{if(!controller.signal.aborted)setLoadError(String(caught));});return()=>controller.abort();},[headers]);
   useEffect(()=>{if(!loaded||initialized.current)return;initialized.current=true;const plan=plans.find(item=>item.id===draft.planId)??(draft.exercises.length?undefined:suggestedPlan(plans,date));const nextMenu=menuForPlan(plan);setMenu(nextMenu);setName(plan?.title??"居家力量 · 自选动作");if(!draft.exercises.length){const theme=workoutThemeForDate(nextMenu,date);setDraft(plannedDraft(emptyWorkout(date,timeZone,theme,plan?.id),nextMenu));setFocus(theme);}},[loaded,plans,date,timeZone,draft.planId,draft.exercises.length]);
   useEffect(()=>{try{if(draft.exercises.length)sessionStorage.setItem(storageKey,JSON.stringify(draft));else sessionStorage.removeItem(storageKey);}catch{setDraftWarning("当前浏览器无法保存草稿，请在离开前保存已完成训练。");}},[draft,storageKey]);
   useEffect(()=>{if(!draft.restUntil)return;setNow(Date.now());if(draft.restUntil<=Date.now())return;const timer=window.setInterval(()=>{const current=Date.now();setNow(current);if(current>=draft.restUntil)window.clearInterval(timer);},250);return()=>window.clearInterval(timer);},[draft.restUntil]);
@@ -45,11 +75,11 @@ export function WorkoutMenuPanel({headers,capabilities,execute,date,timeZone,onC
   }
   function updateExercise(id:string,change:(row:SessionExercise)=>SessionExercise){setDraft(current=>({...current,exercises:current.exercises.map(row=>row.exercise.id===id?change(row):row)}));}
   function moveExercise(index:number,offset:number){setDraft(current=>{const next=[...current.exercises];next.splice(index+offset,0,next.splice(index,1)[0]!);return{...current,exercises:next};});}
-  async function savePlan(nextMenu=menu){setPending(true);setError("");setMessage("");try{const result=await execute("health.set_plan",buildMenuPlan(nextMenu,name,selected),"workout:menu");if(result.status!=="committed")throw new Error("保存结果尚未确认，请检查执行回执后重试");const next=await loadMenuPlans(fetch,headers);setPlans(next);setDraft(current=>({...current,planId:String(result.actual_values.health_plan_id)}));setMenu(nextMenu);setPreferred([]);setMessage("动作菜单已保存");}catch(caught){setError(caught instanceof Error?caught.message:String(caught));}finally{setPending(false);}}
+  async function savePlan(nextMenu=menu){setPending(true);setError("");setMessage("");try{const result=await execute("health.set_plan",buildMenuPlan(nextMenu,name,selected),"workout:menu");if(result.status!=="committed")throw new Error("保存结果尚未确认，请检查执行回执后重试");const next=await loadMenuPlans(fetch,headers);onPlans(next);setDraft(current=>({...current,planId:String(result.actual_values.health_plan_id)}));setMenu(nextMenu);setPreferred([]);setMessage("动作菜单已保存");}catch(caught){setError(caught instanceof Error?caught.message:String(caught));}finally{setPending(false);}}
   async function record(){setPending(true);setError("");setMessage("");try{
     const result=await execute("health.record_workout",buildSessionWorkout(draft),"workout:strength");if(result.status!=="committed")throw new Error("记录结果尚未确认，请检查执行回执后重试");
     setDraft(emptyWorkout(date,timeZone,draft.focus,draft.planId));setMessage("训练已保存，只记录了确认完成的组");
-    try{await onChanged();}catch{setMessage("训练已保存，概览稍后刷新即可");}
+    onChanged();
   }catch(caught){setError(caught instanceof Error?caught.message:String(caught));}finally{setPending(false);}}
   function completeSet(row:SessionExercise,index:number){const set=row.sets[index]!;if(!set.completed&&!validWorkoutSet(set,row.exercise)){setError(`请填写${row.exercise.name}的有效${row.exercise.unit==="reps"?"次数":"秒数"}；重量可留空`);return;}
     setError("");setDraft(current=>({...current,restUntil:set.completed?current.restUntil:Date.now()+restLength*1000,exercises:current.exercises.map(item=>item.exercise.id===row.exercise.id?{...item,sets:item.sets.map((value,i)=>i===index?{...value,completed:!value.completed}:value)}:item)}));

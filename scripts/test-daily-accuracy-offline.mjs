@@ -1,20 +1,16 @@
 import assert from "node:assert/strict";
 import {testReviewAndCompare} from "./fixtures/review-and-compare.mjs";
 import {testRecallAndPlanning} from "./fixtures/recall-and-planning.mjs";
-import {createRequire} from 'node:module';
+import { startOfflineWeb } from './offline-web.mjs';
 import {randomUUID} from 'node:crypto';
 import {withOfflinePostgres} from './offline-postgres.mjs';
 import {PostgresUnitOfWork,migrate,materializeRecurringOccurrences} from '../server/database/src/index.ts';
 import {CommandExecutor,QueryService,sha256Fingerprinter,systemClock,uuidIds} from '../server/kernel/src/index.ts';
 import {capabilityRegistry,dietDiaryStatements,dietDiaryKey} from '../shared/contracts/src/index.ts';
 import {createApp} from '../server/api/src/app.ts';
-import {chromium} from 'playwright';
-import {mkdtemp,rm} from 'node:fs/promises';import {tmpdir} from 'node:os';import {join} from 'node:path';
-const root=process.cwd(),webReq=createRequire(root+'/client/web/package.json'),{createServer}=await import(webReq.resolve('vite')),{default:react}=await import(webReq.resolve('@vitejs/plugin-react'));
-const {serve}=createRequire(root+'/server/api/package.json')('@hono/node-server');
 await withOfflinePostgres(async url=>{
  const unitOfWork=new PostgresUnitOfWork({connectionString:url}),pool=unitOfWork.pool;
- let browser,web,server; const cache=await mkdtemp(join(tmpdir(),'life-survey-'));
+ let web;
  try{
   await migrate(pool);await pool.query("update write_epochs set stage='life',epoch=epoch+1");await unitOfWork.ensurePrincipal('subject_example');
   const executor=new CommandExecutor({unitOfWork,ids:uuidIds,clock:systemClock,fingerprinter:sha256Fingerprinter}),queries=new QueryService(unitOfWork);
@@ -57,9 +53,8 @@ await withOfflinePostgres(async url=>{
     ["合成整理","2026-12-13",{}],["合成欠办","2026-12-11",{}],["合成已办",date,{state:"completed"}]
   ]) await run("life.save_action_item",{project_id:project.actual_values.project_id,title,due_on,state:"open",...extra});
   const app=createApp({unitOfWork,executor,queries,developmentAuth:true});
-  server=serve({fetch:app.fetch,hostname:'127.0.0.1',port:0});await new Promise(resolve=>server.listening?resolve():server.once('listening',resolve));
-  web=await createServer({root:root+'/client/web',cacheDir:cache,configFile:false,envFile:false,plugins:[react()],define:{__SHADOW_AMAP_CONFIG__:'null',__SHADOW_GOOGLE_MAPS_KEY__:'""'},server:{host:'127.0.0.1',port:0,proxy:{'/api':{target:'http://127.0.0.1:'+server.address().port}}}});await web.listen();const origin=web.resolvedUrls.local[0];
-  browser=await chromium.launch({headless:true,...(process.env.SHADOW_TEST_BROWSER_EXECUTABLE?{executablePath:process.env.SHADOW_TEST_BROWSER_EXECUTABLE}:{}),args:['--disable-background-networking']});
+  web = await startOfflineWeb(app);
+  const { browser, origin } = web;
   const context=await browser.newContext({viewport:{width:1440,height:960},timezoneId:time_zone}),page=await context.newPage();
   const errors=[];page.setDefaultTimeout(12000);page.on('pageerror',e=>errors.push(e.message));await page.clock.setFixedTime(new Date('2026-12-12T07:00:00Z'));
   await context.route('**/*',r=>r.request().url().startsWith(origin)?r.continue():r.abort());
@@ -192,7 +187,7 @@ await withOfflinePostgres(async url=>{
   await testReviewAndCompare({page,origin,pool,run,ctx,date,time_zone});
   assert.deepEqual(errors,[]);
   console.log("Daily accuracy browser regression passed.");
- }finally{if(browser)await browser.close();if(web)await web.close();if(server)await new Promise(resolve=>server.close(resolve));await unitOfWork.close();await rm(cache,{recursive:true,force:true});}
+ }finally{await web?.close();await unitOfWork.close();}
 });
 
 async function testPlanningLists({page,origin,pool,run,ctx,date}){

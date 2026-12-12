@@ -1,28 +1,24 @@
 import assert from 'node:assert/strict';
-import {createRequire} from 'node:module';
-import {mkdir,mkdtemp,writeFile} from 'node:fs/promises';
-import {join,resolve} from 'node:path';
+import { startOfflineWeb } from './offline-web.mjs';
+import {mkdir,mkdtemp} from 'node:fs/promises';
+import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {withOfflinePostgres} from './offline-postgres.mjs';
 import {PostgresUnitOfWork,migrate} from '../server/database/src/index.ts';
 import {CommandExecutor,QueryService,sha256Fingerprinter,systemClock,uuidIds} from '../server/kernel/src/index.ts';
 import {createApp} from '../server/api/src/app.ts';
-import {chromium} from 'playwright';
-const root=resolve(import.meta.dirname,'..'),require=createRequire(`${root}/server/api/package.json`),{serve}=require('@hono/node-server');
-const webRequire=createRequire(`${root}/client/web/package.json`),{createServer}=await import(webRequire.resolve('vite')),{default:react}=await import(webRequire.resolve('@vitejs/plugin-react'));
 const output=process.env.SHADOW_WEB_TEST_ARTIFACTS??await mkdtemp(join(tmpdir(),'life-experience-'));await mkdir(output,{recursive:true});
 await withOfflinePostgres(async url=>{
-  const unitOfWork=new PostgresUnitOfWork({connectionString:url}),pool=unitOfWork.pool;let browser,web,server;
+  const unitOfWork=new PostgresUnitOfWork({connectionString:url}),pool=unitOfWork.pool;let web;
   try{
     await migrate(pool);await pool.query("update write_epochs set stage='life',epoch=epoch+1");await unitOfWork.ensurePrincipal('subject_example');
     const executor=new CommandExecutor({unitOfWork,ids:uuidIds,clock:systemClock,fingerprinter:sha256Fingerprinter}),queries=new QueryService(unitOfWork);
     const app=createApp({unitOfWork,executor,queries,developmentAuth:true});
-    server=serve({fetch:app.fetch,hostname:'127.0.0.1',port:0});await new Promise(resolve=>server.listening?resolve():server.once('listening',resolve));
-    web=await createServer({root:`${root}/client/web`,configFile:false,envFile:false,plugins:[react()],define:{__SHADOW_AMAP_CONFIG__:'null',__SHADOW_GOOGLE_MAPS_KEY__:'""'},server:{host:'127.0.0.1',port:0,proxy:{'/api':{target:`http://127.0.0.1:${server.address().port}`}}}});await web.listen();
-    browser=await chromium.launch({headless:true,...(process.env.SHADOW_TEST_BROWSER_EXECUTABLE?{executablePath:process.env.SHADOW_TEST_BROWSER_EXECUTABLE}:{channel:'chrome'})});
+    web = await startOfflineWeb(app, 'chrome');
+    const { browser, origin } = web;
     const page=await browser.newPage({viewport:{width:1440,height:1000},timezoneId:'Asia/Shanghai'}),errors=[];page.on('pageerror',error=>errors.push(error.message));
     await page.clock.install({time:new Date('2026-10-19T13:15:00Z')});
-    const origin=web.resolvedUrls.local[0];await page.goto(origin);
+    await page.goto(origin);
     await page.getByRole('button',{name:'查找功能',exact:true}).click();
     const dialog=page.getByRole('dialog',{name:'全部功能'});
     await dialog.waitFor();
@@ -32,10 +28,27 @@ await withOfflinePostgres(async url=>{
     await page.goBack();
     await page.getByRole('navigation',{name:'主要导航'}).getByRole('button',{name:'生活',exact:true}).waitFor();
     await page.getByRole('button',{name:'查找功能',exact:true}).click();
+    await page.clock.pauseAt(new Date('2026-10-19T13:20:00Z'));
+    let searches=0;
+    page.on('request',request=>{
+      const url=new URL(request.url());
+      if(url.pathname==='/api/search'&&url.searchParams.get('q')==='保修')searches++;
+    });
     await dialog.getByLabel('找功能').fill('保修');
     await page.keyboard.press('Escape');
     await dialog.waitFor({state:'hidden'});
+    await page.clock.runFor(500);
+    assert.equal(searches,0,'closing search cancels the pending request');
     assert.equal(await page.getByRole('button',{name:'查找功能',exact:true}).evaluate(element=>element===document.activeElement),true);
+    for(let i=0;i<2;i++){
+      await page.keyboard.press('Control+k');
+      await dialog.waitFor();
+      await page.clock.runFor(500);
+      await dialog.getByText('没有匹配的生活记录').waitFor();
+      await page.keyboard.press('Escape');
+    }
+    assert.equal(searches,1,'resume unfinished search on reopen and reuse completed results');
+    await page.clock.resume();
     await page.getByRole('navigation',{name:'主要导航'}).getByRole('button',{name:'记录',exact:true}).click();
     await page.getByRole('navigation',{name:'record二级导航'}).getByRole('button',{name:'健康',exact:true}).click();
     let release;
@@ -61,5 +74,5 @@ await withOfflinePostgres(async url=>{
     assert.deepEqual(errors,[]);
     console.log('Artifacts: '+output);
     console.log('PASS feature aliases, direct destination, browser back, modal focus and stale trend response.');
-  }finally{if(browser)await browser.close();if(web)await web.close();if(server)await new Promise(resolve=>server.close(resolve));await unitOfWork.close();}
+  }finally{await web?.close();await unitOfWork.close();}
 });

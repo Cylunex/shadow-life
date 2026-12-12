@@ -1,20 +1,17 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {capabilityRegistry} from '../shared/contracts/src/index.ts';
-import {createRequire} from 'node:module';
-import {mkdir,mkdtemp,writeFile} from 'node:fs/promises';
-import {join,resolve} from 'node:path';
+import { startOfflineWeb } from './offline-web.mjs';
+import {mkdir,mkdtemp} from 'node:fs/promises';
+import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {withOfflinePostgres} from './offline-postgres.mjs';
 import {AssetService,PostgresUnitOfWork,migrate} from '../server/database/src/index.ts';
 import {CommandExecutor,QueryService,sha256Fingerprinter,systemClock,uuidIds} from '../server/kernel/src/index.ts';
 import {createApp} from '../server/api/src/app.ts';
-import {chromium} from 'playwright';
-const root=resolve(import.meta.dirname,'..'),require=createRequire(`${root}/server/api/package.json`),{serve}=require('@hono/node-server');
-const webRequire=createRequire(`${root}/client/web/package.json`),{createServer}=await import(webRequire.resolve('vite')),{default:react}=await import(webRequire.resolve('@vitejs/plugin-react'));
 const output=process.env.SHADOW_WEB_TEST_ARTIFACTS??await mkdtemp(join(tmpdir(),'life-personal-records-'));await mkdir(output,{recursive:true});
 await withOfflinePostgres(async url=>{
-  const unitOfWork=new PostgresUnitOfWork({connectionString:url}),pool=unitOfWork.pool;let browser,web,server;
+  const unitOfWork=new PostgresUnitOfWork({connectionString:url}),pool=unitOfWork.pool;let web;
   try{
     await migrate(pool);await pool.query("update write_epochs set stage='life',epoch=epoch+1");await unitOfWork.ensurePrincipal('subject_example');
     const executor=new CommandExecutor({unitOfWork,ids:uuidIds,clock:systemClock,fingerprinter:sha256Fingerprinter}),queries=new QueryService(unitOfWork);
@@ -41,11 +38,10 @@ await withOfflinePostgres(async url=>{
     await run('money.record_foreign_entry',{...date,entry_type:'income',amount:'4.125',currency:'KWD',source_scale:3});
     await run('life.generate_review',{from_on:date.occurred_on,to_on:date.occurred_on,time_zone:date.time_zone,domains:['money','meals','items']});
     const app=createApp({unitOfWork,executor,queries,developmentAuth:true});
-    server=serve({fetch:app.fetch,hostname:'127.0.0.1',port:0});await new Promise(resolve=>server.listening?resolve():server.once('listening',resolve));
-    web=await createServer({root:`${root}/client/web`,configFile:false,envFile:false,plugins:[react()],define:{__SHADOW_AMAP_CONFIG__:'null',__SHADOW_GOOGLE_MAPS_KEY__:'""'},server:{host:'127.0.0.1',port:0,proxy:{'/api':{target:`http://127.0.0.1:${server.address().port}`}}}});await web.listen();
-    browser=await chromium.launch({headless:true,...(process.env.SHADOW_TEST_BROWSER_EXECUTABLE?{executablePath:process.env.SHADOW_TEST_BROWSER_EXECUTABLE}:{channel:'chrome'})});
+    web = await startOfflineWeb(app, 'chrome');
+    const { browser, origin } = web;
     const page=await browser.newPage({viewport:{width:1440,height:1000},timezoneId:'America/Los_Angeles'}),errors=[];page.on('pageerror',error=>errors.push(error.message));
-    const origin=web.resolvedUrls.local[0];await page.goto(origin+'?tab=record&section=timeline');
+    await page.goto(origin+'?tab=record&section=timeline');
     const panel=page.locator('details').filter({has:page.locator('summary',{hasText:'生活记录与复盘'})}).first();
     await panel.locator('summary').first().click();
     await panel.getByLabel('方向',{exact:true}).selectOption({label:'线下时间线'});
@@ -143,12 +139,12 @@ await withOfflinePostgres(async url=>{
     await page.route('**/api/life/reviews?*',async route=>{await hold;await route.continue();});
     await page.goto(origin+'?tab=plan&section=reviews');
     await page.getByText('正在读取复盘…',{exact:true}).waitFor();
-    assert.equal(await page.getByText('还没有复盘快照。',{exact:true}).count(),0);
+    assert.equal(await page.getByText('没有符合条件的复盘。',{exact:true}).count(),0);
     release();
     const review=page.locator('.life-reviews');
     await review.getByText('4.125',{exact:true}).first().waitFor();
     await review.getByText('净现金流',{exact:true}).last().waitFor();
-    await review.getByText('覆盖率与限制',{exact:true}).click();
+    await review.locator('summary').filter({hasText:/^记录覆盖率$/u}).click();
     await review.getByText('证据是否截断',{exact:true}).first().waitFor();
     assert.equal(await review.getByText('net cashflow').count(),0);
     await page.goto(origin+'?tab=plan&section=import&period=2026-11');
@@ -163,5 +159,5 @@ await withOfflinePostgres(async url=>{
     await page.getByRole('link',{name:/账单导入与核对/}).click();
     await page.getByRole('heading',{name:'账单导入复核'}).waitFor();
     assert.deepEqual(errors,[]);console.log('个人记录 Web 验证通过 · 跨时区记录、退款分配、容器二维码、旅行小记、购买补录、复盘和旧账单链接');
-  }finally{if(browser)await browser.close();if(web)await web.close();if(server)await new Promise(resolve=>server.close(resolve));await unitOfWork.close();}
+  }finally{await web?.close();await unitOfWork.close();}
 });

@@ -1,21 +1,18 @@
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
+import { startOfflineWeb } from './offline-web.mjs';
 import { mkdtemp,writeFile } from 'node:fs/promises';
-import { resolve,join } from 'node:path';
+import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
-import { chromium } from 'playwright';
 import { withOfflinePostgres } from './offline-postgres.mjs';
 import { PostgresUnitOfWork,migrate,processPendingHealth } from '../server/database/src/index.ts';
 import { CommandExecutor,QueryService,sha256Fingerprinter,systemClock,uuidIds } from '../server/kernel/src/index.ts';
 import { createApp } from '../server/api/src/app.ts';
 import { capabilityRegistry } from '../shared/contracts/src/index.ts';
-const root=resolve(import.meta.dirname,'..'),require=createRequire(`${root}/server/api/package.json`),{serve}=require('@hono/node-server');
-const webRequire=createRequire(`${root}/client/web/package.json`),{createServer}=await import(webRequire.resolve('vite')),{default:react}=await import(webRequire.resolve('@vitejs/plugin-react'));
 const output=await mkdtemp(join(tmpdir(),'life-consumption-web-'));
 await withOfflinePostgres(async url=>{
   const unitOfWork=new PostgresUnitOfWork({connectionString:url}),pool=unitOfWork.pool;
-  let server,web,browser,page;
+  let web,page;
   try{
     await migrate(pool);await pool.query("update write_epochs set stage='life',epoch=epoch+1");await unitOfWork.ensurePrincipal('subject_example');
     const executor=new CommandExecutor({unitOfWork,ids:uuidIds,clock:systemClock,fingerprinter:sha256Fingerprinter}),queries=new QueryService(unitOfWork);
@@ -47,9 +44,8 @@ await withOfflinePostgres(async url=>{
 
     const staged=await run('money.stage_import',{format:'csv',source_name:'合成支付App账单.csv',time_zone:'Asia/Shanghai',content:`交易时间,交易类型,交易对方,商品,收/支,金额(元),支付方式,当前状态,交易单号\n${date} 12:00:00,商户消费,合成账单商家,午餐,支出,18.00,零钱,支付成功,synthetic-order-one`});
     const app=createApp({unitOfWork,executor,queries,developmentAuth:true});
-    server=serve({fetch:app.fetch,hostname:'127.0.0.1',port:0});await new Promise(resolve=>server.listening?resolve():server.once('listening',resolve));
-    web=await createServer({root:`${root}/client/web`,configFile:false,envFile:false,plugins:[react()],define:{__SHADOW_AMAP_CONFIG__:'null',__SHADOW_GOOGLE_MAPS_KEY__:'""'},server:{host:'127.0.0.1',port:0,proxy:{'/api':{target:`http://127.0.0.1:${server.address().port}`}}}});await web.listen();const origin=web.resolvedUrls.local[0];
-    browser=await chromium.launch({headless:true,...(process.env.SHADOW_TEST_BROWSER_EXECUTABLE?{executablePath:process.env.SHADOW_TEST_BROWSER_EXECUTABLE}:{}),args:['--disable-background-networking']});
+    web = await startOfflineWeb(app);
+    const { browser, origin } = web;
     page=await browser.newPage({viewport:{width:1440,height:1000},timezoneId:"Asia/Shanghai"});const errors=[];page.on('pageerror',e=>{errors.push(e.message);console.error('PAGE ERROR',e.message)});
     await page.goto(origin+'?tab=record&section=timeline');
     await page.getByText('上次是什么时候',{exact:true}).click();
@@ -214,5 +210,5 @@ ${date} 13:00:00,商户消费,合成批量乙,样品,支出,4.50,零钱,支付�
     await page.unroute('**/api/money?**',onMoney);
     console.log('PASS monthly detail keeps search, multiple pages and retry after correction');
     assert.deepEqual(errors,[]);await writeFile(join(output,'result.json'),JSON.stringify({passed:true,cases:['health detail and date return','device sleep stages across midnight','workout time cursor','same-day health and meals','nutrient evidence and half portion','formal month rollup and calendar filters','statement file and explicit bulk confirmation','320px batch preview','diary day/coverage/half portion','dated capture','compact import review','home navigation','paid/unpaid unified list','original text','meal association reread without duplicate money','import receipt opens record','search','390px layout'],pageErrors:errors},null,2));console.log(`PASS consumption browser journey; artifacts: ${output}`);
-  }catch(error){if(page){await page.screenshot({path:join(output,"failure.png"),fullPage:true});console.error(await page.locator("body").innerText());console.error(`Failure artifact: ${output}`)}throw error;}finally{if(browser)await browser.close();if(web)await web.close();if(server)await new Promise(resolve=>server.close(resolve));await unitOfWork.close();}
+  }catch(error){if(page){await page.screenshot({path:join(output,"failure.png"),fullPage:true});console.error(await page.locator("body").innerText());console.error(`Failure artifact: ${output}`)}throw error;}finally{await web?.close();await unitOfWork.close();}
 });

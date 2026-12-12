@@ -1,5 +1,5 @@
 import { captureCompletionWrites } from "./capture-completion-schemas.js";
-import { captureScreenshotSchema, recordingSegmentSchema, recordingJobSchema, completeRecordingSchema, failRecordingSchema, recordingActionSchema, reviseTranscriptSchema, orderCaptureRuleSchema, activityReviewInputSchema, captureDateSchema, captureWorkspaceResultSchema, orderScreenshotProgressSchema } from "./capture-suite-schemas.js";
+import { captureScreenshotSchema, recordingSegmentSchema, recordingJobSchema, completeRecordingSchema, failRecordingSchema, recordingActionSchema, reviseTranscriptSchema, orderCaptureRuleSchema, activityReviewInputSchema, orderScreenshotProgressSchema } from "./capture-suite-schemas.js";
 import { activityActionInputSchema, recordCapturedExpensesInputSchema, ingestActivityInputSchema } from "./activity-schemas.js";
 import { z } from "zod";
 import { validateWorkoutDetail } from "./workout-menu.js";

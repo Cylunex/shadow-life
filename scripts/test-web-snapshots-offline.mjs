@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
+import { startOfflineWeb } from './offline-web.mjs';
 import { mkdir,mkdtemp,readFile,writeFile } from 'node:fs/promises';
 import { resolve,join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -9,14 +9,10 @@ const {withOfflinePostgres}=await import(`${root}/scripts/offline-postgres.mjs`)
 const {PostgresUnitOfWork,migrate,AgentRepository,processPendingLibrary}=await import(`${root}/server/database/src/index.ts`);
 const {CommandExecutor,QueryService,sha256Fingerprinter,systemClock,uuidIds}=await import(`${root}/server/kernel/src/index.ts`);
 const {createApp}=await import(`${root}/server/api/src/app.ts`);
-const require=createRequire(`${root}/server/api/package.json`),{serve}=require('@hono/node-server');
-const webRequire=createRequire(`${root}/client/web/package.json`),{createServer}=await import(webRequire.resolve('vite'));
-const {default:react}=await import(webRequire.resolve('@vitejs/plugin-react'));
-const {chromium}=await import('playwright');
 const output=process.env.SHADOW_WEB_TEST_ARTIFACTS??await mkdtemp(join(tmpdir(),'life-web-offline-'));await mkdir(output,{recursive:true});
 await withOfflinePostgres(async url=>{
   const unitOfWork=new PostgresUnitOfWork({connectionString:url}),pool=unitOfWork.pool;
-  let browser,web,server,timer,processing;
+  let web,timer,processing;
   try{
     await migrate(pool);await pool.query("update write_epochs set stage='life',epoch=epoch+1");await unitOfWork.ensurePrincipal('subject_example');
     const executor=new CommandExecutor({unitOfWork,ids:uuidIds,clock:systemClock,fingerprinter:sha256Fingerprinter}),queries=new QueryService(unitOfWork),repository=new AgentRepository(pool);
@@ -31,11 +27,9 @@ await withOfflinePostgres(async url=>{
       else{yield{id:'answer2',type:'message.delta',runId:request.runId,text:'最终答案齐全。'};yield{id:'done',type:'run.completed',runId:request.runId};}
     }};
     const app=createApp({unitOfWork,executor,queries,developmentAuth:true,agent:{repository,runtime,nextId:kind=>`${kind}_${randomUUID().replaceAll('-','')}`}});
-    server=serve({fetch:app.fetch,hostname:'127.0.0.1',port:0});await new Promise(resolve=>server.listening?resolve():server.once('listening',resolve));
-    const port=server.address().port;
-    web=await createServer({root:`${root}/client/web`,configFile:false,envFile:false,plugins:[react()],define:{__SHADOW_AMAP_CONFIG__:'null',__SHADOW_GOOGLE_MAPS_KEY__:'""'},server:{host:'127.0.0.1',port:0,proxy:{'/api':{target:`http://127.0.0.1:${port}`}}}});await web.listen();const origin=web.resolvedUrls.local[0];
+    web = await startOfflineWeb(app);
+    const { browser, origin } = web;
     timer=setInterval(()=>{if(!processing)processing=processPendingLibrary(pool,20,{available:false,reason:'Offline fixture',async process(){throw new Error('Vision is disabled in offline browser tests');}}).finally(()=>{processing=undefined;});},500);
-    browser=await chromium.launch({headless:true,...(process.env.SHADOW_TEST_BROWSER_EXECUTABLE?{executablePath:process.env.SHADOW_TEST_BROWSER_EXECUTABLE}:{}),args:['--disable-background-networking']});
     const context=await browser.newContext({viewport:{width:1440,height:1000},acceptDownloads:true}),page=await context.newPage(),errors=[],external=[];
     page.on('pageerror',error=>errors.push(error.message));page.on('request',request=>{if(!request.url().startsWith(origin)&&!request.url().startsWith('data:'))external.push(request.url());});
     await page.goto(origin);await page.getByRole('navigation',{name:'主要导航'}).getByRole('button',{name:'资料',exact:true}).click();
@@ -68,5 +62,5 @@ await withOfflinePostgres(async url=>{
     await page.getByRole('button',{name:'发送',exact:true}).waitFor();await page.waitForFunction(()=>!document.querySelector('.assistant-panel form button')?.disabled);assert.equal(Number((await pool.query("select count(*)::int n from operations where capability='library.capture' and agent_run_id is not null")).rows[0].n),3);console.log('PASS offline/online continuous recovery without another write');
     assert.deepEqual(errors,[]);assert.deepEqual(external,[]);await writeFile(`${output}/result.json`,JSON.stringify({passed:true,cases:['upload interrupted after commit resumes once','HTML read/search/download','untrusted HTML never executes or fetches','failed encoding and retry','refresh reconstructs original run','unconfirmed stop and stop/commit receipt','offline/online recovery'],desktop:[1440,1000],narrow:[390,844],pageErrors:errors,externalRequests:external},null,2));
     console.log(`Browser artifacts: ${output}`);
-  }finally{clearInterval(timer);if(processing)await processing;if(browser)await browser.close();if(web)await web.close();if(server)await new Promise(resolve=>server.close(resolve));await unitOfWork.close();}
+  }finally{clearInterval(timer);if(processing)await processing;await web?.close();await unitOfWork.close();}
 });

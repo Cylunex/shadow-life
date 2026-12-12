@@ -15,6 +15,10 @@ test("menu plans round-trip separately from actual sets through the shared Execu
   const actual={version:1,focus:"chest",exercises:[{exercise:homeWorkoutMenu.exercises[6],sets:[{reps:10,load_kg:"5"}]}]};
   const session=command("health.record_workout",{plan_id:id,occurred_on:"2026-10-16",time_zone:"Asia/Shanghai",session_type:"strength_training",detail:{strength_session:actual}});
   await executor.execute(context,session);await executor.execute(context,session);
+  const sessions=await queries.listDomain(context,"health",{item_types:["workout_session"],limit:8});
+  assert.deepEqual(sessions.items.map(row=>[row.title,row.happened_on]),[["力量训练","2026-10-16"]]);
+  const plans=await queries.listDomain(context,"health",{item_types:["workout_plan"]});
+  assert.deepEqual(plans.items.map(row=>row.id),[id]);
   const exact = await queries.listDomain(context,"health",{id,limit:1});
   assert.deepEqual(exact.items.map(row => [row.id,row.kind]), [[id,"workout_plan"]]);
   assert.equal(exact.next_cursor,null);

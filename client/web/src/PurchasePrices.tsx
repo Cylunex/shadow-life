@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from "react";
+import {useEffect,useMemo,useRef,useState} from "react";
 import {pricesResultSchema,type PurchasePrices} from "@shadow/contracts";
 import type {Execute} from "./command-controller.js";
 import {decimalChange} from "./period-comparison.js";
@@ -39,10 +39,10 @@ export function PurchasePricePanel({headers,execute,canWrite,lines}:{headers:Hea
   const [after,setAfter]=useState<PurchasePrices["next"]>(null),[revision,setRevision]=useState(0),[error,setError]=useState("");
   const [edit,setEdit]=useState<Sample>(),[name,setName]=useState(""),[count,setCount]=useState("1"),[size,setSize]=useState("");
   const [unit,setUnit]=useState("ml"),[basis,setBasis]=useState("listed"),[discount,setDiscount]=useState("0"),[busy,setBusy]=useState(false);
-  const params=new URLSearchParams({...after,...(item?{item_id:item}:{}),...(filter?{[exact?"product":"query"]:filter}:{})}).toString();
   useEffect(()=>{if(linked){setOpen(true);root.current?.scrollIntoView({block:"start"});}},[linked]);
   useEffect(()=>{
     if(!open)return;
+    const params=new URLSearchParams({...after,...(item?{item_id:item}:{}),...(filter?{[exact?"product":"query"]:filter}:{})});
     const ctrl=new AbortController();
     setData(undefined);setError("");setLoading(true);
     void fetch(`/api/life/purchase-prices?${params}`,{headers,signal:ctrl.signal}).then(async response=>{
@@ -52,7 +52,7 @@ export function PurchasePricePanel({headers,execute,canWrite,lines}:{headers:Hea
     }).catch(()=>{if(!ctrl.signal.aborted)setError("购买行价读取失败。");})
       .finally(()=>{if(!ctrl.signal.aborted)setLoading(false);});
     return ()=>ctrl.abort();
-  },[open,headers,params,revision]);
+  },[open,headers,after,item,filter,exact,revision]);
   function choose(row:Sample){
     setEdit(row);setName(row.product);setCount(row.pack_count);setSize(row.pack_size??"");
     setUnit(row.unit??"ml");setBasis(row.price_basis);setDiscount(row.discount);
@@ -60,11 +60,16 @@ export function PurchasePricePanel({headers,execute,canWrite,lines}:{headers:Hea
   function search(term:string,compare=false,id=""){
     setProduct(term);setFilter(term);setExact(compare);setItem(id);setAfter(null);setEdit(undefined);
   }
-  const groups=new Map<string,Sample[]>();
-  for(const row of data?.items??[]){
-    const key=[row.product,row.currency,row.base_unit??"规格待补",row.price_basis==="paid"?"实付行价":"行标价（扣已分配优惠和退款）"].join(" · ");
-    groups.set(key,[...(groups.get(key)??[]),row]);
-  }
+  const groups=useMemo(()=>{
+    const byPrice=new Map<string,Sample[]>();
+    for(const row of data?.items??[]){
+      const key=[row.product,row.currency,row.base_unit??"规格待补",row.price_basis==="paid"?"实付行价":"行标价（扣已分配优惠和退款）"].join(" · ");
+      const group=byPrice.get(key);
+      if(group)group.push(row);
+      else byPrice.set(key,[row]);
+    }
+    return [...byPrice];
+  },[data]);
   return <details ref={root} id={lines?undefined:"purchase-prices"} className="detail-meta purchase-prices" open={open} onToggle={e=>setOpen(e.currentTarget.open)}>
     <summary>我的常购价</summary>
     <form className="review-controls" onSubmit={e=>{e.preventDefault();search(product.trim());}}>
@@ -79,7 +84,7 @@ export function PurchasePricePanel({headers,execute,canWrite,lines}:{headers:Hea
     {data?.comparisons?.map(group=><Comparison key={[group.currency,group.base_unit,group.price_basis].join(":")} group={group}/>)}
     {data?.comparisons?.length===0&&!!data.items.length&&<p>暂无可比单价，请核对下面的金额和规格。</p>}
     {data&&<p>全部记录中，已确认商品行 {data.coverage.total} · 有同款名称 {data.coverage.identified} · 规格可换算 {data.coverage.convertible} · 行价可比 {data.coverage.comparable} · 至少购入三次的可比商品 {data.coverage.qualified}</p>}
-    {[...groups].map(([key,rows])=><section key={key}><h4>{key}</h4><ul>{rows.map(r=><li key={r.id}>
+    {groups.map(([key,rows])=><section key={key}><h4>{key}</h4><ul>{rows.map(r=><li key={r.id}>
       {r.occurred_on} · {r.merchant??"未记门店"} · {r.unit_price!==null?`${formatMoneyAmount(r.unit_price)} ${r.currency}/${r.base_unit}`:reasons[r.unavailable_reason??"missing_spec"]}
       {r.line_amount!==null&&` · 原行金额 ${formatMoneyAmount(r.line_amount,r.currency)}`}
       <div className="review-controls"><a href={rowLink(r.record_id)}>原单</a>

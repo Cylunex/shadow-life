@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { agentCatalogSnapshotSchema, diffAgentCatalogs, type AgentCapability, type AgentDiscoverResult, type AgentScenario, type AgentScenarioName, type AgentTerm } from "@shadow/contracts";
 import type { Execute } from "./command-controller.js";
 import { canDebugExecute, loadAgentGlossary, loadAgentScenarios, loadAgentSnapshot, loadAgentTools, runAgentTool, validateToolInput } from "./agent-tools.js";

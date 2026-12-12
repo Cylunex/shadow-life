@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {createRequire} from 'node:module';
+import { startOfflineWeb } from './offline-web.mjs';
 import {mkdir,mkdtemp,writeFile} from 'node:fs/promises';
 import {resolve,join} from 'node:path';
 import {tmpdir} from 'node:os';
@@ -10,15 +10,11 @@ const {AssetService,PostgresUnitOfWork,migrate,materializeRecurringOccurrences}=
 const {CommandExecutor,QueryService,sha256Fingerprinter,systemClock,uuidIds}=await import(`${root}/server/kernel/src/index.ts`);
 const {capabilityRegistry,paymentMethodSchema}=await import(`${root}/shared/contracts/src/index.ts`);
 const {createApp}=await import(`${root}/server/api/src/app.ts`);
-const require=createRequire(`${root}/server/api/package.json`),{serve}=require('@hono/node-server');
-const webRequire=createRequire(`${root}/client/web/package.json`),{createServer}=await import(webRequire.resolve('vite'));
-const {default:react}=await import(webRequire.resolve('@vitejs/plugin-react'));
-const {chromium}=await import('playwright');
 const {renderOfflineItinerary}=await import(`${root}/client/web/src/travel-offline.ts`);
 const output=process.env.SHADOW_WEB_TEST_ARTIFACTS??await mkdtemp(join(tmpdir(),'life-daily-offline-'));await mkdir(output,{recursive:true});
 await withOfflinePostgres(async url=>{
   const unitOfWork=new PostgresUnitOfWork({connectionString:url}),pool=unitOfWork.pool;
-  let browser,web,server,debugPage;
+  let web,debugPage;
   try{
     await migrate(pool);await pool.query("update write_epochs set stage='life',epoch=epoch+1");await unitOfWork.ensurePrincipal('subject_example');
     const executor=new CommandExecutor({unitOfWork,ids:uuidIds,clock:systemClock,fingerprinter:sha256Fingerprinter}),queries=new QueryService(unitOfWork);
@@ -46,9 +42,8 @@ await withOfflinePostgres(async url=>{
     await run('money.set_occurrence_state',{occurrence_id:occurrence.id,expected_revision:occurrence.revision,state:'snoozed',effective_due_on:'2026-11-01',snoozed_until:'2026-11-01T00:00:00Z',linked_record_id:expense.actual_values.record_id,feedback:{note:'keep-source'}});
     const library=[];for(let i=0;i<65;i++)library.push(await run('library.capture',{title:`分页资料 ${String(i).padStart(3,'0')}`,item_type:'note',text:`合成正文 ${i}`,tags:[]}));
     const app=createApp({unitOfWork,executor,queries,developmentAuth:true});
-    server=serve({fetch:app.fetch,hostname:'127.0.0.1',port:0});await new Promise(resolve=>server.listening?resolve():server.once('listening',resolve));
-    web=await createServer({root:`${root}/client/web`,configFile:false,envFile:false,plugins:[react()],define:{__SHADOW_AMAP_CONFIG__:'null',__SHADOW_GOOGLE_MAPS_KEY__:'""'},server:{host:'127.0.0.1',port:0,proxy:{'/api':{target:`http://127.0.0.1:${server.address().port}`}}}});await web.listen();const origin=web.resolvedUrls.local[0];
-    browser=await chromium.launch({headless:true,...(process.env.SHADOW_TEST_BROWSER_EXECUTABLE?{executablePath:process.env.SHADOW_TEST_BROWSER_EXECUTABLE}:{}),args:['--disable-background-networking']});
+    web = await startOfflineWeb(app);
+    const { browser, origin } = web;
     const context=await browser.newContext({viewport:{width:1440,height:1000},timezoneId:'Asia/Shanghai'}),page=await context.newPage(),errors=[],external=[];
     debugPage=page;
     page.on('pageerror',error=>errors.push(error.message));
@@ -379,5 +374,5 @@ await withOfflinePostgres(async url=>{
     const itinerary=renderOfflineItinerary({trip:{title:'合成离线旅行',starts_on:'2026-10-22',ends_on:'2026-10-23',time_zone:'Asia/Shanghai'},day_plans:[],segments:[{origin:'出发点',destination:'目的地',mode:'rail',starts_at:'2026-10-21T08:00:00Z',ends_at:'2026-10-21T10:00:00Z'}],reservations:[{title:'两晚住宿',reservation_type:'hotel',state:'confirmed',starts_at:'2026-10-21T06:00:00Z',ends_at:'2026-10-23T04:00:00Z',origin:null,destination:null,confirmation_code:'EXAMPLE'}],visits:[]},{id:'list_export',trip_id:'trip_export',revision:1,items:[{id:'check_export',title:'证件',state:'packed',note:null}]});
     await writeFile(`${output}/travel-offline.html`,itinerary);await page.setContent(itinerary);await context.setOffline(true);await page.getByText('☑ 证件（已备好）',{exact:true}).waitFor();await screenshot('travel-narrow');await page.setViewportSize({width:1440,height:1000});await screenshot('travel-desktop');console.log('PASS standalone itinerary stays readable without network');
     assert.deepEqual(errors,[]);assert.deepEqual(external,[]);await writeFile(`${output}/result.json`,JSON.stringify({passed:true,cases:['expiry and stock correction','canteen quick-entry serving and manual weight','backdated canteen and recipe meals in the selected diary','multi-food catalog meal and partial serving','item deadline and location filters','gross budget and revision','occurrence evidence preservation','unknown recurring amount','plan panel routes','overdue bill opens its original month','payment method capture and correction','week navigation and template meal','meal intake correction and void','server timeline filter and back navigation','65-row pagination and retry','query binding and search race','reader response race and automatic reading position','desktop and 390px layouts','standalone offline itinerary'],pageErrors:errors,externalRequests:external},null,2));console.log(`Browser artifacts: ${output}`);
-  }catch(error){if(debugPage){await debugPage.screenshot({path:`${output}/failure.png`,fullPage:true}).catch(()=>{});await writeFile(`${output}/failure.html`,await debugPage.content()).catch(()=>{});console.log(`Failure artifacts: ${output}`);}throw error;}finally{if(browser)await browser.close();if(web)await web.close();if(server)await new Promise(resolve=>server.close(resolve));await unitOfWork.close();}
+  }catch(error){if(debugPage){await debugPage.screenshot({path:`${output}/failure.png`,fullPage:true}).catch(()=>{});await writeFile(`${output}/failure.html`,await debugPage.content()).catch(()=>{});console.log(`Failure artifacts: ${output}`);}throw error;}finally{await web?.close();await unitOfWork.close();}
 });

@@ -36,3 +36,35 @@ test("health trend selection safely encodes the metric",async()=>{
   let requested="";const fetcher=async(input:RequestInfo|URL)=>{requested=String(input);return response({metric_key:"blood glucose",points:[],coverage:{from:null,to:null,points:0,truncated:false},as_of:"2026-09-10T01:00:00Z"});};
   await loadHealthTrend(fetcher as typeof fetch,{},"blood glucose");assert.equal(requested,"/api/health/trend?metric_key=blood%20glucose&limit=90");
 });
+
+test("scoped dashboards only load visible data and reserve full pages for the timeline",async()=>{
+  const calls:string[]=[];
+  const fetcher:typeof fetch=async url=>{
+    calls.push(String(url));
+    return response({items:[],next_cursor:null,as_of:"2026-12-12T00:00:00Z"});
+  };
+  const access={identity:{subjectId:"subject_test",clientId:"test",issuer:"test"},epochHeader:"",
+    capabilities:["health.sources","health.daily","health.records","life.timeline","money.records"]};
+  for(const scope of ["access","health","today","timeline"] as const){
+    await loadDashboard(fetcher,{},{scope,access,timeZone:"UTC"});
+  }
+  assert.deepEqual(calls,["/api/health/sources","/api/timeline?view=events&limit=6&time_zone=UTC",
+    "/api/timeline?view=events&limit=30&time_zone=UTC"]);
+});
+
+test("leaving a dashboard cancels its timeline and trend reads together",async()=>{
+  const controller=new AbortController();
+  const calls:AbortSignal[]=[];
+  const fetcher:typeof fetch=async (_url,init)=>{
+    const signal=init!.signal!;
+    calls.push(signal);
+    return new Promise((_,reject)=>signal.addEventListener("abort",()=>reject(signal.reason)));
+  };
+  const access={identity:{subjectId:"subject_test",clientId:"test",issuer:"test"},epochHeader:"",
+    capabilities:["life.timeline","health.trend"]};
+  const pending=loadDashboard(fetcher,{},{scope:"today",access,signal:controller.signal});
+  controller.abort();
+  await assert.rejects(pending,{name:"AbortError"});
+  assert.equal(calls.length,2);
+  assert.ok(calls.every(signal=>signal===controller.signal));
+});

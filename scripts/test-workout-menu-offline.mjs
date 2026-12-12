@@ -1,30 +1,28 @@
 import assert from 'node:assert/strict';
-import {createRequire} from 'node:module';
+import { startOfflineWeb } from './offline-web.mjs';
 import {mkdir,mkdtemp,writeFile} from 'node:fs/promises';
-import {join,resolve} from 'node:path';
+import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {withOfflinePostgres} from './offline-postgres.mjs';
 import {PostgresUnitOfWork,migrate} from '../server/database/src/index.ts';
 import {CommandExecutor,QueryService,sha256Fingerprinter,systemClock,uuidIds} from '../server/kernel/src/index.ts';
 import {createApp} from '../server/api/src/app.ts';
-import {chromium} from 'playwright';
-const root=resolve(import.meta.dirname,'..'),require=createRequire(`${root}/server/api/package.json`),{serve}=require('@hono/node-server');
-const webRequire=createRequire(`${root}/client/web/package.json`),{createServer}=await import(webRequire.resolve('vite')),{default:react}=await import(webRequire.resolve('@vitejs/plugin-react'));
 const output=process.env.SHADOW_WEB_TEST_ARTIFACTS??await mkdtemp(join(tmpdir(),'life-workout-menu-'));await mkdir(output,{recursive:true});
 await withOfflinePostgres(async url=>{
-  const unitOfWork=new PostgresUnitOfWork({connectionString:url}),pool=unitOfWork.pool;let browser,web,server;
+  const unitOfWork=new PostgresUnitOfWork({connectionString:url}),pool=unitOfWork.pool;let web;
   try{
     await migrate(pool);await pool.query("update write_epochs set stage='life',epoch=epoch+1");await unitOfWork.ensurePrincipal('subject_example');
     const executor=new CommandExecutor({unitOfWork,ids:uuidIds,clock:systemClock,fingerprinter:sha256Fingerprinter}),queries=new QueryService(unitOfWork);
     const app=createApp({unitOfWork,executor,queries,developmentAuth:true});
-    server=serve({fetch:app.fetch,hostname:'127.0.0.1',port:0});await new Promise(resolve=>server.listening?resolve():server.once('listening',resolve));
-    web=await createServer({root:`${root}/client/web`,configFile:false,envFile:false,plugins:[react()],define:{__SHADOW_AMAP_CONFIG__:'null',__SHADOW_GOOGLE_MAPS_KEY__:'""'},server:{host:'127.0.0.1',port:0,proxy:{'/api':{target:`http://127.0.0.1:${server.address().port}`}}}});await web.listen();
-    browser=await chromium.launch({headless:true,...(process.env.SHADOW_TEST_BROWSER_EXECUTABLE?{executablePath:process.env.SHADOW_TEST_BROWSER_EXECUTABLE}:{channel:'chrome'})});
+    web = await startOfflineWeb(app, 'chrome');
+    const { browser, origin } = web;
     const page=await browser.newPage({viewport:{width:1440,height:1000},timezoneId:'Asia/Shanghai'}),errors=[];page.on('pageerror',error=>errors.push(error.message));
     await page.clock.install({time:new Date('2026-10-19T13:15:00Z')});
-    const origin=web.resolvedUrls.local[0];await page.goto(origin);
+    await page.goto(origin);
     await page.getByRole('region',{name:'训练计划',exact:true}).getByRole('button',{name:'进入训练'}).click();
     const menu=page.getByRole('region',{name:'自选训练动作菜单'});await menu.waitFor();
+    const panel=page.locator('.workout-panel');
+    await panel.getByRole('heading',{name:'训练执行'}).waitFor();
     const nav=menu.getByRole('navigation',{name:'训练导航'});
     await nav.getByRole('button',{name:'动作库',exact:true}).click();
     await menu.getByLabel('器械',{exact:true}).selectOption('dumbbell');await menu.getByLabel('难度',{exact:true}).selectOption('easy');
@@ -40,6 +38,9 @@ await withOfflinePostgres(async url=>{
     await menu.getByRole('button',{name:'保存为新计划'}).click();await menu.getByRole('status').filter({hasText:'动作菜单已保存'}).waitFor();
     assert.equal((await pool.query('select count(*)::int n from workout_plans')).rows[0].n,1);
     assert.equal((await pool.query('select count(*)::int n from health_workout_sessions')).rows[0].n,0);
+    await panel.getByRole('button',{name:'＋ 记录训练'}).click();
+    await panel.getByLabel('关联计划').selectOption({label:'居家力量 · 自选动作'});
+    await panel.getByRole('button',{name:'收起录入'}).click();
     await nav.getByRole('button',{name:'今日训练',exact:true}).click();await menu.getByRole('button',{name:'开始训练'}).click();
     assert.equal(await menu.locator('.training-exercise-nav button').count(),2,'saving a menu must preserve the current combination');
     assert.equal(await menu.locator('.training-exercise').count(),1,'execution shows the selected exercise');
@@ -74,6 +75,8 @@ await withOfflinePostgres(async url=>{
     await bird.getByRole('button',{name:'鸟狗式第1组完成',exact:true}).click();
     const submitted=page.waitForRequest(request=>request.method()==='POST' && request.url().endsWith('/api/commands/health.record_workout'));
     await menu.getByRole('button',{name:'结束并保存 · 3 组',exact:true}).click();await menu.getByRole('status').filter({hasText:'训练已保存'}).waitFor();
+    await panel.locator('.workout-history li').filter({hasText:'力量训练'}).waitFor();
+    assert.match(await panel.locator('.workout-history').innerText(),/2026-10-19/u);
     const rows=(await pool.query('select plan_id,detail,duration_minutes,calories_kcal,occurred_on from health_workout_sessions')).rows;
     assert.equal(rows.length,1);assert.ok(rows[0].plan_id);assert.equal(rows[0].detail.strength_session.exercises.length,2);
     assert.equal(rows[0].detail.strength_session.focus,'chest','browsing core does not rewrite the chosen theme');
@@ -132,5 +135,5 @@ await withOfflinePostgres(async url=>{
     await page.getByRole('navigation',{name:'主要导航'}).getByRole('button',{name:'生活',exact:true}).click();await page.getByRole('region',{name:'训练计划',exact:true}).waitFor();await page.screenshot({path:join(output,'workout-home-mobile.png')});
     assert.deepEqual(errors,[]);
     await writeFile(join(output,'result.json'),JSON.stringify({passed:true,cases:['home direct entry','filters and search','choice is not execution','menu save has no facts','per-set completion and undo','partial actual sets only','per-set load snapshot','refresh and navigation draft recovery','rest deadline after background','saved draft cleared','mobile no overflow','add repeats completed set as draft','restored draft pages past three newer sessions and reuses exercise history','only performed sets submitted on new date'],pageErrors:errors},null,2));console.log(`PASS workout menu browser checks. Artifacts: ${output}`);
-  }finally{if(browser)await browser.close();if(web)await web.close();if(server)await new Promise(resolve=>server.close(resolve));await unitOfWork.close();}
+  }finally{await web?.close();await unitOfWork.close();}
 });

@@ -32,9 +32,6 @@ importers:
 
   client/web:
     dependencies:
-      '@amap/amap-jsapi-loader':
-        specifier: ^1.0.1
-        version: 1.0.1
       '@googlemaps/js-api-loader':
         specifier: ^2.1.3
         version: 2.1.3
@@ -57,9 +54,6 @@ importers:
         specifier: ^7.2.2
         version: 7.3.6(@types/node@24.13.3)(tsx@4.23.13)
     devDependencies:
-      '@amap/amap-jsapi-types':
-        specifier: ^0.0.15
-        version: 0.0.15
       '@types/google.maps':
         specifier: ^3.66.3
         version: 3.66.3
@@ -197,12 +191,6 @@ importers:
         version: 4.5.4
 
 packages:
-
-  '@amap/amap-jsapi-loader@1.0.1':
-    resolution: {integrity: sha512-nPyLKt7Ow/ThHLkSvn2etQlUzqxmTVgK7bIgwdBRTg2HK5668oN7xVxkaiRe3YZEzGzfV2XgH5Jmu2T73ljejw==}
-
-  '@amap/amap-jsapi-types@0.0.15':
-    resolution: {integrity: sha512-oqyRqHpVDZh5bUe2mAJh41ZsziSj0eUzwcfIbiaBNB0eiTJnZNhKsTdk77VOklOjwuwNfsblpKW9LjmWNpeQ7A==}
 
   '@babel/code-frame@7.29.7':
     resolution: {integrity: sha512-Aup7aUOfpbAUg2ROOJN6Iw5f9DMBlzu0mIkm/malLQFN/YQgO48wCj0Kxa3sEHJvPVFg7siR+qRInwXd2qhQKw==}
@@ -1170,10 +1158,6 @@ packages:
     resolution: {integrity: sha512-sC95tT5iHHH9gtpj6A81kh+NEaRAUFN+qlUPDUbRfOMvNf5QCBqsb3WgvnpVtK5Y+4UfA6KqufotuTvMGiTlsA==}
 
 snapshots:
-
-  '@amap/amap-jsapi-loader@1.0.1': {}
-
-  '@amap/amap-jsapi-types@0.0.15': {}
 
   '@babel/code-frame@7.29.7':
     dependencies:

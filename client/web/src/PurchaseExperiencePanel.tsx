@@ -1,4 +1,4 @@
-import React, { useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import type { Execute } from "./command-controller.js";
 import { buildPurchaseExperience, initialPurchaseExperience } from "./purchase-experience.js";
 

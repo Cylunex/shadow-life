@@ -58,9 +58,12 @@ test("Samsung takeoff records become release habits and can move back to workout
   assert.equal((await pool.query("select count(*)::int n from health_workout_sessions where effective and session_type='running'")).rows[0].n,1);
   assert.equal((await pool.query("select count(*)::int n from health_habit_logs where effective")).rows[0].n,0);
   assert.equal((await queries.healthRecord(context,releaseId) as {kind:string}).kind,"workout_session");
+  const currentKinds=async()=> (await queries.listDomain(context,"health",{id:releaseId})).items.map(row=>row.kind);
+  assert.deepEqual(await currentKinds(),["workout_session"]);
 
   await run("health.ingest_raw",{...record,record_version:3,payload:{...record.payload,session_type:"other",detail:{source:"samsung_health",provider_type:"OTHER",custom_title:"起飞"}}});await processPendingHealth(pool);
   assert.equal((await pool.query("select count(*)::int n from health_workout_sessions where effective")).rows[0].n,0);
+  assert.deepEqual(await currentKinds(),["habit_log"]);
   assert.equal((await pool.query("select count(*)::int n from health_habit_logs where effective and habit_key='release'")).rows[0].n,1);
 });
 
