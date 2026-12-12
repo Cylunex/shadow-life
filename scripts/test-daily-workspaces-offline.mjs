@@ -232,9 +232,21 @@ await withOfflinePostgres(async url=>{
     const editPayment=page.getByLabel('支付方式');
     assert.deepEqual(await paymentOptions(editPayment),['',...paymentMethodSchema.options]);
     await editPayment.selectOption({label:'礼品卡'});
-    const corrected=page.waitForResponse(response=>response.url().endsWith('/api/commands/money.correct_entry')&&response.ok());
+    const isCorrection=request=>request.method()==='POST'&&request.url().endsWith('/api/commands/money.correct_entry');
+    let corrections=0;
+    const countCorrections=request=>{if(isCorrection(request))corrections++;};
+    page.on('request',countCorrections);
+    await page.route(`**/api/life/records/${expense.actual_values.record_id}`,route=>route.fulfill({status:503,json:{}}),{times:1});
+    const corrected=page.waitForResponse(response=>isCorrection(response.request())&&response.ok());
     await page.getByRole('button',{name:'保存修正'}).click();
     await corrected;
+    await page.getByRole('alert').filter({hasText:/已保存.*HTTP 503/u}).waitFor({timeout:5000});
+    assert.equal(await page.getByRole('button',{name:'保存修正'}).count(),0);
+    await page.getByRole('button',{name:'重试读取详情'}).click();
+    await page.getByText('更正这条记录',{exact:true}).click();
+    assert.equal(await editPayment.inputValue(),'gift_card');
+    page.off('request',countCorrections);
+    assert.equal(corrections,1);
     assert.equal((await pool.query("select payment_method from money_entries where id=$1",[expense.actual_values.money_entry_id])).rows[0].payment_method,'gift_card');
     console.log('PASS plan modules, overdue bill month and payment choices for new and corrected records');
     await navigate('record','timeline');
@@ -300,7 +312,7 @@ await withOfflinePostgres(async url=>{
       await route.fulfill({response:result});
     });
     try {
-      await Promise.all([
+      const [editedRead]=await Promise.all([
         page.waitForRequest(request=>request.method()==='GET'&&new URL(request.url()).pathname===editedPath),
         page.getByRole('button',{name:'保存修正'}).click(),
       ]);
@@ -309,9 +321,9 @@ await withOfflinePostgres(async url=>{
       await page.locator('.record-list').getByRole('link',{name:/筛选时记下的收入/u}).click();
       const displayedRecord=page.locator('.record-detail .record-hero').getByText('筛选时记下的收入',{exact:true}).first();
       await displayedRecord.waitFor();
-      const lateRead=page.waitForResponse(response=>new URL(response.url()).pathname===editedPath);
       releaseEditedRead();
-      await lateRead;
+      // Navigation may abort this request before the delayed response arrives.
+      await editedRead.response();
       await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
       await displayedRecord.waitFor();
       assert.equal(await page.locator('.record-detail').getByText('翻页收支 00',{exact:true}).count(),0);

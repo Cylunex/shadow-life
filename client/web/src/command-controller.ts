@@ -2,6 +2,17 @@ import { executionResultSchema, type ExecutionResult, type WriteCapabilityName }
 
 export type Execute = (capability: WriteCapabilityName, input: unknown, scope: string, durableCommandId?:string) => Promise<ExecutionResult>;
 
+// The recovered receipt still describes the original command. Never present it as a
+// confirmation of edits made while that command had an unknown outcome.
+type BrowserReceipt=ExecutionResult & {recoveredEarlierInput?:true};
+
+type PendingWrite={
+  capability:WriteCapabilityName;
+  serialized:string;
+  durableCommandId:string|undefined;
+  operation:Promise<BrowserReceipt>;
+};
+
 type CommandState = "pending" | "unknown";
 type StoredCommand = {
   version: 2;
@@ -37,7 +48,7 @@ export interface CommandStorage {
 const DRAFT_TTL_MS=30*60*1000;
 
 export class CommandController {
-  private readonly inFlight = new Map<string, Promise<ExecutionResult>>();
+  private readonly inFlight = new Map<string, PendingWrite>();
   private identity:{issuer:string;subjectId:string;clientId:string}|undefined;
 
   constructor(
@@ -55,33 +66,46 @@ export class CommandController {
     this.identity=next;
   }
 
-  readonly execute: Execute = async (capability, input, scope, durableCommandId) => {
+  readonly execute = async (capability:WriteCapabilityName,input:unknown,scope:string,durableCommandId?:string):Promise<BrowserReceipt> => {
     const identity=this.identity;
     if(!identity)throw new Error("会话身份仍在初始化，请稍后重试；本次没有提交。");
     const key=this.key(scope,identity);
+    const serialized=stableJson(input);
     const running=this.inFlight.get(key);
-    if(running)return running;
-    const run=()=>this.executeOne(capability,input,scope,key,identity,durableCommandId).finally(()=>this.inFlight.delete(key));
+    if(running){
+      if(running.capability!==capability||running.serialized!==serialized||running.durableCommandId!==durableCommandId){
+        throw new Error("上一笔操作仍在保存，当前内容尚未提交。");
+      }
+      return running.operation;
+    }
+    const run=()=>this.executeOne(capability,serialized,scope,key,identity,durableCommandId);
     const locks=typeof navigator!=="undefined"?navigator.locks:undefined;
-    const operation:Promise<ExecutionResult>=(async()=>locks?await locks.request(`shadow-life:${key}`,async()=>await run()):await run())();
-    this.inFlight.set(key,operation);
-    return operation;
+    const operation=locks?Promise.resolve(locks.request(`shadow-life:${key}`,run)):run();
+    this.inFlight.set(key,{capability,serialized,durableCommandId,operation});
+    try{return await operation;}
+    finally{this.inFlight.delete(key);}
   };
 
-  private async executeOne(capability:WriteCapabilityName,input:unknown,scope:string,key:string,identity:{issuer:string;subjectId:string;clientId:string},durableCommandId?:string):Promise<ExecutionResult> {
-    const inputDigest=await digest(stableJson(input));
+  private async executeOne(capability:WriteCapabilityName,serialized:string,scope:string,key:string,identity:{issuer:string;subjectId:string;clientId:string},durableCommandId?:string):Promise<BrowserReceipt> {
+    const inputDigest=await digest(serialized);
     const previous=await this.read(key,identity,scope);
     if(previous){
       const recovered=await this.recover(previous,key);
-      if(recovered)return recovered;
-      if(previous.capability!==capability)throw new Error("上一笔操作尚未在服务端找到；当前操作类型已变化。为避免覆盖或重复写入，请先完成原操作。");
-      const draft=this.readDraft(key,previous);
-      if(!draft)throw new Error("上一笔操作尚未在服务端找到，且本地临时草稿已过期；操作保持未知状态，请由服务端运维确认后再继续。");
-      // The persisted draft is the source of truth for an unresolved intent. UI defaults such as
-      // quoted_at may change after reload; replaying them would silently create a second intent.
-      return this.submit({...previous,state:"pending",updatedAt:new Date().toISOString()},draft.input,key);
+      if(previous.capability!==capability||durableCommandId&&previous.commandId!==durableCommandId){
+        throw new Error(recovered?"已确认上一笔操作保存成功，当前操作尚未提交。":"上一笔操作的结果仍未知，当前操作尚未提交。请先恢复原操作。");
+      }
+      let receipt=recovered;
+      if(!receipt){
+        // Replay only the saved input, even when defaults like quoted_at have changed.
+        const draft=this.readDraft(key,previous);
+        if(!draft)throw new Error("上一笔操作尚未在服务端找到，且本地临时草稿已过期。请先核对原操作。");
+        receipt=await this.submit(previous,draft.input,key);
+      }
+      return previous.inputDigest===inputDigest?receipt:{...receipt,recoveredEarlierInput:true};
     }
 
+    // Submit the same snapshot that was compared before waiting for the browser lock.
+    const input:unknown=JSON.parse(serialized);
     const now=new Date().toISOString();
     const command:StoredCommand={version:2,...identity,capability,inputDigest,commandId:durableCommandId??`cmd_web_${crypto.randomUUID()}`,intentId:`intent_web_${crypto.randomUUID()}`,state:"pending",createdAt:now,updatedAt:now};
     this.write(key,command);
@@ -108,7 +132,6 @@ export class CommandController {
   }
 
   private async submit(command:StoredCommand,input:unknown,key:string):Promise<ExecutionResult> {
-    this.write(key,{...command,state:"pending",updatedAt:new Date().toISOString()});
     let response:Response;
     try{
       response=await this.request(`/api/commands/${command.capability}`,{method:"POST",headers:this.headers(),body:JSON.stringify({protocol:"shadow.command",capability:command.capability,command_id:command.commandId,input})});
@@ -171,7 +194,7 @@ export class CommandController {
     let raw:string|null;
     try{raw=this.draftStorage.getItem(`${key}:draft`);}catch{return undefined;}
     if(!raw)return undefined;
-    try{const value=JSON.parse(raw) as StoredDraft;if(value.version!==1||value.issuer!==command.issuer||value.subjectId!==command.subjectId||value.clientId!==command.clientId||value.commandId!==command.commandId||value.inputDigest!==command.inputDigest||Date.parse(value.expiresAt)<=Date.now()){this.remove(this.draftStorage,`${key}:draft`);return undefined;}return value;}catch{this.remove(this.draftStorage,`${key}:draft`);return undefined;}
+    try{const value=JSON.parse(raw) as StoredDraft;if(value.version!==1||value.issuer!==command.issuer||value.subjectId!==command.subjectId||value.clientId!==command.clientId||value.commandId!==command.commandId||value.inputDigest!==command.inputDigest||!(Date.parse(value.expiresAt)>Date.now())){this.remove(this.draftStorage,`${key}:draft`);return undefined;}return value;}catch{this.remove(this.draftStorage,`${key}:draft`);return undefined;}
   }
 
   private write(key:string,value:StoredCommand):void {try{this.journalStorage.setItem(key,JSON.stringify(value));}catch{throw new Error("浏览器无法保存安全重试状态；为避免重复写入，本次没有提交。");}}
@@ -182,9 +205,11 @@ export class CommandController {
 }
 
 function stableJson(value:unknown):string {
-  if(Array.isArray(value))return`[${value.map(stableJson).join(",")}]`;
-  if(value!==null&&typeof value==="object")return`{${Object.entries(value as Record<string,unknown>).sort(([left],[right])=>left.localeCompare(right)).map(([key,item])=>`${JSON.stringify(key)}:${stableJson(item)}`).join(",")}}`;
-  return JSON.stringify(value)??"null";
+  // Preserve JSON wire semantics (omitted optional fields and null array entries).
+  return JSON.stringify(value,(_key,entry:unknown)=>{
+    if(!entry||typeof entry!=="object"||Array.isArray(entry))return entry;
+    return Object.fromEntries(Object.entries(entry).sort(([left],[right])=>left<right?-1:left>right?1:0));
+  });
 }
 
 async function digest(value:string):Promise<string>{const bytes=new TextEncoder().encode(value),hash=await crypto.subtle.digest("SHA-256",bytes);return[...new Uint8Array(hash)].map(byte=>byte.toString(16).padStart(2,"0")).join("");}

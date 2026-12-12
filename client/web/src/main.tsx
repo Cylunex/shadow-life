@@ -9,7 +9,7 @@ import { useModalFocus } from "./use-modal-focus.js";
 import { Assistant } from "./Assistant.js";
 import { lazy, Suspense, StrictMode, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type FormEvent, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import {lifeTodayResultSchema, localDate, moneySummarySchema, type ExecutionResult} from "@shadow/contracts";
+import {lifeTodayResultSchema, localDate, moneySummarySchema} from "@shadow/contracts";
 import "./styles.css";
 import { timelineDate, loadDashboard, loadHealthTrend, type DashboardDomain, type DashboardLoad, type DashboardScope, type HealthTrend, type HealthWorkspace, type TimelineItem, type TodayOverview } from "./dashboard.js";
 import { buildFormCommand, goalMetricUnits, healthMetricUnits, initialRecordFields, type HealthGoalMetric, type HealthMetric, type MealType, type PlanKind, type RecordFormFields, type RecordKind } from "./record-form.js";
@@ -19,7 +19,7 @@ import { NotificationPanel } from "./NotificationPanel.js";
 import { MealDiary } from "./MealDiary.js";
 import { MealTemplateCapture } from "./MealTemplateCapture.js";
 import type { MoneyListCache } from "./MoneyWorkspace.js";
-import { CommandController, type CommandStorage } from "./command-controller.js";
+import { CommandController, type CommandStorage, type Execute } from "./command-controller.js";
 import { formatMoneyAmount } from "./money-display.js";
 import { formatHealthReading } from "./health-display.js";
 import appIcon from "./assets/shadow-life-icon.png";
@@ -63,7 +63,11 @@ const unavailableStorage:CommandStorage={getItem(){throw new Error("storage unav
 function browserStorage(name:"localStorage"|"sessionStorage"):CommandStorage{try{return window[name]}catch{return unavailableStorage}}
 const persistentStorage=browserStorage("localStorage"),ephemeralStorage=browserStorage("sessionStorage");
 const commandController=new CommandController(fetch,writeHeaders,persistentStorage,`shadow-life:${location.origin}${location.pathname}`,ephemeralStorage);
-const command=commandController.execute;
+const command:Execute=async (...args)=>{
+  const receipt=await commandController.execute(...args);
+  if(receipt.recoveredEarlierInput)throw new Error("已确认上一笔操作保存成功。当前改动尚未提交，请核对内容。");
+  return receipt;
+};
 function dayFromLocation(){
   const value=localDate.safeParse(new URLSearchParams(location.search).get("day"));
   return value.success&&value.data>= "0002-01-01"&&value.data<=today()?value.data:today();
@@ -91,6 +95,9 @@ if(initialUrl.href!==location.href)history.replaceState(history.state,"",initial
 
 const initialTab=initialUrl.searchParams.get("tab");
 const initialSection=initialUrl.searchParams.get("section");
+
+type EntryDraft={fields:RecordFormFields;pending?:boolean;error?:string;saved?:boolean};
+type EntryKey=PlanKind|"library";
 
 function App(){
   const [mealDay,setMealDay]=useState(dayFromLocation);
@@ -138,8 +145,8 @@ function App(){
   const [identityKey,setIdentityKey]=useState("");
   const moneyCache=useMemo<MoneyListCache>(()=>({}),[identityKey]);
   const [healthMetric,setHealthMetric]=useState<HealthMetric>("weight");
-  const [result,setResult]=useState<ExecutionResult>();
-  const [error,setError]=useState<string>();
+  const [entries,setEntries]=useState<Partial<Record<EntryKey,EntryDraft>>>({});
+  const [planKind,setPlanKind]=useState<PlanKind>("budget");
   const [readError,setReadError]=useState<string>();
   const [loadState,setLoadState]=useState<LoadState>("loading");
   const [pending,setPending]=useState(false);
@@ -176,8 +183,6 @@ function App(){
         const trend=current?.trend;
         return {...loaded.health,...(trend?{trend}:{}),errors:{...loaded.health?.errors,...(current?.errors.trend?{trend:current.errors.trend}:{})}};
       });
-      setFields(current=>!capabilities.includes("money.set_budget")&&capabilities.includes("health.set_plan")&&
-        current.planKind==="budget"?{...current,planKind:"goal"}:current);
       const labels:Record<DashboardDomain|"today"|"timeline",string>={meals:"饮食",money:"账目",health:"健康",travel:"旅行",library:"资料",today:"生活概览",timeline:"时间线"};
       const messages=(Object.entries(loaded.errors) as [DashboardDomain|"today"|"timeline",string][])
         .filter(([domain])=>scope!=="timeline"||domain!=="timeline")
@@ -264,12 +269,28 @@ function App(){
     setAssistantOpen(false);setTab(next);if(target)setSection(target);
   }
   function openCapture(kind?:RecordKind,day=tab==="record"&&["food","health"].includes(section)?mealDay:today()){
+    if(pending){setQuickOpen(true);return;}
     if(kind){setCaptureKind(kind);setFields({...initialRecordFields(day,zone()),kind});}
     else if(captureMessage||day!==captureDay)setCaptureKind(undefined);
     setCaptureDay(day);setCaptureMessage(undefined);setCaptureError(undefined);setQuickOpen(true);
   }
-  async function save(event:FormEvent){event.preventDefault();setPending(true);setError(undefined);try{if(tab==="today"||tab==="record")return;const built=buildFormCommand(tab,fields);setResult(await command(built.capability,built.input,`entry:${tab}`));setFields(initialRecordFields(today(),zone()));await load();}catch(caught){setError(caught instanceof Error?caught.message:"保存失败");}finally{setPending(false);}}
-  async function saveCapture(event:FormEvent){event.preventDefault();setPending(true);setCaptureError(undefined);setCaptureMessage(undefined);const saved={kind:fields.kind,title:fields.title,amount:fields.amount,mealType:fields.mealType,metric:fields.healthMetric};try{const built=buildFormCommand("record",fields);await command(built.capability,built.input,`capture:${fields.kind}`);setCaptureDay(fields.occurredOn);setCaptureMessage(captureSuccess(saved));if(saved.kind==="meal"||saved.kind==="health")setDiaryVersion(value=>value+1);if(saved.kind==="expense"||saved.kind==="income"||saved.kind==="meal")setMoneyVersion(value=>value+1);setFields(initialRecordFields(today(),zone()));await refreshAfterWrite();}catch(caught){setCaptureError(caught instanceof Error?caught.message:"保存失败");}finally{setPending(false);}}
+  async function saveCapture(event:FormEvent){
+    event.preventDefault();
+    if(pending)return;
+    setPending(true);setCaptureError(undefined);setCaptureMessage(undefined);
+    try{
+      const built=buildFormCommand("record",fields);
+      await command(built.capability,built.input,`capture:${fields.kind}`);
+      setCaptureDay(fields.occurredOn);
+      setCaptureMessage(captureSuccess({...fields,metric:fields.healthMetric}));
+      if(fields.kind==="meal"||fields.kind==="health")refreshDiary();
+      if(fields.kind!=="health")setMoneyVersion(value=>value+1);
+      setFields(initialRecordFields(today(),zone()));
+      await refreshAfterWrite();
+    }catch(caught){
+      setCaptureError(caught instanceof Error?caught.message:"保存失败");
+    }finally{setPending(false);}
+  }
   useEffect(()=>{
     if(tab!=="record"||section!=="health"||!capabilities.includes("health.trend"))return;
     const controller=new AbortController();
@@ -287,6 +308,38 @@ function App(){
   const sections=personalSections[`${tab}/${section}`];
   const visible=useMemo(()=>new Set(capabilities),[capabilities]);
   const hasHealthWorkspace=visible.has("health.daily")||visible.has("health.trend")||visible.has("health.sources"),selection=selectionFromLocation(window.location.search),header=headerCopy(tab);
+  function newEntry(tab:"plan"|"library"){
+    const canBudget=visible.has("money.set_budget"),canHealthPlan=visible.has("health.set_plan");
+    const key:EntryKey=tab==="library"?"library":!canBudget&&planKind==="budget"?"goal":planKind;
+    const draft=entries[key];
+    const current=draft?.fields??{...initialRecordFields(today(),zone()),planKind:key==="library"?"budget" as const:key};
+    function update(value:EntryDraft){
+      setEntries(all=>({...all,[key]:value}));
+    }
+    function edit(next:RecordFormFields){
+      if(tab==="plan"&&next.planKind!==key)setPlanKind(next.planKind);
+      else update({fields:next});
+    }
+    async function save(event:FormEvent){
+      event.preventDefault();
+      if(draft?.pending)return;
+      update({fields:current,pending:true});
+      try{
+        const built=buildFormCommand(tab,current);
+        await command(built.capability,built.input,`entry:${tab}`);
+        update({fields:{...initialRecordFields(today(),zone()),planKind:current.planKind},saved:true});
+        await load();
+      }catch(caught){
+        update({fields:current,error:caught instanceof Error?caught.message:"保存失败"});
+      }
+    }
+    return <>
+      <EntryForm key={key} tab={tab} fields={current} setFields={edit} pending={!!draft?.pending} save={save}
+        canBudget={canBudget} canHealthPlan={canHealthPlan}/>
+      {draft?.error&&<aside role="alert" className="error">{draft.error}</aside>}
+      {draft?.saved&&<p role="status" className="receipt">已保存</p>}
+    </>;
+  }
   return <main className="app-shell">
     <header className={`app-header header-${tab}`}><div className="brand-lockup"><img src={appIcon} alt=""/><div><span className="eyebrow">SHADOW LIFE</span><h1>{header.title}</h1><p>{header.subtitle}</p></div></div><div className="header-actions"><button type="button" aria-keyshortcuts="Control+k Meta+k" title="查找功能和记录（⌘K / Ctrl+K）" onClick={()=>setFeaturesOpen(true)}>查找功能</button><span className="date-chip">{formatToday()}</span>{visible.has("agent.discover")&&<button type="button" className="agent-tools-entry" onClick={()=>setToolsOpen(true)}>能力目录</button>}<button type="button" className="icon-button assistant-button" aria-label="打开生活助手" onClick={()=>setAssistantOpen(true)}><AppIcon name="assistant"/><span className="activity-dot"/></button></div>{readError?.includes("登录")&&<a href="/auth/login">重新登录</a>}</header>
     <nav className="top-nav" aria-label="主要导航"><NavButton value="today" current={tab} set={navigate} icon="today" label="生活"/><NavButton value="record" current={tab} set={navigate} icon="record" label="记录"/><span className="nav-gap" aria-hidden="true"/><NavButton value="plan" current={tab} set={navigate} icon="plan" label="计划"/><NavButton value="library" current={tab} set={navigate} icon="library" label="资料"/></nav>
@@ -297,7 +350,7 @@ function App(){
       {visible.has("life.interval_events")&&<IntervalReminders key={identityKey} headers={auth} day={today()}/>}
       {visible.has("life.planning_agenda")&&<UpcomingAgenda key={identityKey+today()} day={today()} zone={zone()} headers={auth} capabilities={visible}/>}
     </>} onRetry={()=>void load("today")} training={visible.has("health.records")?<TrainingHomeCard key={identityKey} headers={auth} date={today()} onOpen={()=>navigate("record","training")}/>:undefined} loadState={loadState} data={todayData} health={healthWorkspace} timeline={timeline} raw={data} onQuick={openCapture} onOpen={navigate} onAssistant={()=>setAssistantOpen(true)} onTravel={tripId=>{const query=new URLSearchParams(location.search);query.set("trip",tripId);history.replaceState(null,"",`${location.pathname}?${query}${location.hash}`);navigate("plan","travel");}} canRecall={visible.has("life.day")} notifications={visible.has("notifications.list")?<NotificationPanel key={identityKey} headers={auth} execute={command} capabilities={visible}/>:undefined}/>:<section className="workspace">
-    {tab!=="record"&&section==="quick"&&<EntryForm tab={tab} fields={fields} setFields={setFields} pending={pending} save={save} canBudget={visible.has("money.set_budget")} canHealthPlan={visible.has("health.set_plan")}/>}
+    {tab!=="record"&&section==="quick"&&newEntry(tab)}
     {tab==="library"&&section==="browse"&&visible.has("library.records")&&<LibraryPanel key={`${identityKey}:${capabilities.join(",")}:${routeRevision}`} identityKey={identityKey} headers={auth} capabilities={visible} execute={command} onChanged={load}/>}
     {tab==="record"&&section==="timeline"&&<RecordBrowser timeline={timeline} nextCursor={timelineCursor} initialLoading={loadState==="loading"} initialError={timelineError} refreshVersion={timelineVersion} routeRevision={routeRevision} returnTo={{href:"?tab=record&section=timeline",label:"返回记录"}} selection={selection} capabilities={visible} headers={auth} execute={command} onChanged={refreshAfterWrite}/>}
     {tab==="record"&&section==="items"&&visible.has("life.owned_items")&&<OwnedItemsPanel key={routeRevision} headers={auth} capabilities={visible} execute={command} onChanged={load}/>}
@@ -358,21 +411,20 @@ function App(){
     }} onLibrary={()=>{setQuickOpen(false);navigate("library","browse");}}/>}
     {assistantOpen&&<div className="assistant-layer" role="dialog" aria-modal="true" aria-label="生活助手"><button type="button" className="layer-scrim" aria-label="关闭助手" onClick={()=>setAssistantOpen(false)}/><section className="assistant-sheet"><div className="sheet-handle"/><div className="panel-heading"><div><span className="eyebrow">SHADOW ASSISTANT</span><h2>生活助手</h2></div><button type="button" className="icon-button" aria-label="关闭" onClick={()=>setAssistantOpen(false)}>×</button></div><Assistant key={`${identityKey}:${capabilities.join(",")}`} headers={auth} writeHeaders={writeHeaders} storage={persistentStorage} execute={command} hasSelection={Boolean(selection)} contextReference={()=>{if(!selection)throw new Error("没有选择记录");return contextReference(selection);}} canAttach={visible.has("agent.create_context_pack")} identityKey={identityKey} scopeKey={capabilities.join(",")}/></section></div>}
     {toolsOpen&&visible.has("agent.discover")&&<Suspense fallback={<p role="status">正在打开能力目录…</p>}><AgentToolsPanel key={identityKey} headers={auth} execute={command} onClose={()=>setToolsOpen(false)} onChanged={refreshAfterWrite}/></Suspense>}
-    {error&&<aside className="error">{error}</aside>}{result&&<section className="receipt"><b>已保存</b><p>内容已经写入对应工作空间，列表也已刷新。</p></section>}
   </main>;
 }
-function EntryForm({tab,fields,setFields,pending,save,canBudget,canHealthPlan,hideKind=false,categorySuggestions=[]}:{tab:"record"|"plan"|"library";fields:RecordFormFields;setFields:(fields:RecordFormFields)=>void;pending:boolean;save:(event:FormEvent)=>Promise<void>;canBudget:boolean;canHealthPlan:boolean;hideKind?:boolean;categorySuggestions?:string[]}){
+function EntryForm({tab,fields,setFields,pending,save,canBudget,canHealthPlan,categorySuggestions=[]}:{tab:"record"|"plan"|"library";fields:RecordFormFields;setFields:(fields:RecordFormFields)=>void;pending:boolean;save:(event:FormEvent)=>Promise<void>;canBudget:boolean;canHealthPlan:boolean;categorySuggestions?:string[]}){
   const isMeal=tab==="record"&&fields.kind==="meal",isHealth=tab==="record"&&fields.kind==="health",isMoney=tab==="record"&&(fields.kind==="expense"||fields.kind==="income");
   if(tab==="plan"){
     if(!canBudget&&!canHealthPlan)return <section className="empty-state"><h2>计划</h2><p>当前账号没有可写的预算或健康计划权限。</p></section>;
     const isBudget=fields.planKind==="budget",isGoal=fields.planKind==="goal";
-    return <form onSubmit={save}>
-      <label>计划类型<select value={fields.planKind} onChange={event=>setFields({...fields,planKind:event.target.value as PlanKind,goalDueOn:fields.goalDueOn??""})}>{canBudget&&<option value="budget">月度预算</option>}{canHealthPlan&&<><option value="goal">健康目标</option><option value="habit">生活习惯</option><option value="workout">训练计划</option></>}</select></label>
+    return <form inert={pending} onSubmit={save}>
+      <label>计划类型<select value={fields.planKind} onChange={event=>setFields({...fields,planKind:event.target.value as PlanKind})}>{canBudget&&<option value="budget">月度预算</option>}{canHealthPlan&&<><option value="goal">健康目标</option><option value="habit">生活习惯</option><option value="workout">训练计划</option></>}</select></label>
       {isBudget?<><label>预算月份<input type="month" required value={fields.occurredOn.slice(0,7)} onChange={event=>setFields({...fields,occurredOn:`${event.target.value}-01`})}/></label><label>分类<input required value={fields.category} onChange={event=>setFields({...fields,category:event.target.value})}/></label><label>金额<input inputMode="decimal" required value={fields.amount} onChange={event=>setFields({...fields,amount:event.target.value})} placeholder="2000.00"/></label></>:<><label>计划名称<input required value={fields.title} onChange={event=>setFields({...fields,title:event.target.value})}/></label>{isGoal?<><GoalMetricSelect fields={fields} setFields={setFields}/><label>目标值<input inputMode="decimal" required value={fields.amount} onChange={event=>setFields({...fields,amount:event.target.value})}/></label><label>单位<input required value={fields.unit} onChange={event=>setFields({...fields,unit:event.target.value})}/></label><label>目标日期（可选）<input type="date" value={fields.goalDueOn??""} onChange={event=>setFields({...fields,goalDueOn:event.target.value})}/></label></>:<><label>每周执行日<input required value={fields.scheduleDays} onChange={event=>setFields({...fields,scheduleDays:event.target.value})} placeholder="1,3,5"/><small>1 表示周一，7 表示周日；可用逗号或空格分隔。</small></label>{fields.planKind==="workout"&&<label>训练说明（可选）<textarea value={fields.note} onChange={event=>setFields({...fields,note:event.target.value})}/></label>}</>}</>}
       <button disabled={pending}>{pending?"保存中…":"直接保存"}</button>
     </form>;
   }
-  return <form onSubmit={save}>{tab==="record"&&!hideKind&&<label>记录类型<select value={fields.kind} onChange={event=>setFields({...fields,kind:event.target.value as RecordKind})}><option value="expense">支出</option><option value="income">收入</option><option value="meal">饮食</option><option value="health">健康测量</option></select></label>}{tab==="record"&&<><label>实际发生日<input type="date" required value={fields.occurredOn} onChange={event=>setFields({...fields,occurredOn:event.target.value})}/></label><details><summary>更多选项</summary><label>事实时区<input required value={fields.timeZone} onChange={event=>setFields({...fields,timeZone:event.target.value})}/></label></details></>}{isMeal&&<label>餐次<select value={fields.mealType} onChange={event=>setFields({...fields,mealType:event.target.value as MealType})}><option value="breakfast">早餐</option><option value="lunch">午餐</option><option value="dinner">晚餐</option><option value="snack">加餐</option><option value="other">其他</option></select></label>}{isHealth&&<HealthMetricSelect fields={fields} setFields={setFields}/>}<label>{tab==="library"?"标题":isMeal?"吃了什么":isHealth?"测量标签（可选）":"商家或对象（可选）"}<input required={tab==="library"||isMeal} value={fields.title} onChange={event=>setFields({...fields,title:event.target.value})}/></label>{isMeal&&<div className="nutrient-grid"><label>热量 kcal（可选）<input inputMode="decimal" value={fields.mealKcal} onChange={event=>setFields({...fields,mealKcal:event.target.value})}/></label><label>蛋白质 g（可选）<input inputMode="decimal" value={fields.mealProteinG} onChange={event=>setFields({...fields,mealProteinG:event.target.value})}/></label><label>脂肪 g（可选）<input inputMode="decimal" value={fields.mealFatG} onChange={event=>setFields({...fields,mealFatG:event.target.value})}/></label><label>碳水 g（可选）<input inputMode="decimal" value={fields.mealCarbG} onChange={event=>setFields({...fields,mealCarbG:event.target.value})}/></label></div>}{tab!=="library"&&<label>{isMeal?"付款金额（可选）":isHealth?"测量值":"金额"}<input inputMode="decimal" required={!isMeal} value={fields.amount} onChange={event=>setFields({...fields,amount:event.target.value})} placeholder="35.00"/></label>}{isMeal&&fields.amount.trim()&&<label>支付日<input type="date" required value={fields.paymentOn} onChange={event=>setFields({...fields,paymentOn:event.target.value})}/></label>}{isHealth?<label>单位<input required value={fields.unit} onChange={event=>setFields({...fields,unit:event.target.value})}/></label>:!isMeal&&<><label>{tab==="library"?"标签":"分类"}<input value={fields.category} list={categorySuggestions.length?"capture-category-suggestions":undefined} onChange={event=>setFields({...fields,category:event.target.value})}/></label>{categorySuggestions.length>0&&<datalist id="capture-category-suggestions">{categorySuggestions.map(category=><option key={category} value={category}/>)}</datalist>}</>}{(isMoney||(isMeal&&Boolean(fields.amount.trim())))&&<PaymentMethodSelect value={fields.paymentMethod} onChange={paymentMethod=>setFields({...fields,paymentMethod})}/>}<label>说明<textarea required={tab==="library"} value={fields.note} onChange={event=>setFields({...fields,note:event.target.value})}/></label><button disabled={pending}>{pending?"保存中…":"保存记录"}</button></form>;
+  return <form inert={pending} onSubmit={save}>{tab==="record"&&<><label>实际发生日<input type="date" required value={fields.occurredOn} onChange={event=>setFields({...fields,occurredOn:event.target.value})}/></label><details><summary>更多选项</summary><label>事实时区<input required value={fields.timeZone} onChange={event=>setFields({...fields,timeZone:event.target.value})}/></label></details></>}{isMeal&&<label>餐次<select value={fields.mealType} onChange={event=>setFields({...fields,mealType:event.target.value as MealType})}><option value="breakfast">早餐</option><option value="lunch">午餐</option><option value="dinner">晚餐</option><option value="snack">加餐</option><option value="other">其他</option></select></label>}{isHealth&&<HealthMetricSelect fields={fields} setFields={setFields}/>}<label>{tab==="library"?"标题":isMeal?"吃了什么":isHealth?"测量标签（可选）":"商家或对象（可选）"}<input required={tab==="library"||isMeal} value={fields.title} onChange={event=>setFields({...fields,title:event.target.value})}/></label>{isMeal&&<div className="nutrient-grid"><label>热量 kcal（可选）<input inputMode="decimal" value={fields.mealKcal} onChange={event=>setFields({...fields,mealKcal:event.target.value})}/></label><label>蛋白质 g（可选）<input inputMode="decimal" value={fields.mealProteinG} onChange={event=>setFields({...fields,mealProteinG:event.target.value})}/></label><label>脂肪 g（可选）<input inputMode="decimal" value={fields.mealFatG} onChange={event=>setFields({...fields,mealFatG:event.target.value})}/></label><label>碳水 g（可选）<input inputMode="decimal" value={fields.mealCarbG} onChange={event=>setFields({...fields,mealCarbG:event.target.value})}/></label></div>}{tab!=="library"&&<label>{isMeal?"付款金额（可选）":isHealth?"测量值":"金额"}<input inputMode="decimal" required={!isMeal} value={fields.amount} onChange={event=>setFields({...fields,amount:event.target.value})} placeholder="35.00"/></label>}{isMeal&&fields.amount.trim()&&<label>支付日<input type="date" required value={fields.paymentOn} onChange={event=>setFields({...fields,paymentOn:event.target.value})}/></label>}{isHealth?<label>单位<input required value={fields.unit} onChange={event=>setFields({...fields,unit:event.target.value})}/></label>:!isMeal&&<><label>{tab==="library"?"标签":"分类"}<input value={fields.category} list={categorySuggestions.length?"capture-category-suggestions":undefined} onChange={event=>setFields({...fields,category:event.target.value})}/></label>{categorySuggestions.length>0&&<datalist id="capture-category-suggestions">{categorySuggestions.map(category=><option key={category} value={category}/>)}</datalist>}</>}{(isMoney||(isMeal&&Boolean(fields.amount.trim())))&&<PaymentMethodSelect value={fields.paymentMethod} onChange={paymentMethod=>setFields({...fields,paymentMethod})}/>}<label>说明<textarea required={tab==="library"} value={fields.note} onChange={event=>setFields({...fields,note:event.target.value})}/></label><button disabled={pending}>{pending?"保存中…":"保存记录"}</button></form>;
 }
 function GoalMetricSelect({fields,setFields}:{fields:RecordFormFields;setFields:(fields:RecordFormFields)=>void}){
   const labels={...healthMetricLabels,weight_change_per_week:"每周体重变化",energy_kcal:"每日热量"};
@@ -498,7 +550,7 @@ function CaptureSheet({kind,setKind,fields,setFields,pending,save,message,error,
     return()=>request.abort();
   },[period]);
   const labels:Record<RecordKind,string>={expense:"记录支出",income:"记录收入",meal:"记录饮食",health:"记录健康"};
-  return <div className="quick-layer" role="dialog" aria-modal="true" aria-label="快速新增"><button type="button" className="layer-scrim" aria-label="关闭" onClick={onClose}/><section className="quick-sheet"><div className="sheet-handle"/>{message?<div className="capture-success"><span className="success-mark">✓</span><h2>已经记下</h2><p>{message}</p><div className="actions"><button type="button" onClick={onRecords}>查看记录</button><button type="button" className="soft-button" onClick={onBack}>再记一条</button></div></div>:kind?<><div className="section-heading compact"><button type="button" className="icon-button" aria-label="返回" onClick={onBack}>←</button><div><span className="eyebrow">QUICK CAPTURE</span><h2>{labels[kind]}</h2></div><button type="button" className="icon-button" aria-label="关闭" onClick={onClose}>×</button></div><p className="form-context">直接保存为生活事实；日期与时区决定它在时间线里的位置。</p>{error&&<aside className="error">{error}</aside>}<EntryForm tab="record" fields={fields} setFields={setFields} pending={pending} save={save} canBudget={false} canHealthPlan={false} hideKind categorySuggestions={categories?.period===period?categories.items:[]}/></>:<><div className="section-heading compact"><div><span className="eyebrow">QUICK ADD</span><h2>记录什么？</h2></div><button type="button" className="icon-button" aria-label="关闭" onClick={onClose}>×</button></div><div className="quick-grid"><button type="button" onClick={()=>setKind("expense")}><span className="quick-icon money"><AppIcon name="money"/></span><b>支出</b><small>付款与消费</small></button><button type="button" onClick={()=>setKind("income")}><span className="quick-icon income"><AppIcon name="income"/></span><b>收入</b><small>保留来源</small></button><button type="button" onClick={()=>setKind("meal")}><span className="quick-icon meal"><AppIcon name="meal"/></span><b>饮食</b><small>吃了什么</small></button><button type="button" onClick={()=>setKind("health")}><span className="quick-icon health"><AppIcon name="health"/></span><b>健康</b><small>测量事实</small></button><button type="button" onClick={onLibrary}><span className="quick-icon library"><AppIcon name="library"/></span><b>资料</b><small>文档与灵感</small></button></div></>}</section></div>;
+  return <div className="quick-layer" role="dialog" aria-modal="true" aria-label="快速新增"><button type="button" className="layer-scrim" aria-label="关闭" onClick={onClose}/><section className="quick-sheet"><div className="sheet-handle"/>{message?<div className="capture-success"><span className="success-mark">✓</span><h2>已经记下</h2><p>{message}</p><div className="actions"><button type="button" onClick={onRecords}>查看记录</button><button type="button" className="soft-button" disabled={pending} onClick={onBack}>再记一条</button></div></div>:kind?<><div className="section-heading compact"><button type="button" className="icon-button" aria-label="返回" disabled={pending} onClick={onBack}>←</button><div><span className="eyebrow">QUICK CAPTURE</span><h2>{labels[kind]}</h2></div><button type="button" className="icon-button" aria-label="关闭" onClick={onClose}>×</button></div><p className="form-context">直接保存为生活事实；日期与时区决定它在时间线里的位置。</p>{error&&<aside className="error">{error}</aside>}<EntryForm tab="record" fields={fields} setFields={setFields} pending={pending} save={save} canBudget={false} canHealthPlan={false} categorySuggestions={categories?.period===period?categories.items:[]}/></>:<><div className="section-heading compact"><div><span className="eyebrow">QUICK ADD</span><h2>记录什么？</h2></div><button type="button" className="icon-button" aria-label="关闭" onClick={onClose}>×</button></div><div className="quick-grid"><button type="button" onClick={()=>setKind("expense")}><span className="quick-icon money"><AppIcon name="money"/></span><b>支出</b><small>付款与消费</small></button><button type="button" onClick={()=>setKind("income")}><span className="quick-icon income"><AppIcon name="income"/></span><b>收入</b><small>保留来源</small></button><button type="button" onClick={()=>setKind("meal")}><span className="quick-icon meal"><AppIcon name="meal"/></span><b>饮食</b><small>吃了什么</small></button><button type="button" onClick={()=>setKind("health")}><span className="quick-icon health"><AppIcon name="health"/></span><b>健康</b><small>测量事实</small></button><button type="button" onClick={onLibrary}><span className="quick-icon library"><AppIcon name="library"/></span><b>资料</b><small>文档与灵感</small></button></div></>}</section></div>;
 }
 function FactList({data,timeline}:{data:Partial<Record<DashboardDomain,unknown[]>>;timeline:TimelineItem[]}){const labels:Record<DashboardDomain,string>={meals:"饮食",money:"账目",health:"健康",travel:"旅程",library:"资料"};if(timeline.length)return <ul className="activity-list">{timeline.map(item=><li key={`${item.domain}:${item.kind}:${item.id}`}><a href={selectionHref(item)}><span className={`domain-dot ${item.domain}`} aria-hidden="true"/><span><b>{item.title}</b><small>{labels[item.domain]} · {timelineDate(item,true)}</small></span>{item.amount&&<strong>{formatMoneyAmount(item.amount,item.currency)} {item.currency??""}</strong>}<i>›</i></a></li>)}</ul>;const rows=(Object.entries(data) as [DashboardDomain,unknown[]][]).flatMap(([domain,items])=>items.map((item,index)=>normalizeFact(domain,item,index))).sort((left,right)=>right.occurred.localeCompare(left.occurred)).slice(0,12);if(!rows.length)return <p className="empty-copy">还没有可见记录，点击下方 ＋ 留下第一条。</p>;return <ul className="activity-list">{rows.map(row=><li key={`${row.domain}:${row.id}`}><span className={`domain-dot ${row.domain}`}/><span><b>{row.title}</b><small>{labels[row.domain]}{row.occurred?` · ${row.occurred.slice(0,10)}`:""}</small></span>{row.amount&&<strong>{formatMoneyAmount(row.amount,row.currency)} {row.currency??""}</strong>}</li>)}</ul>}
 function normalizeFact(domain:DashboardDomain,item:unknown,index:number){const value=item!==null&&typeof item==="object"?item as Record<string,unknown>:{};return{domain,id:String(value.id??index),title:String(value.title??value.name??value.counterparty??value.metric??value.metric_key??value.entryType??value.entry_type??value.kind??"记录"),amount:typeof value.amount==="string"||typeof value.amount==="number"?String(value.amount):undefined,currency:typeof value.currency==="string"?value.currency:undefined,occurred:String(value.occurred_on??value.occurredOn??value.created_at??value.createdAt??"")};}

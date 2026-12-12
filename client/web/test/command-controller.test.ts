@@ -46,7 +46,7 @@ test("404 recovery replays the persisted draft with the same id even if UI defau
   const journal=new MemoryStorage(),drafts=new MemoryStorage();let postCommand="",postedInputs:unknown[]=[];
   const fetcher=(async(_input:string|URL|Request,init?:RequestInit)=>{if(init?.method==="POST"){const body=JSON.parse(String(init.body)) as {command_id:string;input:unknown};postCommand ||= body.command_id;assert.equal(body.command_id,postCommand);postedInputs.push(body.input);if(postedInputs.length===1)throw new TypeError("disconnected");return Response.json(result(body.command_id),{status:200});}return Response.json({message:"not found"},{status:404});}) as typeof fetch;
   const value=controller(fetcher,journal,drafts);await assert.rejects(value.execute("money.record_entry",{amount:"12.00",quoted_at:"2026-09-11T00:00:00Z"},"quick-money"));const recovered=await value.execute("money.record_entry",{amount:"13.00",quoted_at:"2026-09-11T01:00:00Z"},"quick-money");
-  assert.equal(recovered.command_id,postCommand);assert.deepEqual(postedInputs,[{amount:"12.00",quoted_at:"2026-09-11T00:00:00Z"},{amount:"12.00",quoted_at:"2026-09-11T00:00:00Z"}]);
+  assert.equal(recovered.recoveredEarlierInput,true);assert.equal(recovered.command_id,postCommand);assert.deepEqual(postedInputs,[{amount:"12.00",quoted_at:"2026-09-11T00:00:00Z"},{amount:"12.00",quoted_at:"2026-09-11T00:00:00Z"}]);
 });
 
 test("journal stores only a digest while temporary plaintext stays in expiring session storage",async()=>{
@@ -82,4 +82,75 @@ test("browser fetch is called without a controller receiver for submission and r
   const value=controller(fetcher,new MemoryStorage());
   await assert.rejects(value.execute("money.record_entry",{amount:"12.00"},"binding"));
   assert.equal((await value.execute("money.record_entry",{amount:"12.00"},"binding")).command_id,saved?.command_id);
+});
+
+test("an in-flight receipt belongs only to the same payload, capability and command ID",async()=>{
+  const journal=new MemoryStorage();
+  let posts=0;
+  const value=controller(async (_url,init)=>{
+    posts++;
+    return Response.json(result(JSON.parse(String(init?.body)).command_id));
+  },journal);
+  const first=value.execute("money.record_entry",{amount:"12.00",note:"coffee"},"quick","cmd_web_first");
+  const same=value.execute("money.record_entry",{note:"coffee",amount:"12.00"},"quick","cmd_web_first");
+  await Promise.all([
+    assert.rejects(value.execute("money.record_entry",{amount:"13.00",note:"coffee"},"quick","cmd_web_first"),/尚未提交/),
+    assert.rejects(value.execute("life.record_meal",{amount:"12.00",note:"coffee"},"quick","cmd_web_first"),/尚未提交/),
+    assert.rejects(value.execute("money.record_entry",{amount:"12.00",note:"coffee"},"quick","cmd_web_second"),/尚未提交/)
+  ]);
+  assert.equal((await first).command_id,(await same).command_id);
+  assert.equal(posts,1);
+});
+
+test("a failed browser lock releases the local operation for retry",async t=>{
+  let attempts=0;
+  t.mock.method(navigator.locks,"request",async (_key:string,run:()=>Promise<ExecutionResult>)=>{
+    if(++attempts===1)throw new Error("lock unavailable");
+    return run();
+  });
+  const value=controller(async (_url,init)=>Response.json(result(JSON.parse(String(init?.body)).command_id)),new MemoryStorage());
+  await assert.rejects(value.execute("money.record_entry",{amount:"8.00"},"expense"),/lock unavailable/);
+  await value.execute("money.record_entry",{amount:"8.00"},"expense");
+  assert.equal(attempts,2);
+});
+
+test("a recovered receipt for a different capability cannot complete the new action",async()=>{
+  let id="",posts=0;
+  const value=controller(async (_url,init)=>{
+    if(init?.method==="POST"){
+      posts++;
+      id=JSON.parse(String(init.body)).command_id;
+      throw new TypeError("disconnected");
+    }
+    return Response.json(result(id));
+  },new MemoryStorage());
+  await assert.rejects(value.execute("money.record_entry",{amount:"18.00"},"editor"),/结果尚未确认/);
+  await assert.rejects(value.execute("life.record_meal",{meal_type:"lunch"},"editor"),/上一笔.*尚未提交/);
+  assert.equal(posts,1);
+});
+
+test("the command uses the submitted snapshot and omits optional fields as JSON would",async()=>{
+  const sent:unknown[]=[];
+  const value=controller(async(_url,init)=>{
+    const body=JSON.parse(String(init?.body));
+    sent.push(body.input);
+    return Response.json(result(body.command_id));
+  },new MemoryStorage());
+  const input={amount:"1.25",category:undefined,nested:{tag:"before"}};
+  const first=value.execute("money.record_entry",input,"entry");
+  input.amount="999.00";
+  input.nested.tag="after";
+  const same=value.execute("money.record_entry",{nested:{tag:"before"},amount:"1.25"},"entry");
+  assert.equal((await first).command_id,(await same).command_id);
+  assert.deepEqual(sent,[{amount:"1.25",nested:{tag:"before"}}]);
+});
+
+test("temporary storage failure prevents dispatch and clears the unfinished journal",async()=>{
+  let sent=false;
+  const journal=new MemoryStorage(),drafts=new MemoryStorage();
+  drafts.setItem=()=>{throw new Error("quota");};
+  const value=controller(async()=>{sent=true;throw new Error("unexpected write");},journal,drafts);
+  await assert.rejects(value.execute("money.record_entry",{amount:"7.00"},"entry"),/临时草稿/);
+  assert.equal(sent,false);
+  assert.equal(journal.values.size,0);
 });
