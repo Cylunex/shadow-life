@@ -62,3 +62,21 @@
 .canteen-editor fieldset{min-width:0;border:1px solid var(--line);border-radius:10px}
 .canteen-editor fieldset>label{display:inline-flex;align-items:center;margin:6px 14px 6px 0;gap:6px}
 .canteen-editor input[type=checkbox]{width:auto}
+.wellness-week{margin:1rem 0;min-width:0}
+.wellness-week summary{font-weight:600;cursor:pointer}
+.week-scroll{overflow-x:auto;max-width:100%;margin:12px 0}
+.week-scroll table{width:100%;font-size:.9rem;white-space:nowrap;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.week-scroll th,.week-scroll td{padding:.45rem .65rem;text-align:right;border-bottom:1px solid var(--line,#dce4df)}
+.week-scroll th:first-child,.week-scroll td:nth-child(2),.week-scroll th:nth-child(2){text-align:left}
+.week-scroll button{padding:.4rem .6rem;min-height:36px;background:transparent;color:inherit}
+.week-scroll tr[data-selected=true]{background:rgba(65,150,115,.12)}
+.week-scroll button[aria-pressed=true]{background:#244e3e;color:white}
+.week-diary::before{content:" · "}
+@media(max-width:600px){
+  .week-scroll table{font-size:.78rem}
+  .week-scroll th,.week-scroll td{padding:.25rem .15rem;text-align:center}
+  .week-scroll button{font-size:inherit;padding:.25rem .35rem;min-width:0}
+  .week-diary{display:block;font-size:.72rem}
+  .week-diary::before{content:none}
+  .wellness-week summary{font-size:.92rem;line-height:1.6}
+}

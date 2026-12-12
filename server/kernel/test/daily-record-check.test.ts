@@ -19,7 +19,7 @@ test("2026-09-19 reports a configured count gap without guessing a meal name",()
   const result=buildDailyRecordCheck(raw({
     meals:[{meal_type:"dinner",local_hour:19}],
     health:{facts:31,by_kind:[{kind:"activity",count:1},{kind:"observation",count:30}],steps:1_911,sleep_target_on:"2026-09-18",sleep_sessions:1}
-  }),input("2026-09-19"));
+  }),dailyRecordCheckInputSchema.parse({date:"2026-09-19",time_zone:"Asia/Shanghai",expectations:{minimum_meal_records:3}}));
   assert.equal(result.meals.count,1);assert.equal(result.health.steps,1_911);assert.equal(result.confirmed_omissions.length,1);assert.equal(result.confirmed_omissions[0]?.code,"meal_records_below_minimum");assert.match(result.actionable_messages[0]!,/无法仅凭数量判断具体餐次/u);assert.doesNotMatch(result.actionable_messages[0]!,/早餐|午餐|晚餐/u);
 });
 

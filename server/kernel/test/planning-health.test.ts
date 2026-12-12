@@ -9,6 +9,15 @@ test("monthly recurrence keeps its anchor instead of drifting after a short mont
   assert.equal(nextRecurrenceDate({ recurrenceRule, currentDueOn:"2026-02-28", anchorOn:"2026-01-31", missingDatePolicy:"last_day" }), "2026-03-31");
 });
 
+test("last_day clamps a missing date without moving ordinary monthly debits to month end",()=>{
+  for(const [anchorOn,february,march] of [["2026-01-04","2026-02-04","2026-03-04"],["2026-01-30","2026-02-28","2026-03-30"]] as const){
+    const recurrenceRule=buildRecurrenceRule({cadence:"monthly",anchorOn,missingDatePolicy:"last_day"});
+    const rule={recurrenceRule,anchorOn,missingDatePolicy:"last_day" as const};
+    assert.equal(nextRecurrenceDate({...rule,currentDueOn:anchorOn}),february);
+    assert.equal(nextRecurrenceDate({...rule,currentDueOn:february}),march);
+  }
+});
+
 test("skip policy and leap-year recurrence preserve the requested calendar day", () => {
   assert.equal(nextRecurrenceDate({ recurrenceRule:"FREQ=MONTHLY;BYMONTHDAY=31", currentDueOn:"2026-01-31", anchorOn:"2026-01-31", missingDatePolicy:"skip" }), "2026-03-31");
   assert.equal(nextRecurrenceDate({ recurrenceRule:"FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29", currentDueOn:"2024-02-29", anchorOn:"2024-02-29", missingDatePolicy:"skip" }), "2028-02-29");

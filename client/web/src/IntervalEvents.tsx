@@ -8,12 +8,16 @@ type Occurrence=IntervalEvent["history"][number];
 export function IntervalEvents({headers,execute,capabilities}:{headers:HeadersInit;execute:Execute;capabilities:ReadonlySet<string>}){
   const parameters=new URLSearchParams(location.search),source=parameters.get("occurrence_source"),sourceId=parameters.get("occurrence_source_id");
   const linked=Boolean(sourceId&&(source==="owned_item_event"||source==="service_card_use"));
-  const [open,setOpen]=useState(linked),[events,setEvents]=useState<IntervalEvent[]>([]),[selected,setSelected]=useState("");
+  const target=parameters.get("interval_event")??"";
+  const [current,setCurrent]=useState<IntervalEvent>();
+  const [open,setOpen]=useState(linked||!!target),[events,setEvents]=useState<IntervalEvent[]>([]),[selected,setSelected]=useState(target);
   const [name,setName]=useState(""),[date,setDate]=useState(localDay),[note,setNote]=useState("");
   const [edit,setEdit]=useState<Occurrence>(),[history,setHistory]=useState<Occurrence[]>([]),[more,setMore]=useState(false);
   const [revision,setRevision]=useState(0),[busy,setBusy]=useState(false),[error,setError]=useState("");
   const [after,setAfter]=useState<string>(),[next,setNext]=useState<string|null>(null),[offset,setOffset]=useState(0);
-  const active=events.find(e=>e.id===selected),today=localDay();
+  const active=current?.id===selected?current:events.find(e=>e.id===selected),today=localDay();
+  const choices=active&&!events.some(e=>e.id===active.id)?[active,...events]:events;
+  const [newInterval,setNewInterval]=useState("");
   function reset(){setEdit(undefined);setNote("");setDate(localDay());setOffset(0);}
   useEffect(()=>{
     if(!open)return;
@@ -30,14 +34,14 @@ export function IntervalEvents({headers,execute,capabilities}:{headers:HeadersIn
     const ctrl=new AbortController(),params=new URLSearchParams({as_of:today,event_id:selected,offset:String(offset),history_limit:"20"});
     void fetch(`/api/life/interval-events?${params}`,{headers,signal:ctrl.signal}).then(async response=>{
       if(!response.ok)throw new Error("发生记录读取失败");const item=intervalResultSchema.parse(await response.json()).events[0];
-      if(!ctrl.signal.aborted){setHistory(item?.history??[]);setMore(item?.more_history??false);}
+      if(!ctrl.signal.aborted){setCurrent(item);setHistory(item?.history??[]);setMore(item?.more_history??false);}
     }).catch(e=>{if(!ctrl.signal.aborted)setError(String(e));});return ()=>ctrl.abort();
   },[open,selected,headers,revision,offset,today]);
   async function write(capability:"life.save_interval_event"|"life.record_occurrence",input:Record<string,unknown>){
     setBusy(true);setError("");
     try{const result=await execute(capability,input,`interval:${selected}:${edit?.id??""}`);
       if(result.status==="committed"){
-        if(capability==="life.save_interval_event"){setName("");setSelected(String(result.actual_values.event_id));}
+        if(capability==="life.save_interval_event"){setName("");setNewInterval("");setSelected(String(result.actual_values.event_id));}
         reset();setAfter(undefined);setRevision(n=>n+1);
       }
     }catch(e){setError(e instanceof Error?e.message:"保存失败");}finally{setBusy(false);}
@@ -49,14 +53,24 @@ export function IntervalEvents({headers,execute,capabilities}:{headers:HeadersIn
       ...(edit?{occurrence_id:edit.id,expected_revision:edit.revision,voided}:{})});
   }
   return <details open={open} onToggle={e=>setOpen(e.currentTarget.open)} className="detail-meta"><summary>上次是什么时候</summary>
-    {capabilities.has("life.save_interval_event")&&<form onSubmit={e=>{e.preventDefault();void write("life.save_interval_event",{name:name.trim()});}}>
-      <label>新事项<input required maxLength={160} placeholder="换滤芯" value={name} onChange={e=>setName(e.target.value)}/></label><button disabled={busy}>创建事项</button></form>}
+    {capabilities.has("life.save_interval_event")&&<form onSubmit={e=>{e.preventDefault();void write("life.save_interval_event",{name:name.trim(),remind_after_days:newInterval?Number(newInterval):null});}}>
+      <label>新事项<input required maxLength={160} placeholder="换滤芯" value={name} onChange={e=>setName(e.target.value)}/></label>
+      <label>多少天后提醒（可选）<input type="number" min="1" max="3650" value={newInterval} onChange={e=>setNewInterval(e.target.value)}/></label>
+      <button disabled={busy}>创建事项</button></form>}
     <label>选择事项<select value={selected} onChange={e=>{setSelected(e.target.value);reset();setHistory([]);}}>
-      <option value="">请选择</option>{events.map(e=><option key={e.id} value={e.id}>{e.name}{e.archived?"（归档）":""}</option>)}</select></label>
+      <option value="">请选择</option>{choices.map(e=><option key={e.id} value={e.id}>{e.name}{e.archived?"（归档）":""}</option>)}</select></label>
     {next&&<button onClick={()=>setAfter(next)}>更多事项</button>}
     {selected&&<section><h3>{active?.name??"事项记录"}</h3>
       {active?.history[0]&&<p>上次 {active.history[0].occurred_on} · 距今 {active.history[0].days_ago} 天</p>}
-      {capabilities.has("life.record_occurrence")&&(!active?.archived||edit)&&<>
+      {active&&!active.archived&&<>
+        {active.remind_after_days&&<p>{active.next_due_on?"下次提醒 "+active.next_due_on+(active.next_due_on<=today?" · 已到期":""):"记录第一次后开始提醒"}</p>}
+        {capabilities.has("life.save_interval_event")&&<form key={active.id+active.revision} onSubmit={e=>{
+          e.preventDefault();const days=new FormData(e.currentTarget).get("days");
+          void write("life.save_interval_event",{event_id:selected,name:active.name,expected_revision:active.revision,remind_after_days:days?Number(days):null});
+        }}><label>上次完成后隔几天提醒（留空关闭）<input type="number" name="days" min="1" max="3650" defaultValue={active.remind_after_days??""}/></label>
+        <button disabled={busy}>保存提醒</button></form>}
+      </>}
+      {active&&capabilities.has("life.record_occurrence")&&(!active.archived||edit)&&<>
         {!edit&&<button disabled={busy} onClick={()=>void record(today)}>今天做了</button>}
         {!edit&&linked&&<button disabled={busy} onClick={()=>void record(today,false,true)}>关联这次{source==="service_card_use"?"核销":"物品事件"}</button>}
         <form onSubmit={e=>{e.preventDefault();void record(date);}}>
@@ -73,4 +87,35 @@ export function IntervalEvents({headers,execute,capabilities}:{headers:HeadersIn
 
 export function intervalLink(kind:"owned_item_event"|"service_card_use",id:string){
   return `?${new URLSearchParams({tab:"record",section:"timeline",occurrence_source:kind,occurrence_source_id:id})}`;
+}
+
+export function IntervalReminders({headers,day}:{headers:HeadersInit;day:string}){
+  const [due,setDue]=useState<IntervalEvent[]>([]),[error,setError]=useState(false),[retry,setRetry]=useState(0);
+  useEffect(()=>{
+    const controller=new AbortController();
+    setError(false);setDue([]);
+    async function read(){
+      const params=new URLSearchParams({as_of:day,reminders_only:"1",limit:"50",history_limit:"1"});
+      const found:IntervalEvent[]=[];
+      const seen=new Set<string>();
+      for(;;){
+        const response=await fetch("/api/life/interval-events?"+params,{headers,signal:controller.signal});
+        if(!response.ok)throw new Error();
+        const page=intervalResultSchema.parse(await response.json());
+        found.push(...page.events.filter(item=>!item.archived&&item.next_due_on&&item.next_due_on<=day));
+        if(!page.next)break;
+        if(seen.has(page.next))throw new Error();
+        seen.add(page.next);params.set("after_id",page.next);
+      }
+      if(!controller.signal.aborted)setDue(found.sort((a,b)=>a.next_due_on!.localeCompare(b.next_due_on!)));
+    }
+    void read().catch(()=>{if(!controller.signal.aborted)setError(true);});
+    return()=>controller.abort();
+  },[day,headers,retry]);
+  if(error)return <p role="alert">间隔提醒暂时不可用。<button onClick={()=>setRetry(n=>n+1)}>重试</button></p>;
+  if(!due.length)return null;
+  return <section aria-label="间隔提醒"><h3>间隔提醒 · {due.length}</h3>
+    {due.map(event=><a className="feature-result" key={event.id} href={"?"+new URLSearchParams({tab:"record",section:"timeline",interval_event:event.id})}>
+      <b>{event.name}</b><small>{event.next_due_on} 到期 · 上次 {event.history[0]?.occurred_on}</small>
+    </a>)}</section>;
 }

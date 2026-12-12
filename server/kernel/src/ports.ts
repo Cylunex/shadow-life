@@ -88,13 +88,14 @@ export interface TransactionStore {
   healthTrendBatch(subjectId:string,input:{metric_keys:string[];from?:string|undefined;to?:string|undefined;limit:number}):Promise<unknown>;
   healthTrend(subjectId:string,input:{metric_key:string;from?:string|undefined;to?:string|undefined;limit:number}):Promise<unknown>;
   healthSources(subjectId:string):Promise<unknown>;
-  lifeToday(subjectId:string,date:string,timeZone:string,domains:readonly LifeOverviewDomain[]):Promise<unknown>;
-  dailyRecordCheck(subjectId:string,date:string,timeZone:string):Promise<DailyRecordCheckRawData>;
+  lifeToday(subjectId:string,date:string,timeZone:string,domains:readonly LifeOverviewDomain[],dueOffset?:number):Promise<unknown>;
+  dailyRecordCheck(subjectId:string,date:string,timeZone:string,includeDiary?:boolean):Promise<DailyRecordCheckRawData>;
   lifeTimeline(subjectId:string,domains:readonly LifeOverviewDomain[],options:{view?:"events"|"facts";includePurchase?:boolean;excludeCaptures?:boolean;includeItems?:boolean;includePlans?:boolean;date?:string;timeZone?:string;limit:number;asOf?:string;before?:{at:string;domain:string;kind:string;id:string}}):Promise<{items:readonly LifeTimelineItem[];hasMore:boolean;asOf:string;total:number}>;
   lifeDayLinks(subjectId:string,items:readonly LifeTimelineItem[],effects:ReadonlySet<string>):Promise<Record<string,Array<{domain:"meals"|"money"|"travel"|"library"|"items";kind:string;id:string;title:string}>>>;
   lifeSearch(subjectId:string,domains:readonly LifeOverviewDomain[],options:{view?:"events"|"facts";includePurchase?:boolean;query:string;fromOn?:string;toOnExclusive?:string;limit:number;asOf?:string;before?:{on:string;domain:LifeOverviewDomain;kind:string;id:string}}):Promise<{items:readonly import("@shadow/contracts").LifeSearchItem[];hasMore:boolean;asOf:string}>;
   consumptionStatsData(subjectId:string,input:{fromOn:string;toOnExclusive:string;timeZone:string;includeMoney:boolean}):Promise<import("./consumption-stats.js").ConsumptionStatsRawData>;
   lifeRecord(subjectId:string,id:string,sections:readonly ("meal"|"purchase"|"money"|"sources")[],includeTravel?:boolean):Promise<unknown|undefined>;
+  recurringPayments(subjectId:string,period:string):Promise<import("./recurring-suggestions.js").RecurringPayment[]>;
   moneyPlanning(subjectId:string,period:string | import("@shadow/contracts").MoneyPlanningRecordInput):Promise<unknown>;
   serviceCards(subjectId:string,input:import("@shadow/contracts").ServiceCardsInput,useId?:string):Promise<unknown>;
   moneyImportHistory(subjectId:string,input:Omit<import("@shadow/contracts").MoneyImportHistoryInput,"cursor"> & {asOf?:string;before?:{at:string;id:string}}):Promise<{items:import("@shadow/contracts").MoneyImportHistoryItem[];hasMore:boolean;asOf:string}>;
@@ -105,6 +106,7 @@ export interface TransactionStore {
   mealDietEvidence(subjectId:string,mealId:string):Promise<MealDietEvidence|undefined>;
   dietReviewEvidence(subjectId:string,input:import("@shadow/contracts").DietReviewInput,window:{from:string;previousFrom:string;weightFrom:string},effects:ReadonlySet<string>):Promise<DietEvidence>;
   wellnessReviewDays(subjectId:string,from:string,to:string):Promise<{days:import("@shadow/contracts").WellnessDay[];as_of:string}>;
+  healthWeek(subjectId:string,to:string):Promise<unknown[]>;
   healthDaily(subjectId:string,date:string):Promise<unknown|undefined>;
   healthSleepNights(subjectId:string,from:string,to:string):Promise<import("./sleep-insights.js").SleepInsightNight[]>;
   healthRecord(subjectId:string,id:string):Promise<unknown|undefined>;

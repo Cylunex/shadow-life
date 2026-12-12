@@ -1,7 +1,7 @@
+import {lifeTodayResultSchema} from "@shadow/contracts";
 export type DashboardDomain="meals"|"money"|"health"|"travel"|"library";
-export interface TodayDomainMetric{count?:number;entries?:number;facts?:number;visits?:number;captured?:number;freshness:string|null;totals?:unknown[];due_items?:Array<{id:string;due_on:string;state:string;title:string;amount:string|null;currency:string|null}>;sync_issues?:Array<{id:string;source_type:string;instance_key:string;permission_state:string;sync_epoch:number;cursor_states:string[];last_sync_at:string|null}>;current_trips?:Array<{id:string;title:string;starts_on:string;ends_on:string;time_zone:string}>;}
-export interface TodayOverview{date:string;domains:Partial<Record<DashboardDomain,TodayDomainMetric>>;as_of:string;}
-export interface TimelineItem{domain:DashboardDomain;kind:string;id:string;happened_at:string;title:string;amount?:string;currency?:string;record_id?:string;batch_id?:string;}
+export type TodayOverview=ReturnType<typeof lifeTodayResultSchema.parse>;
+export interface TimelineItem{domain:DashboardDomain;kind:string;id:string;happened_at:string;happened_on?:string;has_exact_time?:boolean;title:string;amount?:string;currency?:string;record_id?:string;batch_id?:string;}
 export interface HealthTrend{metric_key:string;points:Array<{id:string;occurred_on:string;occurred_at:string|null;value:string;unit:string;source_kind:string;revision:number}>;coverage:{from:string|null;to:string|null;points:number;truncated:boolean};as_of:string;}
 export interface HealthSource{source_type:string;instance_key:string;permission_state:string;sync_epoch:number;cursors:Array<{device_id:string;record_type:string;state:string;sync_epoch:number;updated_at:string}>;}
 export interface HealthWorkspace{daily?:Record<string,unknown>;trend?:HealthTrend;sources?:HealthSource[];errors:Partial<Record<"daily"|"trend"|"sources",string>>;}
@@ -36,8 +36,10 @@ export async function loadDashboard(fetcher:typeof fetch,headers:HeadersInit,opt
   const date=options.date??new Intl.DateTimeFormat("en-CA").format(new Date()),timeZone=options.timeZone??Intl.DateTimeFormat().resolvedOptions().timeZone;
   let today:TodayOverview|undefined,timeline:DashboardLoad["timeline"],daily:Record<string,unknown>|undefined,trend:HealthTrend|undefined,sources:HealthSource[]|undefined;const healthErrors:HealthWorkspace["errors"]={};
   await Promise.all([
-    scopes.has("today")&&visible.has("life.today")?(async()=>{try{const response=await fetcher(`/api/today?date=${encodeURIComponent(date)}&time_zone=${encodeURIComponent(timeZone)}`,{headers});if(!response.ok)throw new Error(`HTTP ${response.status}`);today=await response.json() as TodayOverview;}catch(error){errors.today=error instanceof Error?error.message:"读取失败";}})():Promise.resolve(),
-    (scopes.has("today")||scopes.has("timeline"))&&visible.has("life.timeline")?(async()=>{try{const response=await fetcher("/api/timeline?view=events&limit=30",{headers});if(!response.ok)throw new Error(`HTTP ${response.status}`);timeline=await response.json() as DashboardLoad["timeline"];}catch(error){errors.timeline=error instanceof Error?error.message:"读取失败";}})():Promise.resolve(),
+    scopes.has("today")&&visible.has("life.today")?(async()=>{try{const response=await fetcher(`/api/today?date=${encodeURIComponent(date)}&time_zone=${encodeURIComponent(timeZone)}`,{headers});if(!response.ok)throw new Error(`HTTP ${response.status}`);const parsed=lifeTodayResultSchema.safeParse(await response.json());
+      if(!parsed.success||parsed.data.date!==date)throw new Error("概览数据不完整或日期不匹配");
+      today=parsed.data;}catch(error){errors.today=error instanceof Error?error.message:"读取失败";}})():Promise.resolve(),
+    (scopes.has("today")||scopes.has("timeline"))&&visible.has("life.timeline")?(async()=>{try{const response=await fetcher(`/api/timeline?view=events&limit=30&time_zone=${encodeURIComponent(timeZone)}`,{headers});if(!response.ok)throw new Error(`HTTP ${response.status}`);timeline=await response.json() as DashboardLoad["timeline"];}catch(error){errors.timeline=error instanceof Error?error.message:"读取失败";}})():Promise.resolve(),
     !options.scope&&visible.has("health.daily")?(async()=>{try{const response=await fetcher(`/api/health/daily/${encodeURIComponent(date)}`,{headers});if(response.status===404)return;if(!response.ok)throw new Error(`HTTP ${response.status}`);daily=await response.json() as Record<string,unknown>;}catch(error){healthErrors.daily=error instanceof Error?error.message:"读取失败";}})():Promise.resolve(),
     scopes.has("today")&&visible.has("health.trend")?(async()=>{try{trend=await loadHealthTrend(fetcher,headers,"weight");}catch(error){healthErrors.trend=error instanceof Error?error.message:"读取失败";}})():Promise.resolve(),
     scopes.has("health")&&visible.has("health.sources")?(async()=>{try{const response=await fetcher("/api/health/sources",{headers});if(!response.ok)throw new Error(`HTTP ${response.status}`);sources=(await response.json() as {items:HealthSource[]}).items;}catch(error){healthErrors.sources=error instanceof Error?error.message:"读取失败";}})():Promise.resolve()
@@ -51,4 +53,15 @@ export async function loadHealthTrend(fetcher:typeof fetch,headers:HeadersInit,m
   const response=await fetcher(`/api/health/trend?${query}`,{headers,...(range?{signal:range.signal}:{})});
   if(!response.ok)throw new Error(`HTTP ${response.status}`);
   return response.json() as Promise<HealthTrend>;
+}
+
+export function timelineDate(item:Pick<TimelineItem,"kind"|"happened_at"|"happened_on"|"has_exact_time">,compact=false){
+  const timed=item.has_exact_time??["activity_capture","action_completion"].includes(item.kind);
+  if(!timed&&item.happened_on)return item.happened_on;
+  const instant=new Date(item.happened_at);
+  if(!Number.isFinite(instant.valueOf()))return item.happened_on??"日期未知";
+  return new Intl.DateTimeFormat("zh-CN",{
+    ...(compact?{}:{year:"numeric"}),month:"short",day:"numeric",
+    ...(timed?{hour:"2-digit",minute:"2-digit"}:{})
+  }).format(instant);
 }

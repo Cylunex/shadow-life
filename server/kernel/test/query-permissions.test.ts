@@ -49,7 +49,7 @@ test("overview queries read only explicitly authorized domains",async()=>{
 test("daily record check requires every record domain and applies explicit defaults",async()=>{
   let reads=0,seen:unknown;const store={dailyRecordCheck:async(_subject:string,date:string,timeZone:string)=>{reads++;seen={date,timeZone};return{meals:[],purchases:{records:0,with_payment:0},money:{entries:0,expenses:0,income:0,refunds:0},health:{facts:0,by_kind:[],steps:null,sleep_target_on:"2026-09-18",sleep_sessions:0},sources:[],as_of:"2026-09-19T14:30:00.000Z"};}} as unknown as TransactionStore,unit={read:async<T>(work:(value:TransactionStore)=>Promise<T>)=>work(store)} as unknown as UnitOfWork,queries=new QueryService(unit);
   await assert.rejects(()=>queries.dailyRecordCheck(context(["life.meal.read","money.entry.read"]),{date:"2026-09-19",time_zone:"Asia/Shanghai"}),(error:unknown)=>(error as {detail?:{code?:string}}).detail?.code==="permission_denied");assert.equal(reads,0);
-  const result=await queries.dailyRecordCheck(context(["life.meal.read","money.entry.read","health.measurement.read"]),{date:"2026-09-19",time_zone:"Asia/Shanghai"});assert.deepEqual(seen,{date:"2026-09-19",timeZone:"Asia/Shanghai"});assert.equal(result.expectations.minimum_meal_records,3);assert.equal(reads,1);
+  const result=await queries.dailyRecordCheck(context(["life.meal.read","money.entry.read","health.measurement.read"]),{date:"2026-09-19",time_zone:"Asia/Shanghai"});assert.deepEqual(seen,{date:"2026-09-19",timeZone:"Asia/Shanghai"});assert.equal(result.expectations.minimum_meal_records,0);assert.equal(reads,1);
 });
 
 test("timeline cursor is bound to the authorized domain selection",async()=>{

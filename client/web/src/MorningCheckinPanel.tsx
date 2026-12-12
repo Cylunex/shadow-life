@@ -4,7 +4,7 @@ import type { Execute } from "./command-controller.js";
 
 type Morning = ReturnType<typeof morningWindowResultSchema.parse>["days"][number];
 
-export function MorningCheckinPanel({headers, execute, date, canWrite}:{headers:HeadersInit; execute:Execute; date:string; canWrite:boolean}) {
+export function MorningCheckinPanel({headers, execute, date, canWrite,onChanged}:{onChanged?:()=>void;headers:HeadersInit; execute:Execute; date:string; canWrite:boolean}) {
   const timeZone=Intl.DateTimeFormat().resolvedOptions().timeZone;
   const [end,setEnd]=useState(date), [selected,setSelected]=useState(date);
   const [days,setDays]=useState<Morning[]>([]), [retry,setRetry]=useState(0), [error,setError]=useState("");
@@ -32,7 +32,7 @@ export function MorningCheckinPanel({headers, execute, date, canWrite}:{headers:
       {row.wake_date} · {row.sleep?`主睡眠 ${row.sleep.minutes} 分钟`:"无睡眠记录"} · {row.checkin?`精力 ${row.checkin.energy_level??"—"}/10 · 睡眠质量 ${row.checkin.sleep_quality??"—"}/10`:"未填晨评"}
     </button></li>)}</ul>
     </details>
-    {current && (canWrite ? <MorningEditor key={current.wake_date} row={current} timeZone={timeZone} execute={execute} reload={()=>setRetry(v=>v+1)}/> : <p>{current.checkin?.notes}</p>)}
+    {current && (canWrite ? <MorningEditor key={current.wake_date} row={current} timeZone={timeZone} execute={execute} reload={()=>{setRetry(v=>v+1);onChanged?.();}}/> : <p>{current.checkin?.notes}</p>)}
   </section>;
 }
 

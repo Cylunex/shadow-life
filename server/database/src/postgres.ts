@@ -26,7 +26,7 @@ import { associateCapturedOrder } from "./capture-orders.js";
 import { activityActionInputSchema, recordCapturedExpensesInputSchema, ingestActivityInputSchema, activitiesResultSchema } from "@shadow/contracts";
 import { readMoneyImportFile, writeMoneyImportFile } from "./money-file-import.js";
 import { readMoneyImportHistory } from "./money-import-history.js";
-import { readDietEvidence, readMealDietEvidence } from "./diet-review.js";
+import { diaryRecheck, readDietEvidence, readMealDietEvidence } from "./diet-review.js";
 import { readWellnessDays } from "./wellness-review.js";
 import { createFoundationStore, writeFoundation } from "./foundation.js";
 import { agentRefsAvailable } from "./agent-refs.js";
@@ -1268,7 +1268,36 @@ function storeFor(database: Database | Transaction): TransactionStore {
       const cursorRows=await database.select().from(schema.healthSyncCursors).where(and(eq(schema.healthSyncCursors.subjectId,subjectId),inArray(schema.healthSyncCursors.sourceInstanceId,sourceRows.map(source=>source.id)))).orderBy(schema.healthSyncCursors.sourceInstanceId,schema.healthSyncCursors.deviceId,schema.healthSyncCursors.recordType),cursorsBySource=rowsBy(cursorRows,row=>row.sourceInstanceId);
       return{items:sourceRows.map(source=>({id:source.id,source_type:source.sourceType,instance_key:source.instanceKey,permission_state:source.permissionState,sync_epoch:source.syncEpoch,fingerprint:source.fingerprint,cursors:(cursorsBySource.get(source.id)??[]).map(cursor=>({device_id:cursor.deviceId,record_type:cursor.recordType,cursor:cursor.cursor,state:cursor.state,sync_epoch:cursor.syncEpoch,updated_at:cursor.updatedAt.toISOString()}))})),as_of:new Date().toISOString()};
     },
-    async lifeToday(subjectId,date,timeZone,domains){
+    async recurringPayments(subjectId,period){
+      const start=period+"-01";
+      const result=await database.execute<Awaited<ReturnType<TransactionStore["recurringPayments"]>>[number]>(sql`
+        with payments as (
+          select m.id,m.record_id,m.payment_method,btrim(m.counterparty) merchant,m.occurred_on,m.amount
+          from money_entries m join consumption_records r on r.id=m.record_id and r.subject_id=m.subject_id
+          where m.subject_id=${subjectId} and r.state='confirmed' and m.entry_type='expense' and m.currency='CNY'
+            and m.occurred_on>=${start}::date-interval '5 months' and m.occurred_on<${start}::date+interval '1 month'
+            and length(btrim(m.counterparty)) between 1 and 200 and m.amount>0 and m.amount=round(m.amount,2)
+            and not exists(select 1 from refunds f join money_entries back on back.id=f.refund_entry_id
+              join consumption_records br on br.id=back.record_id and br.state='confirmed'
+              where f.subject_id=m.subject_id and f.original_entry_id=m.id and f.link_state='linked')
+        ), identities as (
+          select c.linked_record_id, min(jsonb_build_array(c.platform,c.source_account)::text) channel,
+            count(distinct (c.platform,c.source_account)) identities
+          from money_import_candidates c join payments p on p.record_id=c.linked_record_id
+          where c.subject_id=${subjectId} and c.status='confirmed' group by c.linked_record_id
+        )
+        select p.record_id,p.merchant,p.amount::numeric(20,2)::text amount,p.occurred_on::text occurred_on,
+          coalesce(i.channel,jsonb_build_array('method',p.payment_method)::text) channel,
+          (exists(select 1 from recurring_plans plan where plan.subject_id=${subjectId} and plan.active
+            and lower(btrim(plan.title))=lower(p.merchant)) or exists(
+              select 1 from recurring_occurrences o join recurring_plans plan on plan.id=o.plan_id
+              where plan.subject_id=${subjectId} and plan.active and o.linked_record_id=p.record_id)) planned
+        from payments p left join identities i on i.linked_record_id=p.record_id
+        where i.identities=1 or (i.identities is null and p.payment_method is not null and p.payment_method not in ('cash','other'))
+        order by p.occurred_on,p.record_id limit 10001`);
+      return result.rows;
+    },
+    async lifeToday(subjectId,date,timeZone,domains,dueOffset=0){
       const include=(domain:"meals"|"money"|"health"|"travel"|"library")=>domains.includes(domain);
       const result=await database.execute<Record<string,unknown>>(sql`select
         case when ${include("meals")} then (select jsonb_build_object('count',count(*)::int,'freshness',max(created_at),'nutrition',(
@@ -1285,21 +1314,38 @@ function storeFor(database: Database | Transaction): TransactionStore {
           from intake_items item join meals meal on meal.id=item.meal_id
           where meal.subject_id=${subjectId} and meal.state='active' and meal.occurred_on=${date}::date and item.subject_id=${subjectId} and item.effective
         )) from meals where subject_id=${subjectId} and state='active' and occurred_on=${date}::date) end meals,
-        case when ${include("money")} then (select jsonb_build_object('entries',coalesce(sum(entries),0)::int,'totals',coalesce(jsonb_agg(jsonb_build_object('currency',currency,'gross_expense',gross::text,'refund',refund::text,'income',income::text,'net_spending',(gross-refund)::text,'net_cashflow',(income-gross+refund)::text) order by currency),'[]'::jsonb),'due_items',(select coalesce(jsonb_agg(to_jsonb(due) order by due.due_on,due.id),'[]'::jsonb) from (select occurrence.id,occurrence.due_on::text due_on,occurrence.state,plan.title,plan.amount::text amount,case when plan.amount is null then null else plan.currency end currency from recurring_occurrences occurrence join recurring_plans plan on plan.id=occurrence.plan_id where plan.subject_id=${subjectId} and occurrence.due_on<=${date}::date and occurrence.state in('pending','reminded','snoozed') order by occurrence.due_on,occurrence.id limit 20) due),'freshness',max(freshness)) from (select entry.currency,count(*)::int entries,coalesce(sum(entry.amount) filter(where entry.entry_type='expense'),0) gross,coalesce(sum(entry.amount) filter(where entry.entry_type='refund'),0) refund,coalesce(sum(entry.amount) filter(where entry.entry_type='income'),0) income,max(record.created_at) freshness from money_entries entry join consumption_records record on record.id=entry.record_id where entry.subject_id=${subjectId} and record.state='confirmed' and entry.occurred_on=${date}::date group by entry.currency) totals) end money,
+        case when ${include("money")} then (select jsonb_build_object('entries',coalesce(sum(entries),0)::int,'totals',coalesce(jsonb_agg(jsonb_build_object('currency',currency,'gross_expense',gross::text,'refund',refund::text,'income',income::text,'net_spending',(gross-refund)::text,'net_cashflow',(income-gross+refund)::text) order by currency),'[]'::jsonb),'freshness',max(freshness)) ||
+          (with outstanding as (
+            select occurrence.id,occurrence.due_on::text due_on,occurrence.effective_due_on::text effective_due_on,
+              occurrence.state,plan.title,plan.amount::text amount,case when plan.amount is null then null else plan.currency end currency
+            from recurring_occurrences occurrence join recurring_plans plan on plan.id=occurrence.plan_id
+            where plan.subject_id=${subjectId} and occurrence.effective_due_on<=${date}::date
+              and occurrence.state in ('pending','reminded','snoozed')
+              and (occurrence.snoozed_until is null or
+                (occurrence.snoozed_until at time zone ${timeZone})::date<=${date}::date and occurrence.snoozed_until<=now())
+          ) select jsonb_build_object('due_count',(select count(*)::int from outstanding),
+            'due_items',coalesce(jsonb_agg(to_jsonb(due) order by due.effective_due_on,due.id),'[]'::jsonb))
+            from (select * from outstanding order by effective_due_on,id limit 20 offset ${dueOffset}) due) from (select entry.currency,count(*)::int entries,coalesce(sum(entry.amount) filter(where entry.entry_type='expense'),0) gross,coalesce(sum(entry.amount) filter(where entry.entry_type='refund'),0) refund,coalesce(sum(entry.amount) filter(where entry.entry_type='income'),0) income,max(record.created_at) freshness from money_entries entry join consumption_records record on record.id=entry.record_id where entry.subject_id=${subjectId} and record.state='confirmed' and entry.occurred_on=${date}::date group by entry.currency) totals) end money,
         case when ${include("health")} then (select jsonb_build_object('facts',count(*)::int,'sync_issues',(select coalesce(jsonb_agg(to_jsonb(issue) order by issue.source_type,issue.instance_key),'[]'::jsonb) from (select source.id,source.source_type,source.instance_key,source.permission_state,source.sync_epoch,coalesce(array_agg(distinct cursor.state) filter(where cursor.state is not null),'{}'::text[]) cursor_states,max(cursor.updated_at) last_sync_at from health_source_instances source left join health_sync_cursors cursor on cursor.source_instance_id=source.id and cursor.subject_id=source.subject_id where source.subject_id=${subjectId} and source.source_type in('health_connect','samsung','scale') group by source.id having source.permission_state<>'granted' or bool_or(cursor.state<>'active') order by source.source_type,source.instance_key limit 20) issue),'freshness',max(created_at)) from (select created_at from health_measurements where subject_id=${subjectId} and occurred_on=${date}::date and effective union all select created_at from health_observations where subject_id=${subjectId} and occurred_on=${date}::date and effective union all select created_at from health_daily_wellbeing where subject_id=${subjectId} and occurred_on=${date}::date and effective union all select created_at from health_sleep_sessions where subject_id=${subjectId} and wake_date=${date}::date and effective union all select created_at from health_workout_sessions where subject_id=${subjectId} and occurred_on=${date}::date and effective union all select created_at from health_daily_activity where subject_id=${subjectId} and occurred_on=${date}::date and effective union all select created_at from health_habit_logs where subject_id=${subjectId} and occurred_on=${date}::date and effective) facts) end health,
         case when ${include("travel")} then (select jsonb_build_object('visits',count(*)::int,'current_trips',(select coalesce(jsonb_agg(to_jsonb(current_trip) order by current_trip.starts_on,current_trip.id),'[]'::jsonb) from (select trip.id,trip.title,trip.starts_on::text starts_on,trip.ends_on::text ends_on,trip.time_zone from trips trip where trip.starts_on<=${date}::date and trip.ends_on>=${date}::date and (trip.subject_id=${subjectId} or exists(select 1 from trip_members member where member.trip_id=trip.id and member.subject_id=${subjectId})) order by trip.starts_on,trip.id limit 20) current_trip),'freshness',max(visit.created_at)) from visits visit where visit.occurred_on=${date}::date and (visit.subject_id=${subjectId} or (visit.visibility='shared' and exists(select 1 from trip_members member where member.trip_id=visit.trip_id and member.subject_id=${subjectId})))) end travel,
         case when ${include("library")} then (select jsonb_build_object('captured',count(*)::int,'freshness',max(created_at)) from library_items where subject_id=${subjectId} and (created_at at time zone ${timeZone})::date=${date}::date) end library`);
       const row=result.rows[0]??{},visible=Object.fromEntries(domains.map(domain=>[domain,row[domain]]));return{date,domains:visible,as_of:new Date().toISOString()};
     },
-    async dailyRecordCheck(subjectId,date,timeZone):Promise<DailyRecordCheckRawData>{
+    async dailyRecordCheck(subjectId,date,timeZone,includeDiary=false):Promise<DailyRecordCheckRawData>{
       const result=await database.execute<Record<string,unknown>>(sql`select
+        ${includeDiary?sql`(select jsonb_build_object('statement',i.data->>'statement','recheck',${diaryRecheck(timeZone)})
+          from agent_intentions i where i.subject_id=${subjectId} and i.scope='health'
+            and i.data->>'state'='active' and i.data->>'assertion'='explicit'
+            and i.data->>'kind'='preference' and i.data->>'category'='dietary'
+            and i.data->>'valid_from'=${date} and i.business_key='wellness.diary.'||${date}||'.'||${timeZone}
+          order by i.updated_at desc limit 1)`:sql`null`} diary,
         (select coalesce(jsonb_agg(jsonb_build_object('meal_type',meal.meal_type,'local_hour',case when meal.occurred_at is null then null else extract(hour from meal.occurred_at at time zone ${timeZone})::int end) order by coalesce(meal.occurred_at,meal.created_at),meal.id),'[]'::jsonb) from meals meal where meal.subject_id=${subjectId} and meal.state='active' and meal.occurred_on=${date}::date) meals,
         (select jsonb_build_object('records',count(*)::int,'with_payment',count(*) filter(where exists(select 1 from money_entries entry where entry.record_id=record.id and entry.subject_id=${subjectId}))::int) from purchases purchase join consumption_records record on record.id=purchase.record_id where purchase.subject_id=${subjectId} and record.state='confirmed' and purchase.occurred_on=${date}::date) purchases,
         (select jsonb_build_object('entries',count(*)::int,'expenses',count(*) filter(where entry.entry_type='expense')::int,'income',count(*) filter(where entry.entry_type='income')::int,'refunds',count(*) filter(where entry.entry_type='refund')::int) from money_entries entry join consumption_records record on record.id=entry.record_id where entry.subject_id=${subjectId} and record.state='confirmed' and entry.occurred_on=${date}::date) money,
         (select jsonb_build_object('facts',coalesce(sum(kind_count),0)::int,'by_kind',coalesce(jsonb_agg(jsonb_build_object('kind',kind,'count',kind_count) order by kind),'[]'::jsonb),'steps',(
           select (day.result #>> '{activity,steps}')::int from health_daily_summaries day
           where day.subject_id=${subjectId} and day.occurred_on=${date}::date
-          order by day.updated_at desc limit 1
+          order by day.updated_at desc,day.revision desc,day.algorithm_version limit 1
         ),'sleep_target_on',(${date}::date-1)::text,'sleep_sessions',(select count(*)::int from health_sleep_sessions sleep where sleep.subject_id=${subjectId} and sleep.wake_date=(${date}::date-1) and sleep.effective)) from (
           select kind,count(*)::int kind_count from (
             select 'measurement'::text kind from health_measurements where subject_id=${subjectId} and occurred_on=${date}::date and effective
@@ -1316,7 +1362,7 @@ function storeFor(database: Database | Transaction): TransactionStore {
           from health_source_instances instance left join health_sync_cursors cursor on cursor.source_instance_id=instance.id and cursor.subject_id=instance.subject_id
           where instance.subject_id=${subjectId} and instance.source_type in('health_connect','samsung','scale') group by instance.id
         ) source) sources`),row=result.rows[0]??{};
-      return{meals:(row.meals??[]) as DailyRecordCheckRawData["meals"],purchases:row.purchases as DailyRecordCheckRawData["purchases"],money:row.money as DailyRecordCheckRawData["money"],health:row.health as DailyRecordCheckRawData["health"],sources:(row.sources??[]) as DailyRecordCheckRawData["sources"],as_of:new Date().toISOString()};
+      return{diary:row.diary as DailyRecordCheckRawData["diary"],meals:(row.meals??[]) as DailyRecordCheckRawData["meals"],purchases:row.purchases as DailyRecordCheckRawData["purchases"],money:row.money as DailyRecordCheckRawData["money"],health:row.health as DailyRecordCheckRawData["health"],sources:(row.sources??[]) as DailyRecordCheckRawData["sources"],as_of:new Date().toISOString()};
     },
     async lifeTimeline(subjectId,domains,options){
       const asOf=options.asOf??String((await database.execute(sql`select to_char(clock_timestamp() at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as_of`)).rows[0]!.as_of);
@@ -1335,9 +1381,9 @@ function storeFor(database: Database | Transaction): TransactionStore {
         union all select 'health','daily_activity',fact.id,fact.occurred_on::timestamp at time zone fact.time_zone,fact.created_at,'每日活动',null,null,null,fact.occurred_on,'health:'||fact.raw_id||':'||fact.raw_version,false from health_daily_activity fact where ${include("health")} and fact.subject_id=${subjectId} and fact.effective
         union all select 'health','habit_log',fact.id,fact.occurred_on::timestamp at time zone fact.time_zone,fact.created_at,fact.habit_key,null,null,null,fact.occurred_on,'health:'||fact.raw_id||':'||fact.raw_version,false from health_habit_logs fact where ${include("health")} and fact.subject_id=${subjectId} and fact.effective
         union all select 'travel','trip',trip.id,trip.starts_on::timestamp at time zone trip.time_zone,trip.created_at,trip.title,null,null,trip.id,trip.starts_on,null,false from trips trip where ${include("travel")} and (trip.subject_id=${subjectId} or exists(select 1 from trip_members member where member.trip_id=trip.id and member.subject_id=${subjectId}))
-        union all select 'travel','reservation',reservation.id,coalesce(reservation.starts_at,reservation.created_at),reservation.created_at,reservation.title,null,null,trip.id,(reservation.starts_at at time zone ${zone})::date,null,false from reservations reservation join trips trip on trip.id=reservation.trip_id where ${include("travel")} and reservation.voided_at is null and (reservation.subject_id=${subjectId} or reservation.visibility='shared') and (trip.subject_id=${subjectId} or exists(select 1 from trip_members member where member.trip_id=trip.id and member.subject_id=${subjectId}))
-        union all select 'travel','trip_segment',segment.id,coalesce(segment.starts_at,segment.created_at),segment.created_at,segment.origin||' → '||segment.destination,null,null,trip.id,(segment.starts_at at time zone ${zone})::date,null,false from trip_segments segment join trips trip on trip.id=segment.trip_id where ${include("travel")} and segment.voided_at is null and (segment.subject_id=${subjectId} or segment.visibility='shared') and (trip.subject_id=${subjectId} or exists(select 1 from trip_members member where member.trip_id=trip.id and member.subject_id=${subjectId}))
-        union all select 'travel','visit',visit.id,coalesce(visit.occurred_at,visit.occurred_on::timestamp at time zone visit.time_zone),visit.created_at,visit.place_name,null,null,visit.trip_id,coalesce((visit.occurred_at at time zone ${zone})::date,visit.occurred_on),null,false from visits visit where ${include("travel")} and (visit.subject_id=${subjectId} or visit.visibility='shared') and (visit.subject_id=${subjectId} or exists(select 1 from trip_members member where member.trip_id=visit.trip_id and member.subject_id=${subjectId}))
+        union all select 'travel','reservation',reservation.id,coalesce(reservation.starts_at,reservation.created_at),reservation.created_at,reservation.title,null,null,trip.id,(reservation.starts_at at time zone ${zone})::date,null,reservation.starts_at is not null from reservations reservation join trips trip on trip.id=reservation.trip_id where ${include("travel")} and reservation.voided_at is null and (reservation.subject_id=${subjectId} or reservation.visibility='shared') and (trip.subject_id=${subjectId} or exists(select 1 from trip_members member where member.trip_id=trip.id and member.subject_id=${subjectId}))
+        union all select 'travel','trip_segment',segment.id,coalesce(segment.starts_at,segment.created_at),segment.created_at,segment.origin||' → '||segment.destination,null,null,trip.id,(segment.starts_at at time zone ${zone})::date,null,segment.starts_at is not null from trip_segments segment join trips trip on trip.id=segment.trip_id where ${include("travel")} and segment.voided_at is null and (segment.subject_id=${subjectId} or segment.visibility='shared') and (trip.subject_id=${subjectId} or exists(select 1 from trip_members member where member.trip_id=trip.id and member.subject_id=${subjectId}))
+        union all select 'travel','visit',visit.id,coalesce(visit.occurred_at,visit.occurred_on::timestamp at time zone visit.time_zone),visit.created_at,visit.place_name,null,null,visit.trip_id,coalesce((visit.occurred_at at time zone ${zone})::date,visit.occurred_on),null,visit.occurred_at is not null from visits visit where ${include("travel")} and (visit.subject_id=${subjectId} or visit.visibility='shared') and (visit.subject_id=${subjectId} or exists(select 1 from trip_members member where member.trip_id=visit.trip_id and member.subject_id=${subjectId}))
         union all select 'library','activity_capture',a.id,a.started_at,a.created_at,a.title,null,null,null,(a.started_at at time zone ${zone})::date,coalesce('screenshot:'||shot.batch_id,'capture:'||a.id),false from activity_captures a left join capture_screenshot_sources shot on shot.subject_id=a.subject_id and shot.item_id=a.library_item_id where ${include("library")&&!options.excludeCaptures} and a.subject_id=${subjectId} and a.deleted_at is null
         union all select 'library','library_item',item.id,item.created_at,item.created_at,item.title,null,null,null,coalesce(revision.document_date,(item.created_at at time zone ${zone})::date),'screenshot:'||shot.batch_id,false from library_items item left join capture_screenshot_sources shot on shot.subject_id=item.subject_id and shot.item_id=item.id join library_revisions revision on revision.item_id=item.id and revision.revision=item.current_revision where ${include("library")} and item.subject_id=${subjectId} and item.state='active'
         union all select 'items','owned_item',item.id,coalesce(item.started_on::timestamp at time zone ${zone},item.created_at),item.created_at,item.name,null,null,null,coalesce(item.started_on,(item.created_at at time zone ${zone})::date),null,false from owned_items item where ${options.includeItems??false} and item.subject_id=${subjectId} and item.ownership_state='owned'
@@ -1483,6 +1529,26 @@ function storeFor(database: Database | Transaction): TransactionStore {
     mealDietEvidence(subjectId,mealId){return readMealDietEvidence(database,subjectId,mealId);},
     dietReviewEvidence(subjectId,input,window,effects){return readDietEvidence(database,subjectId,input,window,effects);},
     async wellnessReviewDays(subjectId,from,to){return readWellnessDays(database,subjectId,from,to);},
+    async healthWeek(subjectId,to){
+      const result=await database.execute(sql`
+        select distinct on (day.occurred_on) day.occurred_on::text as occurred_on,
+          jsonb_build_object('activity',day.result->'activity','sleep',
+            case when day.result#>>'{sleep,id}' is null then day.result->'sleep' else
+              jsonb_set(day.result->'sleep','{window}',jsonb_build_object(
+                'started_at',session.started_at,'ended_at',session.ended_at,'time_zone',session.time_zone)) end) ||
+          case when day.occurred_on=${to}::date then jsonb_build_object(
+            'facts',jsonb_path_query_array(day.result,'$.facts[*] ? (@.key == "weight")'),
+            'workouts',coalesce((select jsonb_agg(jsonb_build_object('id',w->'id','session_type',w->'session_type',
+              'duration_minutes',w->'duration_minutes','distance_km',w->'distance_km','calories_kcal',w->'calories_kcal') order by n)
+              from jsonb_array_elements(day.result->'workouts') with ordinality as workouts(w,n)),'[]'::jsonb))
+            else '{}'::jsonb end result
+        from health_daily_summaries day
+        left join health_sleep_sessions session on session.id=day.result#>>'{sleep,id}'
+          and session.subject_id=day.subject_id and session.wake_date=day.occurred_on and session.effective
+        where day.subject_id=${subjectId} and day.occurred_on between ${to}::date-6 and ${to}::date
+        order by day.occurred_on,day.updated_at desc,day.revision desc,day.algorithm_version`);
+      return result.rows;
+    },
     async healthDaily(subjectId,date){
       const result=await database.execute(sql`
         select day.subject_id,day.occurred_on,day.algorithm_version,day.source_set_hash,day.revision,day.updated_at,

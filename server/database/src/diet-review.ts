@@ -6,6 +6,17 @@ import { merchantMenu } from "./merchant-foods.js";
 import { readWellnessDays } from "./wellness-review.js";
 import type * as schema from "./schema.js";
 
+export function diaryRecheck(timeZone:string){
+  return sql`(i.business_key='wellness.diary.'||(i.data->>'valid_from')||'.'||${timeZone} and (
+          exists(select 1 from meals m where m.subject_id=i.subject_id and m.occurred_on=(i.data->>'valid_from')::date
+            and coalesce(m.membership_updated_at,m.created_at)>i.updated_at)
+          or exists(select 1 from meal_revisions r join meals m on m.id=r.meal_id
+            where m.subject_id=i.subject_id and r.created_at>i.updated_at
+            and (r.snapshot->>'occurred_on'=i.data->>'valid_from' or m.occurred_on=(i.data->>'valid_from')::date)
+            and (m.state<>'active' or m.occurred_on::text<>r.snapshot->>'occurred_on'))
+        ))`;
+}
+
 export async function readDietEvidence(
   database:NodePgDatabase<typeof schema>, subject:string, input:DietReviewInput,
   window:{from:string;previousFrom:string;weightFrom:string}, effects:ReadonlySet<string>,
@@ -55,14 +66,7 @@ export async function readDietEvidence(
 
     const saved=effects.has("agent.run")?(await db.execute<DietEvidence["intentions"][number]>(sql`
       select i.id,i.revision,i.business_key key,i.data->>'statement' statement,
-        (i.business_key='wellness.diary.'||(i.data->>'valid_from')||'.'||${input.time_zone} and (
-          exists(select 1 from meals m where m.subject_id=i.subject_id and m.occurred_on=(i.data->>'valid_from')::date
-            and coalesce(m.membership_updated_at,m.created_at)>i.updated_at)
-          or exists(select 1 from meal_revisions r join meals m on m.id=r.meal_id
-            where m.subject_id=i.subject_id and r.created_at>i.updated_at
-            and (r.snapshot->>'occurred_on'=i.data->>'valid_from' or m.occurred_on=(i.data->>'valid_from')::date)
-            and (m.state<>'active' or m.occurred_on::text<>r.snapshot->>'occurred_on'))
-        )) recheck
+        ${diaryRecheck(input.time_zone)} recheck
       from agent_intentions i where i.subject_id=${subject} and i.data->>'state'='active' and i.data->>'assertion'='explicit' and (
         (i.scope='health' and i.data->>'kind'='goal' and i.data->>'category'='dietary' and i.business_key in ('wellness.weight','wellness.energy','wellness.waist')
           and (i.data->>'valid_from' is null or (i.data->>'valid_from')::date<=${input.to}::date)

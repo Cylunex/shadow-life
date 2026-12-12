@@ -4,9 +4,11 @@ import {pgOnly,reviewFixture} from "./review-fixture.js";
 
 test("interval history uses visible live sources, calendar days and stable replay",pgOnly,async t=>{
   const {run,queries,context,executor,command}=await reviewFixture(t);
-  const event=await run("life.save_interval_event",{name:"换滤芯"});
+  const event=await run("life.save_interval_event",{name:"换滤芯",remind_after_days:10});
   const event_id=event.actual_values.event_id,time_zone="Asia/Shanghai";
   const record=(day:string)=>({event_id,time_zone,occurred_on:"2026-10-"+day});
+  const due=async(ctx=context,offset=0)=>(await queries.intervalEvents(ctx,{event_id,as_of:"2026-10-15",offset,history_limit:1,reminders_only:"1"})).events[0]?.next_due_on;
+  assert.equal(await due(),null);
   const first=command("life.record_occurrence",record("01"));await executor.execute(context,first);await executor.execute(context,first);
   const last=await run("life.record_occurrence",record("13"));
   const read=async(ctx=context)=>(await queries.intervalEvents(ctx,{event_id,as_of:"2026-10-15"})).events[0]!.history;
@@ -18,11 +20,19 @@ test("interval history uses visible live sources, calendar days and stable repla
   const use=await run("money.record_service_card_use",{card_id,expected_revision:1,occurred_on:"2026-10-14",units:1});
   const linked={event_id,time_zone,source_kind:"service_card_use",source_id:use.actual_values.use_id};
   await run("life.record_occurrence",linked);await assert.rejects(()=>run("life.record_occurrence",linked),/已存在/);
+  assert.equal(await due(),"2026-10-24");
+  assert.equal(await due(context,2),"2026-10-24");
+  assert.equal(await due({...context,effects:new Set(["life.project.read"])}),"2026-10-23");
   assert.equal((await read())[0]!.days_ago,1);
   assert.equal((await read({...context,effects:new Set(["life.project.read"])}))[0]!.days_ago,2);
   await run("money.record_service_card_use",{card_id,expected_revision:2,use_id:use.actual_values.use_id,occurred_on:"2026-10-14",units:1,state:"voided",reason:"录错"});
   assert.equal((await read())[0]!.days_ago,2);
   await run("life.record_occurrence",{...record("13"),occurrence_id:last.actual_values.occurrence_id,expected_revision:1,voided:true});
   assert.equal((await read())[0]!.days_ago,9);
+  assert.equal(await due(),"2026-10-16");
+  await run("life.save_interval_event",{event_id,name:"换滤芯 2",expected_revision:1});
+  assert.equal(await due(),"2026-10-16");
+  await run("life.save_interval_event",{event_id,name:"换滤芯 2",expected_revision:2,remind_after_days:null});
+  assert.equal(await due(),undefined);
   assert.deepEqual((await queries.intervalEvents({...context,subjectId:"subject_other_interval"},{as_of:"2026-10-15"})).events,[]);
 });

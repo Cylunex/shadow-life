@@ -6,7 +6,7 @@ import { capabilityRegistry } from "../src/registry.js";
 import { createHash } from "node:crypto";
 import { buildAgentCatalogDocument } from "../src/agent-catalog.js";
 import { mcpCommandInputSchema, mcpQueryInputSchema } from "../src/mcp-schemas.js";
-import { agentThreadMessagesResultSchema, agentThreadsResultSchema, projectDirectoryResultSchema } from "../src/schemas.js";
+import { recurringSuggestionsResultSchema, healthWeekResultSchema, agentThreadMessagesResultSchema, agentThreadsResultSchema, projectDirectoryResultSchema } from "../src/schemas.js";
 
 const {values:options}=parseArgs({options:{scope:{type:"string",default:"all"},check:{type:"boolean",default:false}},strict:true});
 if(options.scope!=="all"&&options.scope!=="shared")throw new Error("Contract generation scope must be all or shared.");
@@ -30,6 +30,8 @@ const mcpContent = `${JSON.stringify({ "life.query": z.toJSONSchema(mcpQueryInpu
 const catalogContent = `${JSON.stringify({ catalog_revision: createHash("sha256").update(JSON.stringify(catalogDocument)).digest("hex"), ...catalogDocument, capabilities: catalogDocument.capabilities.map(item => ({ ...item, matched_terms: [] })) }, null, 2)}\n`;
 const artifacts=[{path:target,content},{path:catalogTarget,content:catalogContent},{path:mcpTarget,content:mcpContent}];
 const httpResults = {
+  "money.recurring_suggestions": z.toJSONSchema(recurringSuggestionsResultSchema),
+  "health.week": z.toJSONSchema(healthWeekResultSchema),
   "agent.threads": z.toJSONSchema(agentThreadsResultSchema),
   "agent.thread_messages": z.toJSONSchema(agentThreadMessagesResultSchema),
   "projects.directory": z.toJSONSchema(projectDirectoryResultSchema)

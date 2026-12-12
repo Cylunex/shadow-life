@@ -26,14 +26,23 @@ function PurchaseOriginal({source,headers}:{source:Record<string,unknown>;header
 export function RecordDetailContent({value,selection,headers={}}:{value:Record<string,unknown>;selection:RecordSelection;headers?:HeadersInit}){
   const trip=obj(value.trip),fact=obj(value.fact),entry=obj(value.money_entry),item=obj(value.item),zone=String(trip.time_zone??fact.time_zone??value.time_zone??"UTC");
   const relations=recordRelations(value),[date,setDate]=useState<string>(),[allRelations,setAllRelations]=useState(false);
+  const visit=selection.domain==="travel"&&selection.kind==="visit"
+    ?selection.recordId?(Array.isArray(value.visits)?value.visits.map(obj).find(row=>row.id===selection.id):undefined):value
+    :undefined;
   const plans=(Array.isArray(value.day_plans)?value.day_plans:[]) as TravelDayPlan[],travelTrip=trip as unknown as TravelTrip;
-  const dates=trip.starts_on?itineraryDates(travelTrip,plans):[],selectedDate=selectedItineraryDate(dates,date,formatInTimeZone(new Date(),zone).slice(0,10));
+  const dates=trip.starts_on?itineraryDates(travelTrip,plans):[],selectedDate=selectedItineraryDate(dates,date??(typeof visit?.occurred_on==="string"?visit.occurred_on:undefined),formatInTimeZone(new Date(),zone).slice(0,10));
   const sourceRevision=selection.domain==="library"&&selection.sourceRevision?(Array.isArray(value.revisions)?value.revisions:[]).map(obj).find(revision=>revision.revision===selection.sourceRevision):undefined;
   const content=Object.entries(value).filter(([key,content])=>!isMetadata(key)&&!sources.has(key)&&content!==null&&content!==undefined&&!(["payments","meals","day_plans"].includes(key)));
   const basics=Object.fromEntries(content.filter(([,item])=>typeof item!=="object")),sections=content.filter(([,item])=>typeof item==="object");
   return <div className="record-detail-content">
     <header className={`record-hero ${selection.domain} ${String(value.kind??"")}`}><small>{({meals:"饮食记录",money:"消费记录",health:"健康记录",travel:"旅行",library:"资料"})[selection.domain]}</small><h2>{recordTitle(value,selection)}</h2>{entry.amount!==undefined&&<strong>{formatMoneyAmount(entry.amount,entry.currency,entry.source_scale)} {String(entry.currency??"")}</strong>}{fact.value!==undefined&&<strong>{formatHealthReading(fact.value,fact.metric_key??fact.metric)} {String(fact.unit??"")}</strong>}
       {value.kind==="sleep_session"&&typeof fact.total_minutes==="number"&&<strong>{fact.total_minutes} 分钟</strong>}<p>{String(value.occurred_on??fact.occurred_on??fact.wake_date??trip.starts_on??item.item_type??"")}{trip.ends_on?` — ${String(trip.ends_on)}`:""}</p></header>
+    {visit&&<section className="detail-section">
+      <h3>到访 · {String(visit.place_name)}</h3>
+      <p>{typeof visit.occurred_at==="string"?formatInTimeZone(visit.occurred_at,String(visit.time_zone)).replace("T"," "):String(visit.occurred_on)}</p>
+      {typeof visit.note==="string"&&<p>{visit.note}</p>}
+      {visit.latitude!=null&&visit.longitude!=null&&<small>坐标 {String(visit.latitude)}, {String(visit.longitude)}</small>}
+    </section>}
     {selection.sourceRevision&&selection.domain==="library"&&<section className="detail-section"><h3>本次查询的来源 · 修订 {selection.sourceRevision}</h3>{sourceRevision?<><p style={{whiteSpace:"pre-wrap"}}>{String(sourceRevision.text??sourceRevision.url??"此修订没有正文")}</p><small>此处为查询时指定的历史正文；下方详情保留当前记录。</small></>:<p>该修订已不可读取，请重新查询。</p>}</section>}
     {(value.kind==="record"||value.kind==="meal")&&<ConsumptionLinkSummary detail={value}/>}
     {value.kind==="meal"&&typeof value.meal_id==="string"&&<MealDietReviewPanel key={value.meal_id} mealId={value.meal_id} revision={value.revision} headers={headers}/>}

@@ -1,5 +1,6 @@
 import { assistantRecordInputSchema,assistantRecordResultSchema,foundationListSchema } from "@shadow/contracts";
-import { moneyPlanningRecordInputSchema,moneyPlanningRecordResultSchema,moneyPlanningRecordFields } from "@shadow/contracts";
+import { recurringSuggestions } from "./recurring-suggestions.js";
+import { moneyPlanningInputSchema,recurringSuggestionsResultSchema,moneyPlanningRecordInputSchema,moneyPlanningRecordResultSchema,moneyPlanningRecordFields } from "@shadow/contracts";
 import { captureRecordInputSchema,captureRecordResultSchema } from "@shadow/contracts";
 import { travelRecordInputSchema,travelRecordResultSchema } from "@shadow/contracts";
 import { kitchenRecordInputSchema, kitchenRecordResultSchema } from "@shadow/contracts";
@@ -47,7 +48,7 @@ import { tripConnectionsInputSchema, tripConnectionsResultSchema } from "@shadow
 import { morningWindowInputSchema, morningWindowResultSchema } from "@shadow/contracts";
 import { exerciseHistoryInputSchema, exerciseHistoryResultSchema } from "@shadow/contracts";
 import { workoutProgressionInputSchema, workoutProgressionResultSchema } from "@shadow/contracts";
-import { healthReleaseHistoryInputSchema, healthReleaseHistoryResultSchema, consumptionStatsInputSchema, dailyRecordCheckInputSchema, domainRecordsResultSchema, foodCatalogInputSchema, foodCatalogResultSchema, healthDailyResultSchema, healthRecordResultSchema, healthSourcesResultSchema, healthTrendResultSchema,healthTrendBatchInputSchema,healthTrendBatchResultSchema, lifeRecordResultSchema, lifeSearchInputSchema, lifeSearchResultSchema, lifeTimelineInputSchema, lifeTimelineResultSchema, lifeTodayInputSchema, lifeTodayResultSchema, listMealsInputSchema, listMealsResultSchema, moneyImportReviewResultSchema, moneySummarySchema, travelExportInputSchema, travelExportResultSchema, resourceDetailInputSchema, standaloneVisitResultSchema, travelTripResultSchema, travelWorkspaceInputSchema, travelWorkspaceResultSchema, type DomainRecordSummary, type LifeOverviewDomain, type MoneySummary } from "@shadow/contracts";
+import { healthReleaseHistoryInputSchema, healthReleaseHistoryResultSchema, consumptionStatsInputSchema, dailyRecordCheckInputSchema, domainRecordsResultSchema, foodCatalogInputSchema, foodCatalogResultSchema, healthDailyResultSchema, healthWeekInputSchema, healthWeekResultSchema, healthRecordResultSchema, healthSourcesResultSchema, healthTrendResultSchema,healthTrendBatchInputSchema,healthTrendBatchResultSchema, lifeRecordResultSchema, lifeSearchInputSchema, lifeSearchResultSchema, lifeTimelineInputSchema, lifeTimelineResultSchema, lifeTodayInputSchema, lifeTodayResultSchema, listMealsInputSchema, listMealsResultSchema, moneyImportReviewResultSchema, moneySummarySchema, travelExportInputSchema, travelExportResultSchema, resourceDetailInputSchema, standaloneVisitResultSchema, travelTripResultSchema, travelWorkspaceInputSchema, travelWorkspaceResultSchema, type DomainRecordSummary, type LifeOverviewDomain, type MoneySummary } from "@shadow/contracts";
 import { previewTravelPortableInputSchema, previewTravelPortableResultSchema, travelBundleSchema } from "@shadow/contracts";
 import { healthSleepInsightsInputSchema, healthSleepInsightsResultSchema } from "@shadow/contracts";
 import { buildSleepInsights } from "./sleep-insights.js";
@@ -376,8 +377,8 @@ export class QueryService {
   }
   async healthTrend(context:RequestContext,input:{metric_key:string;from?:string|undefined;to?:string|undefined;limit:number}){if(!context.effects.has("health.measurement.read"))throw permissionDenied("health.measurement.read");return healthTrendResultSchema.parse(await this.unitOfWork.read(store=>store.healthTrend(context.subjectId,input)));}
   async healthSources(context:RequestContext){if(!context.effects.has("health.measurement.read"))throw permissionDenied("health.measurement.read");return healthSourcesResultSchema.parse(await this.unitOfWork.read(store=>store.healthSources(context.subjectId)));}
-  async lifeToday(context:RequestContext,input:unknown){const parsed=lifeTodayInputSchema.safeParse(input);if(!parsed.success)throw invalidInput("today query is invalid",parsed.error.issues.map(issue=>issue.path.join(".")));const domains=this.overviewDomains(context,parsed.data.domains);return lifeTodayResultSchema.parse(await this.unitOfWork.read(store=>store.lifeToday(context.subjectId,parsed.data.date,parsed.data.time_zone,domains)));}
-  async dailyRecordCheck(context:RequestContext,input:unknown){for(const effect of ["life.meal.read","money.entry.read","health.measurement.read"])if(!context.effects.has(effect))throw permissionDenied(effect);const parsed=dailyRecordCheckInputSchema.safeParse(input);if(!parsed.success)throw invalidInput("daily record check is invalid",parsed.error.issues.map(issue=>issue.path.join(".")));const raw=await this.unitOfWork.read(store=>store.dailyRecordCheck(context.subjectId,parsed.data.date,parsed.data.time_zone));return buildDailyRecordCheck(raw,parsed.data);}
+  async lifeToday(context:RequestContext,input:unknown){const parsed=lifeTodayInputSchema.safeParse(input);if(!parsed.success)throw invalidInput("today query is invalid",parsed.error.issues.map(issue=>issue.path.join(".")));const domains=this.overviewDomains(context,parsed.data.domains);return lifeTodayResultSchema.parse(await this.unitOfWork.read(store=>store.lifeToday(context.subjectId,parsed.data.date,parsed.data.time_zone,domains,parsed.data.due_offset)));}
+  async dailyRecordCheck(context:RequestContext,input:unknown){for(const effect of ["life.meal.read","money.entry.read","health.measurement.read"])if(!context.effects.has(effect))throw permissionDenied(effect);const parsed=dailyRecordCheckInputSchema.safeParse(input);if(!parsed.success)throw invalidInput("daily record check is invalid",parsed.error.issues.map(issue=>issue.path.join(".")));const raw=await this.unitOfWork.read(store=>store.dailyRecordCheck(context.subjectId,parsed.data.date,parsed.data.time_zone,context.effects.has("agent.run")));return buildDailyRecordCheck(raw,parsed.data);}
   async lifeTimeline(context:RequestContext,input:unknown){
     const parsed=lifeTimelineInputSchema.safeParse(input);
     if(!parsed.success)throw invalidInput("timeline query is invalid",parsed.error.issues.map(issue=>issue.path.join(".")));
@@ -453,6 +454,15 @@ export class QueryService {
     const record=page[moneyPlanningRecordFields[parsed.kind]].find(row=>row.id===parsed.id);
     if(!record)throw notFound("planning record was not found");
     return moneyPlanningRecordResultSchema.parse({...parsed,period:page.period,record});
+  }
+  async recurringSuggestions(context:RequestContext,input:unknown){
+    if(!context.effects.has("money.entry.read"))throw permissionDenied("money.entry.read");
+    const query=moneyPlanningInputSchema.safeParse(input);
+    if(!query.success||query.data.period<"0002-01")throw invalidInput("invalid period",["period"]);
+    const rows=await this.unitOfWork.read(store=>store.recurringPayments(context.subjectId,query.data.period));
+    if(rows.length>10000)throw invalidInput("too many transactions for recurring detection",["period"]);
+    const items=recurringSuggestions(rows,query.data.period);
+    return recurringSuggestionsResultSchema.parse({items:items.slice(0,50),truncated:items.length>50});
   }
   async moneyPlanning(context:RequestContext,period:string){if(!context.effects.has("money.entry.read"))throw permissionDenied("money.entry.read");if(!/^(?:0{3}[1-9]|0{2}[1-9]\d|0[1-9]\d{2}|[1-9]\d{3})-(0[1-9]|1[0-2])$/u.test(period))throw invalidInput("period must be a valid YYYY-MM",["period"]);return moneyPlanningResultSchema.parse(await this.unitOfWork.read(store=>store.moneyPlanning(context.subjectId,period)));}
   async moneyImportHistory(context:RequestContext,input:unknown={}){
@@ -545,6 +555,14 @@ export class QueryService {
     return buildDietReview(raw,parsed,context.effects.has("health.measurement.read"));
   }
   async wellnessReview(context:RequestContext,input:unknown){for(const effect of ["life.meal.read","health.measurement.read"])if(!context.effects.has(effect))throw permissionDenied(effect);const parsed=wellnessReviewInputSchema.parse(input),window=wellnessWindow(parsed);const raw=await this.unitOfWork.read(store=>store.wellnessReviewDays(context.subjectId,window.previousFrom,parsed.to));return buildWellnessReview(raw.days,parsed,raw.as_of);}
+  async healthWeek(context:RequestContext,input:unknown){
+    if(!context.effects.has("health.measurement.read"))throw permissionDenied("health.measurement.read");
+    const parsed=healthWeekInputSchema.safeParse(input);
+    if(!parsed.success)throw invalidInput("health week is invalid",["to"]);
+    const {to}=parsed.data;
+    const days=await this.unitOfWork.read(store=>store.healthWeek(context.subjectId,to));
+    return healthWeekResultSchema.parse({to,days});
+  }
   async healthDaily(context:RequestContext,date:string){if(!context.effects.has("health.measurement.read"))throw permissionDenied("health.measurement.read");const value=await this.unitOfWork.read(store=>store.healthDaily(context.subjectId,date));if(value===undefined)throw notFound("health day was not found");const wire=JSON.parse(JSON.stringify(value)) as Record<string,unknown>;return healthDailyResultSchema.parse({occurred_on:wire.occurred_on,algorithm_version:wire.algorithm_version,result:wire.result,source_set_hash:wire.source_set_hash,revision:wire.revision,updated_at:new Date(String(wire.updated_at)).toISOString()});}
   async healthSleepInsights(context:RequestContext,input:unknown){if(!context.effects.has("health.measurement.read"))throw permissionDenied("health.measurement.read");const parsed=healthSleepInsightsInputSchema.parse(input);const end=new Date(`${parsed.to}T00:00:00.000Z`);const from=new Date(end.getTime()-(parsed.days-1)*86_400_000).toISOString().slice(0,10);const rows=await this.unitOfWork.read(store=>store.healthSleepNights(context.subjectId,from,parsed.to));return healthSleepInsightsResultSchema.parse(buildSleepInsights(rows,from,parsed.to));}
   async healthRecord(context:RequestContext,id:string){if(!context.effects.has("health.measurement.read"))throw permissionDenied("health.measurement.read");const value=await this.unitOfWork.read(store=>store.healthRecord(context.subjectId,id));if(value===undefined)throw notFound("health record was not found");return healthRecordResultSchema.parse(healthRecordWire(value));}

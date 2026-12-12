@@ -1,5 +1,5 @@
 {
-  "catalog_revision": "9ca4de456ef9e45a5a11312ea2b536285ae96a76fd15ca0ed67e0dc07bc2426b",
+  "catalog_revision": "74db0d238e05d70f25b5856afe63910518707727ceb4e889bc101eddf05e320d",
   "terms": [
     {
       "id": "activity_capture",
@@ -35915,7 +35915,7 @@
           },
           "expectations": {
             "default": {
-              "minimum_meal_records": 3,
+              "minimum_meal_records": 0,
               "expected_meal_types": [],
               "minimum_purchase_records": 0,
               "minimum_money_entries": 0
@@ -35923,7 +35923,7 @@
             "type": "object",
             "properties": {
               "minimum_meal_records": {
-                "default": 3,
+                "default": 0,
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 10
@@ -35990,7 +35990,7 @@
             "type": "object",
             "properties": {
               "minimum_meal_records": {
-                "default": 3,
+                "default": 0,
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 10
@@ -36034,6 +36034,15 @@
           "meals": {
             "type": "object",
             "properties": {
+              "diary_state": {
+                "type": "string",
+                "enum": [
+                  "complete",
+                  "partial",
+                  "recheck",
+                  "unknown"
+                ]
+              },
               "count": {
                 "type": "integer",
                 "minimum": 0,
@@ -43968,6 +43977,10 @@
             "format": "date",
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
           },
+          "reminders_only": {
+            "type": "string",
+            "const": "1"
+          },
           "event_id": {
             "type": "string",
             "pattern": "^[a-z][a-z0-9_]{7,127}$"
@@ -44029,6 +44042,30 @@
                 },
                 "more_history": {
                   "type": "boolean"
+                },
+                "remind_after_days": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 3650
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "next_due_on": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "history": {
                   "type": "array",
@@ -61214,6 +61251,18 @@
           "archived": {
             "default": false,
             "type": "boolean"
+          },
+          "remind_after_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 3650
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -67460,6 +67509,11 @@
             "format": "date",
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
           },
+          "due_offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
           "time_zone": {
             "type": "string",
             "minLength": 1,
@@ -67647,6 +67701,11 @@
                       "additionalProperties": false
                     }
                   },
+                  "due_count": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
                   "due_items": {
                     "default": [],
                     "maxItems": 20,
@@ -67659,6 +67718,11 @@
                           "pattern": "^[a-z][a-z0-9_]{7,127}$"
                         },
                         "due_on": {
+                          "type": "string",
+                          "format": "date",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                        },
+                        "effective_due_on": {
                           "type": "string",
                           "format": "date",
                           "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"

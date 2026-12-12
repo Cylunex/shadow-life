@@ -1,3 +1,4 @@
+import {WellnessWeek} from "./WellnessWeek.js";
 import {dailyHref} from "./daily-navigation.js";
 import { useEffect, useState } from "react";
 import { buildCapabilityHttpRequest, dietReviewResultSchema, wellnessNutrients, wellnessReviewResultSchema, type DietReviewResult, type WellnessReviewResult } from "@shadow/contracts";
@@ -11,7 +12,7 @@ const unit = (key:string)=>key==="energy_kcal"?"kcal":key==="sodium_mg"?"mg":"g"
 const show = (value:string|number|null|undefined)=>value==null?"未知":String(value).replace(/(\.\d*?[1-9])0+$|\.0+$/u,"$1");
 function sourceLink(kind:string,id:string,day:string) {return dailyHref("health",day,{domain:"health",kind,id});}
 
-export function WellnessReviewPanel({headers,date,capabilities,execute}:{headers:HeadersInit;date:string;capabilities:ReadonlySet<string>;execute:Execute}) {
+export function WellnessReviewPanel({headers,date,capabilities,execute,refresh=0}:{refresh?:number;headers:HeadersInit;date:string;capabilities:ReadonlySet<string>;execute:Execute}) {
   const [selectedDate,setSelectedDate]=useState(date);
   const [to,setTo]=useState(date),[days,setDays]=useState<7|30|90>(()=>{
     const value=new URLSearchParams(location.search).get("days");
@@ -24,7 +25,7 @@ export function WellnessReviewPanel({headers,date,capabilities,execute}:{headers
   useEffect(()=>{
     if(location.hash==="#wellness")document.getElementById("wellness")?.scrollIntoView({block:"start"});
   },[]);
-  const key=`${to}:${days}:${useDiet}:${retry}`;
+  const key=`${to}:${days}:${useDiet}:${retry}:${refresh}`;
   useEffect(()=>{
     const controller=new AbortController();
     async function load(){try{
@@ -46,6 +47,8 @@ export function WellnessReviewPanel({headers,date,capabilities,execute}:{headers
     <div className="wellness-filters"><label>截至日期<input type="date" min="0002-01-01" value={to} onChange={event=>{if(event.target.value)setTo(event.target.value)}}/></label><fieldset><legend>复盘范围</legend>{([7,30,90] as const).filter(value=>value!==90||capabilities.has("life.wellness_review")).map(value=><button type="button" key={value} aria-pressed={days===value} onClick={()=>setDays(value)}>{value} 天</button>)}</fieldset></div>
     {message?<p role="alert">{message} <button type="button" onClick={()=>setRetry(value=>value+1)}>重试</button></p>:!data?<p role="status">正在汇总这段时间的记录…</p>:<>
       <p>{data.current.from} — {data.current.to} · 前期 {data.previous.from} — {data.previous.to}</p>
+      {days===7&&<WellnessWeek data={data} diary={diet?.diary} headers={headers} refresh={refresh} timeZone={timeZone}
+        activeDate={activeDate} onChoose={setSelectedDate} canReadMorning={capabilities.has("health.morning_window")}/>}
       {diet&&<DietReviewOverview key={activeDate} data={diet} date={activeDate} execute={execute} canWrite={capabilities.has("agent.set_intention")} reload={()=>setRetry(value=>value+1)}/>}
       <div className="wellness-metrics">
         <article><span>有饮食记录</span><strong>{data.current.meal_days} / {days} 天</strong><small>{data.current.meals} 餐 · {data.current.items} 个条目</small></article>

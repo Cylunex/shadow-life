@@ -811,8 +811,6 @@ button.summary-card:active { transform:scale(.99); }
 .sparkline .spark-area { fill:currentColor; fill-opacity:.1; stroke:none; }
 .sparkline .spark-line { fill:none; stroke:currentColor; stroke-width:2; vector-effect:non-scaling-stroke; }
 .sparkline circle { fill:#0e1718; stroke:currentColor; stroke-width:2; vector-effect:non-scaling-stroke; }
-.sparkline.empty { display:flex; align-items:flex-end; justify-content:space-between; height:70px; padding:0 4px; opacity:.36; }
-.sparkline.empty i { width:8%; border-radius:5px 5px 2px 2px; background:currentColor; }.sparkline.empty i:nth-child(1){height:28%}.sparkline.empty i:nth-child(2){height:52%}.sparkline.empty i:nth-child(3){height:40%}.sparkline.empty i:nth-child(4){height:70%}.sparkline.empty i:nth-child(5){height:58%}
 .summary-facts { display:grid; gap:10px; align-self:end; }
 .summary-facts span { padding:11px 13px; color:#8493a2; border:1px solid rgba(80,199,244,.13); border-radius:12px; background:rgba(80,199,244,.055); font-size:11px; }
 .summary-facts b { display:block; color:#dceaf0; font-size:18px; font-variant-numeric:tabular-nums; }
@@ -1315,4 +1313,22 @@ html,body {background:#000;}
   .import-batch-toggle { display:inline-block; justify-self:start; }
   .import-month-picker.collapsed { display:none; }
   .money-workspace>.panel-actions { justify-content:flex-start; gap:8px; }
+}
+.money-planning .recurring-suggestions article {
+  display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px 20px;align-items:center;
+  padding:18px;margin-block:12px;overflow-wrap:anywhere;
+}
+.recurring-suggestions h4,.recurring-suggestions article p {margin:0;line-height:1.6}
+.recurring-suggestions article p {font-size:.9rem}
+.recurring-suggestions button {grid-column:2;grid-row:1}
+.fee-evidence {display:flex;gap:8px;flex-wrap:wrap;grid-column:1/-1}
+.fee-evidence a {background:var(--surface-raised);border-radius:10px;padding:10px 12px;font-size:.875rem;text-decoration:none;font-variant-numeric:tabular-nums}
+.fee-evidence a:hover,.fee-evidence a:focus {text-decoration:underline}
+.detail-meta .compact-form label,.quick-sheet .compact-form label {color:var(--ink)}
+.quick-sheet a.feature-result {text-decoration:none;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.quick-sheet a.feature-result:hover,.quick-sheet a.feature-result:focus {background:var(--surface-raised)}
+@media(max-width:600px){
+  .money-planning .recurring-suggestions article {grid-template-columns:minmax(0,1fr);padding:14px}
+  .recurring-suggestions button {grid-column:auto;grid-row:auto}
+  .fee-evidence a {flex:1 1 120px;padding:10px;font-size:.8rem}
 }

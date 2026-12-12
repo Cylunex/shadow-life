@@ -4,6 +4,12 @@ import {
 } from "@shadow/contracts";
 import { buildWellnessReview, shiftWellnessDate } from "./wellness-review.js";
 
+export function diaryState(declaration?:{statement:string;recheck:boolean}|null){
+  if (declaration?.statement===dietDiaryStatements.partial) return "partial";
+  if (declaration?.statement!==dietDiaryStatements.complete) return "unknown";
+  return declaration.recheck?"recheck":"complete";
+}
+
 type Ref = {id:string; revision:number};
 type FoodGroup = typeof dietFoodGroups[number];
 type BodyMetric = "body_fat" | "muscle_mass" | "body_water_rate" | "visceral_fat";
@@ -194,8 +200,7 @@ export function buildDietReview(evidence:DietEvidence,input:DietReviewInput,heal
   const diary=evidence.days.filter(day=>day.date>=from).map(day=>{
     const declaration=evidence.intentions.find(row=>row.key===dietDiaryKey(day.date,input.time_zone));
     return {date:day.date,declaration:declaration?{id:declaration.id,revision:declaration.revision}:null,
-      state:declaration?.statement===dietDiaryStatements.partial?"partial":
-        declaration?.statement===dietDiaryStatements.complete?declaration.recheck?"recheck":"complete":"unknown"} as const;
+      state:diaryState(declaration)} as const;
   });
   const completeEnergy=evidence.days.filter(day=>{
     const declaration=diary.find(row=>row.date===day.date);

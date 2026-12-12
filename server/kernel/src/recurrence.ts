@@ -63,7 +63,7 @@ export function buildRecurrenceRule(input: { cadence: RecurrenceCadence; interva
   if (input.cadence === "daily") return "FREQ=DAILY";
   if (input.cadence === "weekly") return "FREQ=WEEKLY";
   if (input.cadence === "interval") {const interval=input.intervalDays??1;if(!Number.isInteger(interval)||interval<1||interval>366)throw new Error("Recurrence interval must be between 1 and 366");return `FREQ=DAILY;INTERVAL=${interval}`;}
-  if (input.cadence === "monthly") return `FREQ=MONTHLY;BYMONTHDAY=${input.missingDatePolicy === "last_day" ? -1 : anchor.day}`;
+  if (input.cadence === "monthly") return `FREQ=MONTHLY;BYMONTHDAY=${input.missingDatePolicy === "last_day" && anchor.day === 31 ? -1 : anchor.day}`;
   return `FREQ=YEARLY;BYMONTH=${anchor.month};BYMONTHDAY=${input.missingDatePolicy === "last_day" && anchor.day === daysInMonth(anchor.year, anchor.month) ? -1 : anchor.day}`;
 }
 

@@ -618,7 +618,7 @@ const optionalRevision=z.number().int().positive().optional();
 const intervalSource=z.enum(["service_card_use","owned_item_event"]);
 export const intervalEventSchema=z.object({
   event_id:stableId.optional(),expected_revision:optionalRevision,name:z.string().trim().min(1).max(160),
-  archived:z.boolean().default(false),
+  archived:z.boolean().default(false),remind_after_days:z.number().int().min(1).max(3650).nullable().optional(),
 }).strict().refine(v=>Boolean(v.event_id)===Boolean(v.expected_revision),"更正事项需要当前修订");
 export const intervalOccurrenceSchema=z.object({
   event_id:stableId,occurrence_id:stableId.optional(),expected_revision:optionalRevision,
@@ -629,13 +629,14 @@ export const intervalOccurrenceSchema=z.object({
   .refine(v=>Boolean(v.source_kind)===Boolean(v.source_id)&&Boolean(v.source_kind)!==Boolean(v.occurred_on),"请选择手工日期或既有来源")
   .refine(v=>!v.occurred_at||new Intl.DateTimeFormat("en-CA",{timeZone:v.time_zone,year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(v.occurred_at))===v.occurred_on,"时刻与当地日期不一致");
 export const intervalQuerySchema=z.object({
-  as_of:localDate,event_id:stableId.optional(),after_id:stableId.optional(),
+  as_of:localDate,reminders_only:z.literal("1").optional(),event_id:stableId.optional(),after_id:stableId.optional(),
   limit:z.coerce.number().int().min(1).max(50).default(20),history_limit:z.coerce.number().int().min(1).max(100).default(5),
   offset:z.coerce.number().int().min(0).max(1000000).default(0),
 }).strict();
 export type IntervalQuery=z.infer<typeof intervalQuerySchema>;
 export const intervalResultSchema=z.object({
   events:z.array(z.object({id:stableId,name:z.string(),archived:z.boolean(),revision:z.number().int(),more_history:z.boolean(),
+    remind_after_days:z.number().int().min(1).max(3650).nullable().optional(),next_due_on:localDate.nullable().optional(),
     history:z.array(z.object({id:stableId,note:z.string().nullable(),source_kind:intervalSource.nullable(),source_id:stableId.nullable(),
       revision:z.number().int(),occurred_on:localDate,occurred_at:instant.nullable(),time_zone:ianaTimeZone,
       interval_days:z.number().int().nullable(),days_ago:z.number().int()}))
@@ -1158,25 +1159,25 @@ export const domainRecordSummarySchema=z.object({
 export const domainRecordsResultSchema=z.object({items:z.array(domainRecordSummarySchema),next_cursor:z.string().nullable(),as_of:instant}).strict();
 export type DomainRecordSummary=z.infer<typeof domainRecordSummarySchema>;
 export const lifeOverviewDomainSchema=z.enum(["meals","money","health","travel","library"]);
-export const lifeTodayInputSchema=z.object({date:localDate,time_zone:ianaTimeZone,domains:z.array(lifeOverviewDomainSchema).min(1).max(5).optional()}).strict();
+export const lifeTodayInputSchema=z.object({date:localDate,due_offset:z.number().int().nonnegative().max(1000000).optional(),time_zone:ianaTimeZone,domains:z.array(lifeOverviewDomainSchema).min(1).max(5).optional()}).strict();
 export const lifeTodayResultSchema=z.object({date:localDate,domains:z.object({
   meals:z.object({count:z.number().int().nonnegative(),freshness:instant.nullable(),nutrition:z.object({energy_kcal:canonicalDecimal.nullable(),protein_g:canonicalDecimal.nullable(),carb_g:canonicalDecimal.nullable(),fat_g:canonicalDecimal.nullable(),total_items:z.number().int().nonnegative(),known_energy_items:z.number().int().nonnegative(),complete_macros:z.boolean()}).strict().optional()}).strict().optional(),
-  money:z.object({entries:z.number().int().nonnegative(),totals:z.array(z.object({currency:currencyCode,gross_expense:storedAmount,refund:storedAmount,income:storedAmount,net_spending:signedStoredAmount,net_cashflow:signedStoredAmount}).strict()),due_items:z.array(z.object({id:stableId,due_on:localDate,state:z.enum(["pending","reminded","snoozed"]),title:z.string(),amount:storedAmount.nullable(),currency:currencyCode.nullable()}).strict()).max(20).default([]),freshness:instant.nullable()}).strict().optional(),
+  money:z.object({entries:z.number().int().nonnegative(),totals:z.array(z.object({currency:currencyCode,gross_expense:storedAmount,refund:storedAmount,income:storedAmount,net_spending:signedStoredAmount,net_cashflow:signedStoredAmount}).strict()),due_count:z.number().int().nonnegative().optional(),due_items:z.array(z.object({id:stableId,due_on:localDate,effective_due_on:localDate.optional(),state:z.enum(["pending","reminded","snoozed"]),title:z.string(),amount:storedAmount.nullable(),currency:currencyCode.nullable()}).strict()).max(20).default([]),freshness:instant.nullable()}).strict().optional(),
   health:z.object({facts:z.number().int().nonnegative(),sync_issues:z.array(z.object({id:stableId,source_type:z.string(),instance_key:z.string(),permission_state:z.string(),sync_epoch:z.number().int().positive(),cursor_states:z.array(z.string()),last_sync_at:instant.nullable()}).strict()).max(20).default([]),freshness:instant.nullable()}).strict().optional(),
   travel:z.object({visits:z.number().int().nonnegative(),current_trips:z.array(z.object({id:stableId,title:z.string(),starts_on:localDate,ends_on:localDate,time_zone:ianaTimeZone}).strict()).max(20).default([]),freshness:instant.nullable()}).strict().optional(),
   library:z.object({captured:z.number().int().nonnegative(),freshness:instant.nullable()}).strict().optional()
 }).strict(),as_of:instant}).strict();
 const dailyRecordMealTypeSchema=z.enum(["breakfast","lunch","dinner","snack","other"]);
 export const dailyRecordExpectationsSchema=z.object({
-  minimum_meal_records:z.number().int().min(0).max(10).default(3),
+  minimum_meal_records:z.number().int().min(0).max(10).default(0),
   expected_meal_types:z.array(dailyRecordMealTypeSchema).max(5).default([]),
   minimum_purchase_records:z.number().int().min(0).max(50).default(0),
   minimum_money_entries:z.number().int().min(0).max(50).default(0)
 }).strict();
-export const dailyRecordCheckInputSchema=z.object({date:localDate,time_zone:ianaTimeZone,expectations:dailyRecordExpectationsSchema.default({minimum_meal_records:3,expected_meal_types:[],minimum_purchase_records:0,minimum_money_entries:0})}).strict();
+export const dailyRecordCheckInputSchema=z.object({date:localDate,time_zone:ianaTimeZone,expectations:dailyRecordExpectationsSchema.default({minimum_meal_records:0,expected_meal_types:[],minimum_purchase_records:0,minimum_money_entries:0})}).strict();
 export const dailyRecordCheckResultSchema=z.object({
   date:localDate,time_zone:ianaTimeZone,expectations:dailyRecordExpectationsSchema,
-  meals:z.object({count:z.number().int().nonnegative(),by_period:z.array(z.object({period:z.enum(["morning","midday","afternoon","evening","late_night","unknown"]),count:z.number().int().nonnegative()}).strict()),by_type:z.array(z.object({meal_type:dailyRecordMealTypeSchema,count:z.number().int().nonnegative()}).strict()),expectation_status:z.enum(["met","missing","not_configured"])}).strict(),
+  meals:z.object({diary_state:z.enum(["complete","partial","recheck","unknown"]).optional(),count:z.number().int().nonnegative(),by_period:z.array(z.object({period:z.enum(["morning","midday","afternoon","evening","late_night","unknown"]),count:z.number().int().nonnegative()}).strict()),by_type:z.array(z.object({meal_type:dailyRecordMealTypeSchema,count:z.number().int().nonnegative()}).strict()),expectation_status:z.enum(["met","missing","not_configured"])}).strict(),
   purchases:z.object({records:z.number().int().nonnegative(),with_payment:z.number().int().nonnegative(),expectation_status:z.enum(["met","missing","not_configured"])}).strict(),
   money:z.object({entries:z.number().int().nonnegative(),by_type:z.array(z.object({entry_type:z.enum(["expense","income","refund"]),count:z.number().int().nonnegative()}).strict()),expectation_status:z.enum(["met","missing","not_configured"])}).strict(),
   health:z.object({facts:z.number().int().nonnegative(),by_kind:z.array(z.object({kind:z.enum(["measurement","observation","wellbeing","sleep","workout","activity","habit"]),count:z.number().int().nonnegative()}).strict()),steps:z.number().int().nonnegative().nullable(),sources:z.array(z.object({source_type:z.string(),instance_key:z.string(),permission_state:z.string(),cursor_states:z.array(z.string()),last_sync_at:instant.nullable(),status:z.enum(["ok","issue"])}).strict()),sleep_check:z.object({wake_date:localDate,sessions:z.number().int().nonnegative(),status:z.enum(["recorded","awaiting_sync","sync_issue"])}).strict(),goal_expectations_applied:z.literal(false),goal_gaps:z.array(z.string()).max(0)}).strict(),
@@ -1231,6 +1232,12 @@ export const consumptionStatsResultSchema=z.object({
 export const lifeRecordSectionSchema=z.enum(["meal","purchase","money","sources"]);
 export const lifeRecordInputSchema=z.object({id:stableId,sections:z.array(lifeRecordSectionSchema).min(1).max(4).optional()}).strict();
 export const resourceDetailInputSchema=z.object({id:stableId}).strict();
+export const recurringSuggestionSchema=z.object({
+  title:z.string().min(1).max(200),amount:cnyAmount,previous_amount:cnyAmount.nullable(),next_due_on:localDate,anchor_on:localDate,
+  evidence:z.array(z.object({record_id:stableId,occurred_on:localDate,amount:cnyAmount}).strict()).min(3).max(6)
+}).strict();
+export type RecurringSuggestion=z.infer<typeof recurringSuggestionSchema>;
+export const recurringSuggestionsResultSchema=z.object({items:z.array(recurringSuggestionSchema).max(50),truncated:z.boolean()}).strict();
 export const moneyPlanningInputSchema=z.object({period:z.string().regex(/^(?:0{3}[1-9]|0{2}[1-9]\d|0[1-9]\d{2}|[1-9]\d{3})-(0[1-9]|1[0-2])$/u)}).strict();
 export const moneyImportReviewInputSchema=z.object({batch_id:stableId}).strict();
 export const moneyImportMonthInputSchema=z.object({period:z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/u)}).strict();
@@ -1285,6 +1292,16 @@ export const healthDailyResultSchema=z.object({occurred_on:localDate,algorithm_v
   workouts:z.array(z.object({id:stableId,session_type:z.string(),time_zone:ianaTimeZone.optional(),started_at:instant.nullable(),duration_minutes:z.number().int().nonnegative().nullable(),distance_km:canonicalDecimal.nullable(),calories_kcal:canonicalDecimal.nullable(),rpe:z.number().int().min(0).max(10).nullable(),heart_rate_avg:z.number().int().positive().nullable(),detail:z.json().nullable()}).strict()).max(1_000),
   habits:z.array(z.object({id:stableId,habit_key:z.string(),done_count:z.number().int().nonnegative(),explicit_denial:z.boolean(),note:z.string().nullable()}).strict()).max(1_000)
 }).strict(),source_set_hash:z.string().regex(/^[0-9a-f]{64}$/u),revision:z.number().int().positive(),updated_at:instant}).strict();
+export const healthWeekInputSchema=z.object({to:localDate.min(10).refine(day=>day>="0002-01-01")}).strict();
+export const healthWeekResultSchema=z.object({to:localDate,days:z.array(z.object({
+  occurred_on:localDate,result:healthDailyResultSchema.shape.result.pick({sleep:true,activity:true}).extend({
+    facts:healthDailyResultSchema.shape.result.shape.facts.optional(),
+    workouts:z.array(healthDailyResultSchema.shape.result.shape.workouts.element.pick({
+      id:true,session_type:true,duration_minutes:true,distance_km:true,calories_kcal:true
+    })).max(1000).optional()
+  })
+}).strict()).max(7)}).strict();
+
 export const healthReleaseHistoryInputSchema=z.object({from:localDate,to:localDate,limit:z.number().int().min(1).max(1000).default(1000)}).strict().refine(value=>value.to>=value.from&&Date.parse(value.to)-Date.parse(value.from)<=365*86400000,{path:["to"],message:"choose an ordered window of at most 366 days"});
 export const healthReleaseHistoryResultSchema=z.object({from:localDate,to:localDate,items:z.array(z.object({id:stableId,occurred_on:localDate,time_zone:ianaTimeZone,started_at:instant.nullable(),duration_minutes:z.number().nonnegative().nullable(),done_count:z.number().int().nonnegative(),explicit_denial:z.boolean(),note:z.string().nullable(),source_type:z.string(),revision:z.number().int().positive()}).strict()),total_count:z.number().int().nonnegative(),recorded_days:z.number().int().nonnegative(),latest_on:localDate.nullable(),truncated:z.boolean(),as_of:instant}).strict();
 export const healthTrendInputSchema=z.object({metric_key:z.string().trim().min(1).max(100),from:localDate.optional(),to:localDate.optional(),limit:z.number().int().min(2).max(1000).default(100)}).strict().refine(value=>!value.from||!value.to||value.to>=value.from,{path:["to"],message:"to must not be before from"});
