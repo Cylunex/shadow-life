@@ -1,6 +1,6 @@
 import { rowsBy } from "./postgres-values.js";
 import type { MoneyPlanningRecordInput } from "@shadow/contracts";
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { buildUseCycleStatus, type ConsumptionStatsRawData, type ConsumptionStatsRawIntake, type ConsumptionStatsRawMeal, type ConsumptionStatsRawPurchase, type TransactionStore, type UseCycleIntakeRaw, type UseCycleRaw } from "@shadow/kernel";
 
@@ -20,8 +20,19 @@ async function planningRecordPeriod(db:Database,subject:string,input:MoneyPlanni
 
 function monthWindow(period:string):{startOn:string;endOn:string}{
   const year=Number(period.slice(0,4)),month=Number(period.slice(5));
-  return{startOn:`${period}-01`,endOn:month===12?`${year+1}-01-01`:`${String(year).padStart(4,"0")}-${String(month+1).padStart(2,"0")}-01`};
+  const nextYear=String(month===12?year+1:year).padStart(4,"0");
+  return{startOn:`${period}-01`,endOn:`${nextYear}-${String(month%12+1).padStart(2,"0")}-01`};
 }
+
+export function moneyDateFilter(column:SQL,period?:string,on?:string){
+  // Year zero is allowed by the wire format but cannot match any PostgreSQL date.
+  if(period?.startsWith("0000-")||on?.startsWith("0000-"))return sql`and false`;
+  if(on)return period&&!on.startsWith(period)?sql`and false`:sql`and ${column}=${on}::date`;
+  if(!period)return sql``;
+  const {startOn,endOn}=monthWindow(period);
+  return sql`and ${column}>=${startOn}::date and ${column}<${endOn}::date`;
+}
+
 async function recordRelations(database:Database,subjectId:string,recordId:string|undefined,mealId:string|undefined,sections:readonly string[],includeTravel:boolean){
   const queries=[];
   if(mealId&&sections.includes("purchase"))queries.push(sql`select 'meals' domain,'purchase' kind,record.id,coalesce(purchase.merchant,'关联消费') title,concat(record.occurred_on::text,' · ',case link.evidence when 'user_confirmed' then '手动确认关联' when 'shared_source' then '共同来源关联' else '历史引用关联' end) supporting
@@ -50,19 +61,28 @@ async function recordRelations(database:Database,subjectId:string,recordId:strin
   const result=await database.execute(sql`select distinct * from (${sql.join(queries,sql` union all `)}) links order by domain,kind,id limit 100`);
   return result.rows;
 }
+function withoutSourceId(value:unknown){
+  if(!value || typeof value!=="object" || !("source_id" in value))return value;
+  const {source_id:_sourceId,...rest}=value;
+  return rest;
+}
+
 function projectLifeRecord(value:Record<string,unknown>,sections:readonly ("meal"|"purchase"|"money"|"sources")[],kind:"record"|"meal"):Record<string,unknown>{
   const visible=new Set(sections),result={...value};
   if(kind==="record"){
     if(!visible.has("meal"))delete result.meals;
     if(!visible.has("purchase")){delete result.purchase;delete result.purchase_items;}
     if(!visible.has("money"))delete result.money_entry;
-    if(!visible.has("sources"))delete result.sources;
   }else{
     if(!visible.has("meal")){for(const key of ["occurred_on","occurred_at","time_zone","meal_type","note","revision","state","items"])delete result[key];}
     if(!visible.has("money"))delete result.payments;
-    if(!visible.has("sources"))delete result.sources;
   }
-  if(!visible.has("sources"))for(const key of ["purchase","money_entry"]){const nested=result[key];if(nested&&typeof nested==="object"&&!Array.isArray(nested)){const sanitized={...(nested as Record<string,unknown>)};delete sanitized.source_id;result[key]=sanitized;}}
+  if(!visible.has("sources")){
+    delete result.sources;
+    if(result.purchase)result.purchase=withoutSourceId(result.purchase);
+    if(result.money_entry)result.money_entry=withoutSourceId(result.money_entry);
+    if(Array.isArray(result.payments))result.payments=result.payments.map(withoutSourceId);
+  }
   return result;
 }
 export function moneyStore(database: Database): Pick<TransactionStore, "consumptionStatsData" | "lifeRecord" | "moneyPlanning"> {

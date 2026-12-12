@@ -1136,7 +1136,8 @@ export const mealViewSchema = z.object({
   note: z.string().nullable(),
   revision: z.number().int().positive(),
   items: z.array(z.object({ id: stableId, name: z.string(), food_ref_id:stableId.nullable(),free_text:z.string().nullable(),quantity: canonicalDecimal.nullable(), unit: z.string().nullable(),amount_g:canonicalDecimal.nullable(), energy_kcal: canonicalDecimal.nullable(),protein_g:canonicalDecimal.nullable(),fat_g:canonicalDecimal.nullable(),carb_g:canonicalDecimal.nullable(),fiber_g:canonicalDecimal.nullable(),sodium_mg:canonicalDecimal.nullable(),consumed_fraction:canonicalDecimal.nullable(),provenance:z.string().nullable(),grouping_origin:z.string().nullable(), estimate: z.boolean(), revision: z.number().int().positive(),weight_basis:weightBasis.nullable().optional(),calcium_mg:canonicalDecimal.nullable().optional(),iron_mg:canonicalDecimal.nullable().optional(),evidence_note:z.string().nullable().optional()}).strict()),
-  payments: z.array(z.object({ id: stableId, amount: cnyAmount, currency: z.literal("CNY"),payment_method:paymentMethodSchema.nullable() }).strict()),
+  // Payment corrections can change both the original currency and its precision.
+  payments: z.array(z.object({ id: stableId, amount: positiveStoredAmount, currency: currencyCode, payment_method: paymentMethodSchema.nullable() }).strict()),
   source_ids: z.array(stableId),
   sources: z.array(z.object({
     id:stableId,

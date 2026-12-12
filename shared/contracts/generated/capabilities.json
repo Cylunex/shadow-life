@@ -87945,11 +87945,11 @@
                       },
                       "amount": {
                         "type": "string",
-                        "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+                        "pattern": "^(?:0|[1-9]\\d{0,17})(?:\\.\\d{1,6})?$"
                       },
                       "currency": {
                         "type": "string",
-                        "const": "CNY"
+                        "pattern": "^[A-Z]{3}$"
                       },
                       "payment_method": {
                         "anyOf": [

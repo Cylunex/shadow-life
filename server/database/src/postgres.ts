@@ -53,7 +53,7 @@ import { readServiceCards, writeServiceCard } from "./service-cards.js";
 import { saveUseCycle, recordConsumableUse } from "./consumables.js";
 import * as schema from "./schema.js";
 import { linkMealConsumption, mealsStore } from "./meals-store.js";
-import { moneyStore } from "./money-store.js";
+import { moneyDateFilter, moneyStore } from "./money-store.js";
 import { travelStore } from "./travel-store.js";
 import { moneyNumeric, rowsBy, trimNumeric } from "./postgres-values.js";
 import type { MoneyImportPlatform } from "@shadow/kernel";
@@ -309,7 +309,7 @@ function storeFor(database: Database | Transaction): TransactionStore {
             coalesce(sum(entry.amount) filter(where entry.entry_type='refund'),0) refund,
             coalesce(sum(entry.amount) filter(where entry.entry_type='income'),0) income,count(*)::int entries
           from money_entries entry join consumption_records record on record.id=entry.record_id and record.state='confirmed'
-          where entry.subject_id=${subjectId} ${period?sql`and left(entry.occurred_on::text,7)=${period}`:sql``}
+          where entry.subject_id=${subjectId} ${moneyDateFilter(sql`entry.occurred_on`,period)}
           group by ${groupings}
         )
         select currency,date,category,mode,gross::text,refund::text,income::text,
@@ -1139,19 +1139,22 @@ function storeFor(database: Database | Transaction): TransactionStore {
           select kind,id,to_char(page_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') page_at,value
           from (
             select 'money_entry'::text kind,entry.id,record.created_at,entry.occurred_on,${entryOrder} page_at,
+              record.state,entry.currency,entry.entry_type,entry.category,
               to_jsonb(entry)||jsonb_build_object('title',${moneyTitle(options.includePurchase??false)},'amount',entry.amount::text,'record_id',record.id,'state',record.state,'revision',record.revision) value
             from money_entries entry join consumption_records record on record.id=entry.record_id where entry.subject_id=${subjectId}
             union all
             select 'purchase'::text kind,purchase.id,record.created_at,purchase.occurred_on,${purchaseOrder},
+              record.state,purchase.currency,null::text,purchase.category,
               to_jsonb(purchase)||jsonb_build_object('title',coalesce(purchase.merchant,'购买记录'),'amount',null,'record_id',record.id,'state',record.state,'revision',record.revision)
             from purchases purchase join consumption_records record on record.id=purchase.record_id
             where purchase.subject_id=${subjectId} and ${options.includePurchase??false} and not exists(select 1 from money_entries entry where entry.record_id=record.id)
           ) page where created_at<=${asOf}::timestamptz ${moneyBefore}
-          ${options.period?sql`and left(value->>'occurred_on',7)=${options.period} and value->>'state'='confirmed'`:sql``}
-          ${options.currency?sql`and value->>'currency'=${options.currency}`:sql``}
-          ${options.entryType?sql`and value->>'entry_type'=${options.entryType}`:sql``}
-          ${options.on?sql`and kind='money_entry' and value->>'occurred_on'=${options.on}`:sql``}
-          ${options.category===undefined?sql``:sql`and coalesce(value->>'category','')=${options.category}`}
+          ${moneyDateFilter(sql`occurred_on`,options.period,options.on)}
+          ${options.period?sql`and state='confirmed'`:sql``}
+          ${options.currency?sql`and currency=${options.currency}`:sql``}
+          ${options.entryType?sql`and entry_type=${options.entryType}`:sql``}
+          ${options.on?sql`and kind='money_entry'`:sql``}
+          ${options.category===undefined?sql``:sql`and coalesce(category,'')=${options.category}`}
           and (${options.query??null}::text is null or lower(value::text) like ${pattern})
           order by ${ordering} limit ${options.limit+1}`);
         return finish(result.rows);

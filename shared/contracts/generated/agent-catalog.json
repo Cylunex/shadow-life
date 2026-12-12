@@ -1,5 +1,5 @@
 {
-  "catalog_revision": "0bae91d75e7960e9be85fc3f6221245cb99fb8e5887203ac4179a43cc6b656fb",
+  "catalog_revision": "8617fa646060fdb9a0ebc6bdd6c490da3bcc5d1d7ed5e7718006965da534ceae",
   "terms": [
     {
       "id": "activity_capture",
@@ -45816,11 +45816,11 @@
                       },
                       "amount": {
                         "type": "string",
-                        "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+                        "pattern": "^(?:0|[1-9]\\d{0,17})(?:\\.\\d{1,6})?$"
                       },
                       "currency": {
                         "type": "string",
-                        "const": "CNY"
+                        "pattern": "^[A-Z]{3}$"
                       },
                       "payment_method": {
                         "anyOf": [

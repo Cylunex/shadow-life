@@ -117,6 +117,22 @@ test("foreign expenses and refunds keep original currency before and after actua
   assert.ok(summary.totals.every(row=>row.currency==="USD"));
 });
 
+test("monthly ledger filters and totals agree at a local year boundary",pgOnly,async t=>{
+  const {run,queries,context}=await reviewFixture(t);
+  const period="2026-12", category="餐饮";
+  for(const occurred_on of ["2026-11-30","2026-12-01","2026-12-31","2027-01-01"]){
+    await run("money.record_entry",{occurred_on,occurred_at:occurred_on+"T00:01:00+08:00",
+      time_zone:"Asia/Shanghai",entry_type:"expense",category,currency:"CNY",amount:"3.00"});
+  }
+  const list=async(filters:object)=>(await queries.listDomain(context,"money",filters)).items.map(row=>row.happened_on);
+  assert.deepEqual(await list({period,category,entry_type:"expense"}),["2026-12-31","2026-12-01"]);
+  assert.deepEqual(await list({period,on:"2027-01-01"}),[]);
+  assert.deepEqual(await list({on:"2027-01-01"}),["2027-01-01"]);
+  assert.equal((await queries.summarizeMoney(context,{period})).expense_total,"6.00");
+  assert.equal((await queries.summarizeMoney(context)).expense_total,"12.00");
+  assert.deepEqual((await queries.summarizeMoney(context,{period:"0000-12"})).totals,[]);
+});
+
 test("monthly money is ordered by transaction day and time across backfills and cursor pages",pgOnly,async t=>{
   const {run,queries,context}=await reviewFixture(t);
   const period="2026-11";
