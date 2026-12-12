@@ -34,10 +34,13 @@ function localDate(instant:string,timeZone:string):string{const parts=new Intl.D
 function addDays(value:string,days:number):string|null{if(!Number.isSafeInteger(days))return null;const date=new Date(`${value}T00:00:00Z`);date.setUTCDate(date.getUTCDate()+days);return Number.isFinite(date.valueOf())&&date.getUTCFullYear()<=9999?date.toISOString().slice(0,10):null;}
 
 export function buildUseCycleStatus(cycle:UseCycleRaw,intakes:readonly UseCycleIntakeRaw[],asOf:string){
-  const selected=new Map<string,UseCycleIntakeRaw>();
-  for(const intake of intakes){const matches=cycle.match_mode==="exact_name"&&normalized(intake.name)===normalized(cycle.match_value??"")||cycle.match_mode==="food_ref"&&intake.food_ref_id===cycle.match_value;if(matches&&!selected.has(intake.id))selected.set(intake.id,intake);}
+  const seen=new Set<string>();
+  const name=cycle.match_mode==="exact_name"?normalized(cycle.match_value??""):null;
   let consumed=cycle.match_mode==="none"?decimal(cycle.manual_consumed_quantity)??0n:0n,matched=0,ignored=0;const incompatible=new Set<string>();
-  if(cycle.quantity_unit)for(const intake of selected.values()){
+  if(cycle.quantity_unit && cycle.match_mode!=="none")for(const intake of intakes){
+    if(seen.has(intake.id))continue;
+    if(name!==null ? normalized(intake.name)!==name : intake.food_ref_id!==cycle.match_value)continue;
+    seen.add(intake.id);
     const normalizedQuantity=quantity(intake.quantity,intake.unit,intake.amount_g,cycle.quantity_unit);
     if(normalizedQuantity.value===null){ignored++;if(normalizedQuantity.unit)incompatible.add(normalizedQuantity.unit);continue;}
     const fraction=decimal(intake.consumed_fraction)??scale;consumed+=normalizedQuantity.value*fraction/scale;matched++;

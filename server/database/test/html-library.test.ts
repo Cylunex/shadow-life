@@ -55,7 +55,7 @@ test("HTML failures preserve originals, retry uses the same job and the worker p
   assert.equal(detail.derivations.length,0);assert.equal(detail.sources[0]?.source.asset_version_id,bad.asset.asset_version_id);
 });
 
-test("global search treats punctuation literally, centers long hits and bounds multi-byte cursors",pgOnly,async t=>{
+test("global and library search treat punctuation literally, center long hits and bound multi-byte cursors",pgOnly,async t=>{
   const {run,queries,context}=await reviewFixture(t);
   const query="长".repeat(200),token="100%_折\\扣";
   for(const text of ["普通正文","100多元折扣",token,"开头".repeat(220)+query,query]){
@@ -65,6 +65,16 @@ test("global search treats punctuation literally, centers long hits and bounds m
   for(const q of ["%","_","\\",token]){
     const result=await search(q);
     assert.deepEqual(result.items.map(row=>row.supporting),[token]);
+    const library=await queries.listDomain(context,"library",{query:q});
+    assert.deepEqual(library.items.map(row=>row.library_preview?.excerpt),[token]);
+  }
+  const library=await queries.listDomain(context,"library",{query,limit:1});
+  assert.ok(library.next_cursor&&library.next_cursor.length<=1000);
+  const more=await queries.listDomain(context,"library",{query,limit:1,cursor:library.next_cursor});
+  assert.notEqual(more.items[0]?.id,library.items[0]?.id);
+  for(const row of [...library.items,...more.items]){
+    const excerpt=row.library_preview?.excerpt;
+    assert.ok(excerpt && excerpt.includes(query) && excerpt.length<=300);
   }
   const args={q:query,types:["library"],limit:1};
   const first=await queries.lifeSearch(context,args);

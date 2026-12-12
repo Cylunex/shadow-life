@@ -1,3 +1,4 @@
+import {loadAssetUrl} from "./asset-url.js";
 import {useEffect,useRef,useState} from "react";
 import QRCode from "qrcode";
 import {positiveDecimal, type merchantDishProfileSchema, type WriteCapabilityName} from "@shadow/contracts";
@@ -46,8 +47,16 @@ const show=(v:any):string=>Array.isArray(v)?v.map(show).join(" · "):typeof v===
 function download(name:string,blob:Blob){const url=URL.createObjectURL(blob),link=document.createElement("a");link.href=url;link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(url),5000);}
 function AudioClip({row,headers}:{row:Row;headers:HeadersInit}){
   const [url,setUrl]=useState(""),[error,setError]=useState("");
-  useEffect(()=>()=>{if(url)URL.revokeObjectURL(url);},[url]);
-  return url?<audio controls autoPlay src={url+"#t="+row.start_ms/1000+","+row.end_ms/1000} onTimeUpdate={e=>{if(e.currentTarget.currentTime>=row.end_ms/1000)e.currentTarget.pause();}}/>:<button type="button" disabled={!row.asset_version_id} onClick={async()=>{try{const r=await fetch("/api/assets/"+row.asset_version_id,{headers});if(!r.ok)throw Error("原声读取失败");setUrl(URL.createObjectURL(await r.blob()));}catch(e){setError(String(e));}}}>{error||(!row.asset_version_id?"原声不可用":"播放选段")}</button>;
+  const [requested,setRequested]=useState(false);
+  useEffect(()=>{
+    if(!requested)return;
+    return loadAssetUrl("/api/assets/"+encodeURIComponent(row.asset_version_id),headers,url=>setUrl(url),
+      ()=>{setRequested(false);setError("原声读取失败，点击重试");});
+  },[requested,row.asset_version_id,headers]);
+  return url?<audio controls autoPlay src={url+"#t="+row.start_ms/1000+","+row.end_ms/1000} onTimeUpdate={e=>{if(e.currentTarget.currentTime>=row.end_ms/1000)e.currentTarget.pause();}}/>
+    :<button type="button" disabled={requested||!row.asset_version_id} onClick={()=>setRequested(true)}>
+      {requested?"正在读取原声…":error||(!row.asset_version_id?"原声不可用":"播放选段")}
+    </button>;
 }
 export function PersonalRecords({headers,execute,capabilities,sections,mealDay,onMealRecorded}:{mealDay?:string;onMealRecorded?:()=>void;sections?:string[];headers:HeadersInit;execute:Execute;capabilities:ReadonlySet<string>}){
   const link=new URLSearchParams(location.search).get("container");
@@ -196,7 +205,7 @@ export function PersonalRecords({headers,execute,capabilities,sections,mealDay,o
       {active.cap==="health.lab_results"&&<><a href={"?tab=library&section=browse&item="+encodeURIComponent(r.report_id)}>查看原报告 · 第 {r.page} 页</a><button type="button" onClick={()=>{field("left_id",r.id);setMessage("已选第一项");}}>选为第一项</button><button type="button" onClick={()=>{field("right_id",r.id);setMessage("已选第二项");}}>选为第二项</button></>}
       {active.cap==="health.evening_sleep"&&<>{[...(r.workouts??[]),...(r.sleep_id?[{id:r.sleep_id}]:[])].map((fact:Row)=><a key={fact.id} href={"?tab=record&section=timeline&domain=health&kind="+(fact.id===r.sleep_id?"sleep_session":"workout_session")+"&id="+encodeURIComponent(fact.id)}>{fact.id===r.sleep_id?"查看主睡眠":"查看训练"}</a>)}</>}
       {active.cap==="health.episodes"&&<label><input type="checkbox" checked={selected.includes(r.id)} onChange={()=>setSelected(prev=>prev.includes(r.id)?prev.filter(id=>id!==r.id):[...prev,r.id])}/>加入导出</label>}
-      {active.cap==="life.clips"&&<AudioClip headers={headers} row={r}/>}
+      {active.cap==="life.clips"&&<AudioClip key={r.asset_version_id} headers={headers} row={r}/>}
       {active.cap==="travel.diary"&&<button type="button" onClick={()=>void exportDiary(r)}>导出此篇及所选原件</button>}
       {active.cap==="life.containers"&&active.rows==="containers"&&<button type="button" onClick={async()=>{const u=new URL(location.pathname,location.origin);u.searchParams.set("tab","record");u.searchParams.set("section","timeline");u.searchParams.set("container",r.id);setQr(await QRCode.toDataURL(u.href,{width:240}));}}>显示容器二维码</button>}
       {active.cap==="travel.rail_ticket"&&(r.matched.length?r.matched.map((b:Row)=><button key={b.id} disabled={busy||!capabilities.has("travel.correct_reservation")} onClick={()=>void book(r,b)}>更正 {b.title}</button>):<button disabled={busy||!r.service_number||!capabilities.has("travel.add_reservation")} onClick={()=>void book(r)}>保存为私人铁路预订</button>)}

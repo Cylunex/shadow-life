@@ -32,6 +32,23 @@ test("day and memories page the same authorized facts by local date",pgOnly,asyn
   await assert.rejects(()=>f.queries.lifeDay(f.context,{date:"2025-09-10",time_zone:"Asia/Shanghai",limit:2,cursor:first.next_cursor?.slice(0,-1)+"x"}),/cursor/u);
 });
 
+test("a meal using an existing expense links in both directions, including on filtered days",pgOnly,async t=>{
+  const {context,queries,run}=await reviewFixture(t);
+  const {occurred_on:date,time_zone}=mealInput;
+  const expense=await run("money.record_entry",{occurred_on:date,time_zone,entry_type:"expense",currency:"CNY",amount:"12.00"});
+  const meal=await run("life.record_meal",{...mealInput,existing_consumption:{
+    record_id:expense.actual_values.record_id,expected_record_revision:1
+  }});
+  const day=(domain:string,effects=context.effects)=>queries.lifeDay({...context,effects},{date,time_zone,domain});
+  const money=(await day("money")).items[0]!;
+  const lunch=(await day("meals")).items[0]!;
+  assert.equal(lunch.id,meal.actual_values.meal_id);
+  assert.deepEqual(lunch.related.map(row=>row.id),[money.id]);
+  assert.deepEqual(money.related.map(row=>row.id),[lunch.id]);
+  assert.deepEqual((await day("money",new Set(["money.entry.read"]))).items[0]?.related,[]);
+  assert.deepEqual((await day("meals",new Set(["life.meal.read"]))).items[0]?.related,[]);
+});
+
 test("calendar counts match day scope and keep exact timestamps separate from date-only entries",pgOnly,async t=>{
   const {run,queries,context}=await reviewFixture(t);
   const date="2026-02-01",time_zone="Asia/Shanghai";

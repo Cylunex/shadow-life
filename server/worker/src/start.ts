@@ -74,7 +74,7 @@ async function start() {
   await updateRecordings();
   await updateReviews();
   await maintainCaptures();
-  await materializeNotifications(pool);
+  await materializeNotifications(pool,"startup");
 
   const timers = [
     repeat("dispatchOutbox", 1_000, dispatch),

@@ -1,3 +1,4 @@
+import {loadAssetUrl} from "./asset-url.js";
 import {useEffect,useRef,useState} from "react";
 import {amountEvidenceResultSchema,type AmountEvidence,type EvidenceField} from "@shadow/contracts";
 import type {Execute} from "./command-controller.js";
@@ -11,14 +12,9 @@ function Original({headers,asset,region,select,page}:{page?:number|null;headers:
   const [dimensions,setDimensions]=useState({width:0,height:0});
   const start=useRef<Point|null>(null);
   useEffect(()=>{
-    const ctrl=new AbortController();let objectUrl:string|undefined;
     setUrl("");setError("");setDimensions({width:0,height:0});
-    void fetch(`/api/assets/${encodeURIComponent(asset)}`,{headers,signal:ctrl.signal}).then(async response=>{
-      if(!response.ok)throw new Error("当前无法读取原件");const blob=await response.blob();
-      if(ctrl.signal.aborted)return;
-      objectUrl=URL.createObjectURL(blob);setType(blob.type);setUrl(objectUrl);
-    }).catch(e=>{if(!ctrl.signal.aborted)setError(String(e));});
-    return ()=>{ctrl.abort();if(objectUrl)URL.revokeObjectURL(objectUrl);};
+    return loadAssetUrl(`/api/assets/${encodeURIComponent(asset)}`,headers,
+      (url,type)=>{setType(type);setUrl(url);},()=>setError("当前无法读取原件"));
   },[asset,headers]);
   function point(event:React.PointerEvent<HTMLImageElement>):Point{
     const image=event.currentTarget,box=image.getBoundingClientRect();

@@ -1,3 +1,4 @@
+import { syncRecurringNotifications } from "./recurring-notifications.js";
 import { orderSuggestionSnippets, orderSuggestionText, safeOrderSuggestion, readOrderScreenshotProgress } from "./order-screenshots.js";
 import { createHash } from "node:crypto";
 import { readCaptureRecord } from "./capture-suite.js";
@@ -161,8 +162,21 @@ function healthBatchKey(){
       then 'samsung:'||source.id||':'||split_part(page_key,':',3)
     else coalesce(member.batch_id,case when kind='observation' then page_key end) end`;
 }
+function literalPattern(query:string) {
+  return `%${query.replace(/[\\%_]/gu,"\\$&")}%`;
+}
+function hitExcerpt(source:SQL,query:string) {
+  return query?sql`substring(${source} from greatest(1,strpos(lower(${source}),${query})-45) for 300)`:sql`left(${source},300)`;
+}
 function domainRecordSummary(row:{kind:string;id:string;page_at:string;value:Record<string,unknown>}):DomainRecordPageItem{
-  const value=row.value,text=(...keys:string[])=>keys.flatMap(key=>typeof value[key]==="string"&&value[key]!==""?[value[key] as string]:[])[0]??null;
+  const value=row.value;
+  function text(...keys:string[]){
+    for(const key of keys){
+      const field=value[key];
+      if(typeof field==="string"&&field!=="")return field;
+    }
+    return null;
+  }
   const rawTitle=text("title","name","counterparty","place_name","label","metric","metric_key","session_type","habit_key","item_type","category","entry_type")??row.kind.replaceAll("_"," ");
   const title=row.kind==="workout_session"?workoutSessionLabel(rawTitle):row.kind==="habit_log"?healthHabitLabel(rawTitle):rawTitle;
   const happenedOn=text("occurred_on","wake_date","starts_on","plan_date");
@@ -171,7 +185,7 @@ function domainRecordSummary(row:{kind:string;id:string;page_at:string;value:Rec
   const entryType=text("entry_type") as "expense"|"income"|"refund"|null;
   // List titles are previews; purchase names and notes remain complete in detail and search.
   const previewTitle=title.length>500?`${title.slice(0,499).replace(/[\uD800-\uDBFF]$/u,"")}…`:title;
-  return{kind:row.kind,id:row.id,...(text("batch_id")?{batch_id:String(value.batch_id)}:{}),title:previewTitle,supporting:text("occurred_on","wake_date","starts_on","plan_date","ends_on","state"),happened_on:happenedOn,state:text("state","ownership_state"),revision,record_id:recordId,amount:text("amount"),currency:text("currency"),...(entryType?{entry_type:entryType}:{}),...(row.kind==="library_item"?{library_preview:{
+  return{kind:row.kind,id:row.id,...(text("batch_id")?{batch_id:String(value.batch_id)}:{}),title:previewTitle,supporting:happenedOn??text("ends_on","state"),happened_on:happenedOn,state:text("state","ownership_state"),revision,record_id:recordId,amount:text("amount"),currency:text("currency"),...(entryType?{entry_type:entryType}:{}),...(row.kind==="library_item"?{library_preview:{
     ...(value.reading_state==="active"||value.reading_state==="completed"
       ?{reading_state:{state:value.reading_state,progress:Number(value.progress)}}:{}),
     item_type:text("item_type")??"document",created_at:new Date(String(value.created_at)).toISOString(),
@@ -634,7 +648,11 @@ function storeFor(database: Database | Transaction): TransactionStore {
         case "money.record_service_card_use":return writeServiceCard(database,{subjectId,command,nextId});
         case "money.set_use_cycle":return saveUseCycle(database,subjectId,setUseCycleInputSchema.parse(command.input),nextId);
         case "money.record_consumable_use":return recordConsumableUse(database,{subjectId,command,nextId});
-        case "money.set_occurrence_state":{const input=setRecurringOccurrenceInputSchema.parse(command.input);if(input.linked_record_id){const linked=await database.execute(sql`select 1 from consumption_records where id=${input.linked_record_id} and subject_id=${subjectId}`);if(!linked.rowCount)throw conflict("linked record does not exist");}const saved=await database.execute<{revision:number;effective_due_on:string}>(sql`update recurring_occurrences occurrence set state=${input.state},effective_due_on=coalesce(${input.effective_due_on??null}::date,occurrence.effective_due_on),snoozed_until=${input.snoozed_until??null}::timestamptz,linked_record_id=${input.linked_record_id??null},feedback=${JSON.stringify(input.feedback)}::jsonb,revision=occurrence.revision+1 from recurring_plans plan where occurrence.id=${input.occurrence_id} and occurrence.plan_id=plan.id and plan.subject_id=${subjectId} and occurrence.revision=${input.expected_revision} returning occurrence.revision,occurrence.effective_due_on::text`);if(!saved.rowCount)throw conflict("recurring occurrence revision changed or does not exist");return{resources:[{type:"recurring_occurrence",id:input.occurrence_id,revision:saved.rows[0]!.revision}],actualValues:{recurring_occurrence_id:input.occurrence_id,state:input.state,effective_due_on:saved.rows[0]!.effective_due_on,revision:saved.rows[0]!.revision}};}
+        case "money.set_occurrence_state":{const input=setRecurringOccurrenceInputSchema.parse(command.input);if(input.linked_record_id){const linked=await database.execute(sql`select 1 from consumption_records where id=${input.linked_record_id} and subject_id=${subjectId}`);if(!linked.rowCount)throw conflict("linked record does not exist");}const saved=await database.execute<{revision:number;effective_due_on:string}>(sql`update recurring_occurrences occurrence set state=${input.state},effective_due_on=coalesce(${input.effective_due_on??null}::date,occurrence.effective_due_on),snoozed_until=${input.snoozed_until??null}::timestamptz,linked_record_id=${input.linked_record_id??null},feedback=${JSON.stringify(input.feedback)}::jsonb,revision=occurrence.revision+1 from recurring_plans plan where occurrence.id=${input.occurrence_id} and occurrence.plan_id=plan.id and plan.subject_id=${subjectId} and occurrence.revision=${input.expected_revision} returning occurrence.revision,occurrence.effective_due_on::text`);if(!saved.rowCount)throw conflict("recurring occurrence revision changed or does not exist");
+          if(input.state!=="handled"&&input.state!=="dismissed"){
+            await syncRecurringNotifications(database,{subjectId,occurrenceId:input.occurrence_id});
+          }
+          return{resources:[{type:"recurring_occurrence",id:input.occurrence_id,revision:saved.rows[0]!.revision}],actualValues:{recurring_occurrence_id:input.occurrence_id,state:input.state,effective_due_on:saved.rows[0]!.effective_due_on,revision:saved.rows[0]!.revision}};}
         case "money.set_import_rule":{
           const input=setMoneyImportRuleInputSchema.parse(command.input),normalizedMatch=input.match_value.trim().toLocaleLowerCase();await database.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`${subjectId}:money-import-rule:${normalizedMatch}`},6))`);const collision=await database.execute<{id:string}>(sql`select id from money_import_rules where subject_id=${subjectId} and lower(btrim(match_value))=${normalizedMatch} limit 1`);if(collision.rowCount&&collision.rows[0]!.id!==input.rule_id)throw conflict("an import rule for this counterparty already exists");const id=input.rule_id??nextId("import_rule");let revision=1;if(input.rule_id){const saved=await database.execute<{revision:number}>(sql`update money_import_rules set match_value=${input.match_value},replacements=${JSON.stringify(input.replacements)}::jsonb,state=${input.state},revision=revision+1,updated_at=now() where id=${id} and subject_id=${subjectId} and revision=${input.expected_revision!} returning revision`);if(!saved.rowCount)throw conflict("import rule revision changed or rule does not exist");revision=saved.rows[0]!.revision;}else await database.insert(schema.moneyImportRules).values({id,subjectId,matchValue:input.match_value,replacements:input.replacements,state:input.state});const alias=input.replacements.counterparty;
           if(alias&&input.state==="active"&&input.match_value.length<=100&&alias!==input.match_value){
@@ -1106,7 +1124,7 @@ function storeFor(database: Database | Transaction): TransactionStore {
     },
     async listDomain(subjectId,domain,options){
       const asOf=options.asOf??(await database.execute<{as_of:string}>(sql`select to_char(clock_timestamp() at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as as_of`)).rows[0]!.as_of;
-      const pattern=`%${options.query??""}%`,before=options.before?sql`and (page_at,kind,id)<(${options.before.at}::timestamptz,${options.before.kind},${options.before.id})`:sql``;
+      const pattern=literalPattern(options.query??""),before=options.before?sql`and (page_at,kind,id)<(${options.before.at}::timestamptz,${options.before.kind},${options.before.id})`:sql``;
       const finish=(rows:{kind:string;id:string;page_at:string;value:Record<string,unknown>}[])=>({items:rows.slice(0,options.limit).map(domainRecordSummary),hasMore:rows.length>options.limit,asOf});
       if(domain==="money"){
         const occurrenceOrder=options.orderByOccurrence===true;
@@ -1167,24 +1185,34 @@ function storeFor(database: Database | Transaction): TransactionStore {
         union all select 'day_plan',plan.id,plan.created_at,to_jsonb(plan) from trip_day_plans plan join visible_trips trip on trip.id=plan.trip_id
         union all select 'place',place.id,place.created_at,to_jsonb(place) from places place where place.subject_id=${subjectId}
       ) select kind,id,to_char(page_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') page_at,value from page where page_at<=${asOf}::timestamptz ${before} and (${options.query??null}::text is null or lower(value::text) like ${pattern} or lower(kind) like ${pattern}) order by page_at desc,kind desc,id desc limit ${options.limit+1}`);return finish(result.rows);}
-      const result=await database.execute<{kind:string;id:string;page_at:string;value:Record<string,unknown>}>(sql`select 'library_item'::text kind,item.id,to_char(item.created_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') page_at,to_jsonb(item)||jsonb_build_object('text',revision.text,'url',revision.url,'tags',revision.tags,'revision',revision.revision,
-        'batch_id',(select 'screenshot:'||shot.batch_id from capture_screenshot_sources shot where shot.subject_id=item.subject_id and shot.item_id=item.id),
-        'source_kind',(select source.kind from sources source where source.id=item.source_id and source.subject_id=item.subject_id),
-        'image_version_id',(select version.id from sources source join asset_versions version on version.id=source.asset_version_id
-          join assets asset on asset.id=version.asset_id where source.id=item.source_id and source.subject_id=item.subject_id
-          and asset.subject_id=item.subject_id and asset.media_type like 'image/%'),
-        'excerpt',left(coalesce((select substring(snippet.text from greatest(1,strpos(lower(snippet.text),${options.query??""})-45))
-          from library_snippets snippet where snippet.item_id=item.id and snippet.item_revision=item.current_revision
-          and snippet.subject_id=${subjectId} and ${options.query??null}::text is not null and lower(snippet.text) like ${pattern}
-          order by snippet.id limit 1),case when ${options.query??null}::text is not null
-            then substring(revision.text from greatest(1,strpos(lower(revision.text),${options.query??""})-45)) else revision.text end),180),
-        'reading_state',reading.state,'progress',reading.progress) value
+      const query=options.query??"";
+      // Only the excerpt is displayed. Avoid transferring full revision bodies, tags and URLs for every row.
+      const result=await database.execute<{kind:string;id:string;page_at:string;value:Record<string,unknown>}>(sql`
+        select 'library_item'::text kind,item.id,to_char(item.created_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') page_at,
+          jsonb_build_object('title',item.title,'item_type',item.item_type,'state',item.state,'created_at',item.created_at,
+            'revision',revision.revision,'reading_state',reading.state,'progress',reading.progress,
+            'batch_id',(select 'screenshot:'||shot.batch_id from capture_screenshot_sources shot where shot.subject_id=item.subject_id and shot.item_id=item.id),
+            'source_kind',source.kind,
+            'image_version_id',(select version.id from asset_versions version join assets asset on asset.id=version.asset_id
+              where version.id=source.asset_version_id and asset.subject_id=item.subject_id and asset.media_type like 'image/%'),
+            'excerpt',${query?sql`coalesce(hit.excerpt,${hitExcerpt(sql`revision.text`,query)})`:sql`left(revision.text,180)`}) value
         from library_items item join library_revisions revision on revision.item_id=item.id and revision.revision=item.current_revision
+        left join sources source on source.id=item.source_id and source.subject_id=item.subject_id
         left join library_reading_states reading on reading.item_id=item.id and reading.subject_id=item.subject_id
           and reading.item_revision=item.current_revision
-        where item.state='active' and item.subject_id=${subjectId}
+        ${query?sql`left join lateral (
+          select ${hitExcerpt(sql`snippet.text`,query)} excerpt from library_snippets snippet
+          where snippet.item_id=item.id and snippet.item_revision=item.current_revision and snippet.subject_id=item.subject_id
+            and lower(snippet.text) like ${pattern} order by snippet.id limit 1
+        ) hit on true`:sql``}
+        where item.state='active' and item.subject_id=${subjectId} and item.created_at<=${asOf}::timestamptz
         ${options.readingStatus?sql`and coalesce(reading.state,'unread')=${options.readingStatus}`:sql``}
-        ${options.itemTypes?sql`and item.item_type in (${sql.join(options.itemTypes.map(type=>sql`${type}`),sql`,`)})`:sql``} and item.created_at<=${asOf}::timestamptz ${options.before?sql`and (item.created_at,'library_item',item.id)<(${options.before.at}::timestamptz,${options.before.kind},${options.before.id})`:sql``} and (${options.query??null}::text is null or lower(item.title) like ${pattern} or lower(coalesce(revision.text,'')) like ${pattern} or lower(revision.tags::text) like ${pattern} or exists(select 1 from library_snippets snippet where snippet.item_id=item.id and snippet.subject_id=${subjectId} and snippet.item_revision=item.current_revision and lower(snippet.text) like ${pattern})) order by item.created_at desc,item.id desc limit ${options.limit+1}`);return finish(result.rows);
+        ${options.itemTypes?sql`and item.item_type in (${sql.join(options.itemTypes.map(type=>sql`${type}`),sql`,`)})`:sql``}
+        ${options.before?sql`and (item.created_at,'library_item',item.id)<(${options.before.at}::timestamptz,${options.before.kind},${options.before.id})`:sql``}
+        ${query?sql`and (lower(item.title) like ${pattern} or lower(revision.text) like ${pattern}
+          or lower(revision.tags::text) like ${pattern} or hit.excerpt is not null)`:sql``}
+        order by item.created_at desc,item.id desc limit ${options.limit+1}`);
+      return finish(result.rows);
     },
     async captureCompletion(subjectId,name,input,context){return readCaptureCompletion(database,subjectId,name,input,context);},
     async assistantHistory(subject,id,thread){
@@ -1438,33 +1466,42 @@ function storeFor(database: Database | Transaction): TransactionStore {
       return{items:rows.slice(0,options.limit).map(row=>({domain:row.domain! as "meals"|"money"|"health"|"travel"|"library"|"items"|"plans",kind:row.kind!,id:row.id!,happened_at:row.happened_at!,...(row.happened_on?{happened_on:row.happened_on}:{}),...(row.has_exact_time?{has_exact_time:true}:{}),title:row.kind==="workout_session"?workoutSessionLabel(row.title!):row.kind==="habit_log"?healthHabitLabel(row.title!):row.title!,...(row.amount?{amount:row.amount}:{}),...(row.currency?{currency:row.currency}:{}),...(row.batch_id?{batch_id:row.batch_id}:{}),...(row.record_id?{record_id:row.record_id}:{})})),hasMore:rows.length>options.limit,asOf,total:result.rows[0]?.total??0,...(dayCounts?{days:result.rows[0]?.days??[]}: {})};
     },
     async lifeDayLinks(subjectId,items,effects){
+      if(!items.length)return {};
+      const byDomain=rowsBy(items,item=>item.domain);
+      const money=(byDomain.get("money")??[]).map(item=>item.id);
       const result:Record<string,Array<{domain:"meals"|"money"|"travel"|"library"|"items";kind:string;id:string;title:string}>>={};
       const add=(domain:string,id:string,link:{domain:"meals"|"money"|"travel"|"library"|"items";kind:string;id:string;title:string})=>{const key=`${domain}:${id}`;const list=result[key]??(result[key]=[]);if(!list.some(item=>item.domain===link.domain&&item.id===link.id)&&list.length<20)list.push(link);};
       if(effects.has("life.meal.read")&&effects.has("money.entry.read")){
-        const meals=items.filter(item=>item.domain==="meals").map(item=>item.id),money=items.filter(item=>item.domain==="money").map(item=>item.id);
-        if(meals.length||money.length){const rows=await database.execute<{meal_id:string;meal_title:string;money_id:string;money_title:string}>(sql`select meal.id meal_id,coalesce(meal.note,meal.meal_type) meal_title,entry.id money_id,coalesce(entry.counterparty,'账目') money_title from meal_money_links link join meals meal on meal.id=link.meal_id and meal.subject_id=${subjectId} and meal.state='active' join money_entries entry on entry.id=link.money_entry_id and entry.subject_id=${subjectId} join consumption_records record on record.id=entry.record_id and record.state='confirmed' where meal.id in (${sql.join((meals.length?meals:["__none__"]).map(id=>sql`${id}`),sql`,`)}) or entry.id in (${sql.join((money.length?money:["__none__"]).map(id=>sql`${id}`),sql`,`)})`);
+        const meals=(byDomain.get("meals")??[]).map(item=>item.id);
+        if(meals.length||money.length){const rows=await database.execute<{meal_id:string;meal_title:string;money_id:string;money_title:string}>(sql`select meal.id meal_id,coalesce(meal.note,meal.meal_type) meal_title,entry.id money_id,coalesce(entry.counterparty,'账目') money_title from (
+            select meal_id,money_entry_id from meal_money_links
+            union all
+            select linked.meal_id,paid.id from meal_consumption_links linked
+            join money_entries paid on paid.record_id=linked.consumption_record_id and paid.subject_id=linked.subject_id
+            where linked.subject_id=${subjectId}
+          ) link join meals meal on meal.id=link.meal_id and meal.subject_id=${subjectId} and meal.state='active' join money_entries entry on entry.id=link.money_entry_id and entry.subject_id=${subjectId} join consumption_records record on record.id=entry.record_id and record.state='confirmed' where meal.id in (${sql.join((meals.length?meals:["__none__"]).map(id=>sql`${id}`),sql`,`)}) or entry.id in (${sql.join((money.length?money:["__none__"]).map(id=>sql`${id}`),sql`,`)})`);
           for(const row of rows.rows){add("meals",row.meal_id,{domain:"money",kind:"money_entry",id:row.money_id,title:row.money_title});add("money",row.money_id,{domain:"meals",kind:"meal",id:row.meal_id,title:row.meal_title});}
         }
       }
       if(effects.has("travel.trip.read")&&effects.has("money.entry.read")){
-        const tripIds=[...new Set(items.filter(item=>item.domain==="travel").map(item=>item.record_id??item.id))],money=items.filter(item=>item.domain==="money").map(item=>item.id);
+        const trips=rowsBy(byDomain.get("travel")??[],item=>item.record_id??item.id),tripIds=[...trips.keys()];
         if(tripIds.length||money.length){const rows=await database.execute<{trip_id:string;trip_title:string;money_id:string;money_title:string}>(sql`select trip.id trip_id,trip.title trip_title,entry.id money_id,coalesce(entry.counterparty,'旅费') money_title from trip_money_links link join trips trip on trip.id=link.trip_id and (trip.subject_id=${subjectId} or exists(select 1 from trip_members member where member.trip_id=trip.id and member.subject_id=${subjectId})) join money_entries entry on entry.id=link.money_entry_id and entry.subject_id=${subjectId} join consumption_records record on record.id=entry.record_id and record.state='confirmed' where trip.id in (${sql.join((tripIds.length?tripIds:["__none__"]).map(id=>sql`${id}`),sql`,`)}) or entry.id in (${sql.join((money.length?money:["__none__"]).map(id=>sql`${id}`),sql`,`)})`);
-          for(const row of rows.rows){for(const item of items.filter(item=>item.domain==="travel"&&(item.record_id??item.id)===row.trip_id))add("travel",item.id,{domain:"money",kind:"money_entry",id:row.money_id,title:row.money_title});add("money",row.money_id,{domain:"travel",kind:"trip",id:row.trip_id,title:row.trip_title});}
+          for(const row of rows.rows){for(const item of trips.get(row.trip_id)??[])add("travel",item.id,{domain:"money",kind:"money_entry",id:row.money_id,title:row.money_title});add("money",row.money_id,{domain:"travel",kind:"trip",id:row.trip_id,title:row.trip_title});}
         }
       }
       if(effects.has("life.item.read")&&effects.has("library.item.read")){
-        const owned=items.filter(item=>item.domain==="items").map(item=>item.record_id??item.id),library=items.filter(item=>item.domain==="library").map(item=>item.id);
+        const objects=rowsBy(byDomain.get("items")??[],item=>item.record_id??item.id),owned=[...objects.keys()];
+        const library=(byDomain.get("library")??[]).map(item=>item.id);
         if(owned.length||library.length){const rows=await database.execute<{item_id:string;item_name:string;library_id:string;library_title:string}>(sql`select owned.id item_id,owned.name item_name,library.id library_id,library.title library_title from owned_item_documents document join owned_items owned on owned.id=document.owned_item_id and owned.subject_id=${subjectId} join library_items library on library.id=document.library_item_id and library.subject_id=${subjectId} and library.state='active' where owned.id in (${sql.join((owned.length?owned:["__none__"]).map(id=>sql`${id}`),sql`,`)}) or library.id in (${sql.join((library.length?library:["__none__"]).map(id=>sql`${id}`),sql`,`)})`);
-          for(const row of rows.rows){for(const item of items.filter(item=>item.domain==="items"&&(item.record_id??item.id)===row.item_id))add("items",item.id,{domain:"library",kind:"library_item",id:row.library_id,title:row.library_title});add("library",row.library_id,{domain:"items",kind:"owned_item",id:row.item_id,title:row.item_name});}
+          for(const row of rows.rows){for(const item of objects.get(row.item_id)??[])add("items",item.id,{domain:"library",kind:"library_item",id:row.library_id,title:row.library_title});add("library",row.library_id,{domain:"items",kind:"owned_item",id:row.item_id,title:row.item_name});}
         }
       }
       return result;
     },
     async lifeSearch(subjectId,domains,options){
       const asOf=options.asOf??String((await database.execute(sql`select to_char(clock_timestamp() at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as_of`)).rows[0]!.as_of),include=(domain:"meals"|"money"|"health"|"travel"|"library")=>domains.includes(domain);
-      const pattern=`%${options.query.replace(/[\\%_]/gu,"\\$&")}%`;
-      const excerpt=(source:SQL)=>options.query?sql`substring(${source} from
-        greatest(1,strpos(lower(${source}),${options.query})-45) for 300)`:sql`left(${source},300)`;
+      const pattern=literalPattern(options.query);
+      const excerpt=(source:SQL)=>hitExcerpt(source,options.query);
       const libraryPreview=options.query?sql`coalesce(
         case when revision.text ilike ${pattern} then ${excerpt(sql`revision.text`)} end,
         (select ${excerpt(sql`s.text`)} from library_snippets s where s.item_id=item.id and s.subject_id=${subjectId}

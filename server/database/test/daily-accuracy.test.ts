@@ -1,7 +1,8 @@
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {pgOnly,reviewFixture} from "./review-fixture.js";
-import {materializeRecurringOccurrences} from "../src/index.js";
+import {materializeNotifications,materializeRecurringOccurrences} from "../src/index.js";
 
 test("weekly chart reads seven dates, picks the latest projection, keeps end-day readings and excludes private notes",pgOnly,async t=>{
   const {pool,queries,context}=await reviewFixture(t);
@@ -60,4 +61,73 @@ test("today follows effective day across month boundaries and suppresses a still
   assert.equal(item.due_on,"2020-11-30");
   await change(2,"2099-12-12T02:00:00Z");
   assert.equal((await today("2020-12-12")).due_count,0);
+});
+
+test("recurring notices follow the effective day and preserve explicit inbox choices",pgOnly,async t=>{
+  const {pool,run,queries,context}=await reviewFixture(t);
+  const time_zone="Asia/Shanghai";
+  const {today,tomorrow,later}= (await pool.query(`
+    select d::text today,(d+1)::text tomorrow,(d+30)::text later
+    from (select (now() at time zone 'Asia/Shanghai')::date d) dates`)).rows[0];
+  const original="2020-11-30";
+  await run("money.set_recurring_plan",{title:"跨月原账单",cadence:"monthly",next_due_on:original,time_zone,local_time:"10:30"});
+  await materializeRecurringOccurrences(pool,original);
+  const occurrence=(await queries.moneyPlanning(context,"2020-11")).occurrences[0]!;
+  const change=(revision:number,date:string,until?:string)=>run("money.set_occurrence_state",{
+    occurrence_id:occurrence.id,expected_revision:revision,effective_due_on:date,
+    state:until?"snoozed":"pending",...(until?{snoozed_until:until}:{})
+  });
+  const notice=async()=>(await queries.notifications(context,{})).items.find(n=>n.target?.id===occurrence.id)!;
+  await change(1,today);
+  assert.equal(await materializeNotifications(pool),1);
+  const first=await notice();
+  assert.equal(first.target?.on,original);
+  assert.equal(Date.parse(first.scheduled_at),Date.parse(today+"T02:30:00Z"));
+  await run("notifications.update",{notification_id:first.id,action:"mark_read"});
+  await change(2,later,later+"T03:05:06.123456Z");
+  const shifted=await notice();
+  assert.equal(shifted.scheduled_at,later+"T03:05:06.123456Z");
+  assert.equal(shifted.read_state,"read");
+  assert.equal(shifted.id,first.id);
+  await pool.query("update notifications set scheduled_at=now()-interval '1 day' where id=$1",[first.id]);
+  assert.equal(await materializeNotifications(pool,"startup"),0);
+  assert.deepEqual(await notice(),shifted);
+  assert.equal(await materializeNotifications(pool),0);
+  await change(3,tomorrow);
+  assert.equal(Date.parse((await notice()).scheduled_at),Date.parse(tomorrow+"T02:30:00Z"));
+  await pool.query("update notifications set scheduled_at=now()-interval '1 day' where id=$1",[first.id]);
+  assert.equal(await materializeNotifications(pool),0);
+  assert.equal(Date.parse((await notice()).scheduled_at),Date.parse(tomorrow+"T02:30:00Z"));
+  await run("notifications.update",{notification_id:first.id,action:"snooze",snoozed_until:later+"T04:00:00Z"});
+  const snoozed=await notice();
+  await change(4,today);
+  assert.equal(await materializeNotifications(pool),0);
+  assert.deepEqual(await notice(),snoozed);
+  await run("notifications.update",{notification_id:first.id,action:"dismiss"});
+  await change(5,tomorrow);
+  assert.equal(await materializeNotifications(pool),0);
+  assert.equal(await notice(),undefined);
+});
+
+test("recurring notification creation uses the plan's local day, default time and a stable ID",pgOnly,async t=>{
+  const {pool,run,queries,context}=await reviewFixture(t);
+  const time_zone="Pacific/Kiritimati";
+  const {edge,beyond}=(await pool.query(`
+    select (d+7)::text edge,(d+8)::text beyond from (select (now() at time zone $1)::date d) dates`,[time_zone])).rows[0];
+  for(const day of [edge,beyond])await run("money.set_recurring_plan",{
+    title:"本地到期日 "+day,cadence:"monthly",next_due_on:day,time_zone
+  });
+  await materializeRecurringOccurrences(pool,beyond);
+  const counts=await Promise.all([materializeNotifications(pool),materializeNotifications(pool)]);
+  assert.equal(counts[0]+counts[1],1);
+  const {items}=await queries.notifications(context,{});
+  assert.equal(items.length,1);
+  const notice=items[0]!;
+  assert.equal(notice.target?.on,edge);
+  assert.equal(Date.parse(notice.scheduled_at),Date.parse(edge+"T09:00:00+14:00"));
+  const identity=context.subjectId+":recurring_occurrence:"+notice.target?.id+":due";
+  assert.equal(notice.id,"notification_"+createHash("sha256").update(identity).digest("hex").slice(0,24));
+  await run("notifications.update",{notification_id:notice.id,action:"mark_delivered"});
+  assert.equal(await materializeNotifications(pool,"startup"),0);
+  assert.deepEqual((await queries.notifications(context,{})).items,[]);
 });
