@@ -17,11 +17,11 @@
 | 发现及依据 | 具体设计 | 复现和验收 |
 | --- | --- | --- |
 | Web 选择指标立即更新标题，异步趋势直接覆盖当前值；成功或失败都没有按选择代次判断。[Web 健康页](../../client/web/src/main.tsx) | 标题、单位、趋势数据共同绑定账号和指标；切换时仅趋势区进入加载，过期成功和失败都忽略。 | 体重→另一指标，两次响应倒序返回；慢请求失败也不能盖掉新图。 |
-| Android 资料类型从当前分页结果本地筛选，尚有下一页也会出现“当前分类没有资料”。同样的问题已在饮食发现。[资料页](../../client/android/app/src/main/java/com/shadow/life/RootVisualScreens.kt) | 日期、资料类型、查询词组成查询范围。先核对接口是否支持类型；不支持时明确“已加载部分中暂无票券”，提供继续查找，完整空态须有末页依据。 | 将唯一一张票券放在第二页；查票券必须找到它。翻页中切到图片不能混入旧结果。 |
-| 身体页先显示“身体趋势项目”的显示开关，后面又用一排同名指标选当前曲线。[身体指标页面](../../client/android/app/src/main/java/com/shadow/life/HealthMealsScreens.kt) | 页面顶部只选“看哪项指标”，下方立即显示值和日期。“管理显示项目”进入独立选择面板；隐藏当前指标后明确展示下一个选中项。 | 点“体脂”切换图表；只有进入管理才能隐藏。全部隐藏后仍有恢复入口。 |
-| 记餐表单在每行展开热量和营养；表单的“更多信息 · 备注、分类与支付方式”也出现在健康、运动等只提供备注的场景。[快速录入](../../client/android/app/src/main/java/com/shadow/life/LifeComposer.kt) | 食物名称后接份量，可选营养收进该行“补营养”；已有数值折叠时显示简短摘要。健康与运动只标“加备注”。在缺单位的行就地说明“填了份量，还需要单位”。 | 记三种食物时无需穿过三组营养输入框；保存未通过，焦点落到首个缺项；编辑原有营养时值可见。 |
+| Android 资料类型从当前分页结果本地筛选，尚有下一页也会出现“当前分类没有资料”。同样的问题已在饮食发现。[资料页](https://github.com/Cylunex/shadow-life/blob/e4cda94a7a9c24e454e0edf7ce187fdb18255a39/client/android/app/src/main/java/com/shadow/life/RootVisualScreens.kt) | 日期、资料类型、查询词组成查询范围。先核对接口是否支持类型；不支持时明确“已加载部分中暂无票券”，提供继续查找，完整空态须有末页依据。 | 将唯一一张票券放在第二页；查票券必须找到它。翻页中切到图片不能混入旧结果。 |
+| 身体页先显示“身体趋势项目”的显示开关，后面又用一排同名指标选当前曲线。[身体指标页面](https://github.com/Cylunex/shadow-life/blob/e4cda94a7a9c24e454e0edf7ce187fdb18255a39/client/android/app/src/main/java/com/shadow/life/HealthMealsScreens.kt) | 页面顶部只选“看哪项指标”，下方立即显示值和日期。“管理显示项目”进入独立选择面板；隐藏当前指标后明确展示下一个选中项。 | 点“体脂”切换图表；只有进入管理才能隐藏。全部隐藏后仍有恢复入口。 |
+| 记餐表单在每行展开热量和营养；表单的“更多信息 · 备注、分类与支付方式”也出现在健康、运动等只提供备注的场景。[快速录入](https://github.com/Cylunex/shadow-life/blob/e4cda94a7a9c24e454e0edf7ce187fdb18255a39/client/android/app/src/main/java/com/shadow/life/LifeComposer.kt) | 食物名称后接份量，可选营养收进该行“补营养”；已有数值折叠时显示简短摘要。健康与运动只标“加备注”。在缺单位的行就地说明“填了份量，还需要单位”。 | 记三种食物时无需穿过三组营养输入框；保存未通过，焦点落到首个缺项；编辑原有营养时值可见。 |
 | Web 对象选择器首屏查询有失效保护，“加载更多”直接追加；选中名称依赖当前候选页。[对象选择器](../../client/web/src/ObjectPicker.tsx) | 已选对象在搜索框上方独立显示；按账号、对象类型、关键词及游标判定回包归属。换词保留已选，显式“移除关联”才清空。 | 在旧词第二页加载时换词，结果不能串页；关联对象离开当前页仍能核对名称；账号切换须清空选择。 |
-| Android 正在录音和地点记录的状态条共用打开采集页的回调；结束录音期间按钮已禁用但文字仍可能显示“正在录音”。[状态条](../../client/android/app/src/main/java/com/shadow/life/LiveCaptureBar.kt) · [采集路由](../../client/android/app/src/main/java/com/shadow/life/LifeNavigation.kt) | 分别定位录音或地点面板；结束时显示“正在保存录音”，保存后给原始音频入口。转写在音频可访问后单独更新。 | 同时录音和记地点，点任一条都到对应页面；停止其中一项不改变另一项。 |
+| Android 正在录音和地点记录的状态条共用打开采集页的回调；结束录音期间按钮已禁用但文字仍可能显示“正在录音”。[状态条](https://github.com/Cylunex/shadow-life/blob/e4cda94a7a9c24e454e0edf7ce187fdb18255a39/client/android/app/src/main/java/com/shadow/life/LiveCaptureBar.kt) · [采集路由](https://github.com/Cylunex/shadow-life/blob/e4cda94a7a9c24e454e0edf7ce187fdb18255a39/client/android/app/src/main/java/com/shadow/life/LifeNavigation.kt) | 分别定位录音或地点面板；结束时显示“正在保存录音”，保存后给原始音频入口。转写在音频可访问后单独更新。 | 同时录音和记地点，点任一条都到对应页面；停止其中一项不改变另一项。 |
 | Web 健康来源卡在没有直连来源时，说明仍写“经 Health Connect 读取”；今日卡首层带算法版本与修订号。[Web 健康页](../../client/web/src/main.tsx) | 有证据才标具体来源。首层放最近读取和覆盖日期，算法、同步代次及技术标识收入“来源详情”。 | 无设备、只有体脂秤、只有历史来源三组数据各有对应文案；过往日期绝不标成今天。 |
 
 ## 重点领域的下一层设计

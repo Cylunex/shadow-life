@@ -6,7 +6,7 @@ Web、Android 和 CLI 都通过 Life HTTP API 读取数据、提交命令和恢�
 | 目录 | 职责 |
 | --- | --- |
 | `web/` | React / Vite 浏览器应用，使用服务端浏览器会话 |
-| `android/` | 旧安装交接与恢复存档。当前 Android 客户端由 Shadow App 维护 |
+| `features/` | 个人记录功能清单 |
 | `cli/` | 面向 HTTP API 的命令行客户端 |
 
 TypeScript 客户端依赖 [`@shadow/contracts`](../shared/README.md)，Shadow App 消费 Life 发布的 JSON 合同。
@@ -37,4 +37,4 @@ CLI 包入口为 `pnpm --filter @shadow/cli start`，后接所需命令参数。
 
 ## Android
 
-日常 Android 开发、合同模型校验和发布由 [Shadow App](https://github.com/Cylunex/shadow-app) 维护。旧设备交接及历史构建说明保留在 [Android 存档](android/README.md)。
+日常 Android 开发、合同模型校验和发布由 [Shadow App](https://github.com/Cylunex/shadow-app) 维护。旧设备迁移请查阅 [Shadow App 交接清单](https://github.com/Cylunex/shadow-app/blob/main/docs/life-replacement.md)。

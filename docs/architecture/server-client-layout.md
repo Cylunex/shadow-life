@@ -17,7 +17,7 @@ server/
   importers/legacy/   旧项目盘点、映射与迁移工具
 client/
   web/                React / Vite 浏览器客户端
-  android/            旧设备交接与恢复存档
+  features/           个人记录功能清单
   cli/                HTTP 命令行客户端
 shared/
   contracts/          公共合同源定义与生成器
@@ -66,7 +66,7 @@ Runtime 兼容，本次目录整理不扩展 Agent 编排或模型调用；Agent
 | 全量隔离回归 | `pnpm test:full:offline` | 全部发现的测试及跨端集成场景，使用临时 PostgreSQL |
 | Web 构建 | `pnpm build:client` | 只构建 Web |
 
-移动客户端的 Gradle 工程及 Kotlin 模型由 [Shadow App](https://github.com/Cylunex/shadow-app) 维护。旧包交接入口保留在本仓。
+移动客户端的 Gradle 工程及 Kotlin 模型由 [Shadow App](https://github.com/Cylunex/shadow-app) 维护。旧设备交接见 [Shadow App 迁移说明](https://github.com/Cylunex/shadow-app/blob/main/docs/life-replacement.md)。
 
 普通测试命令使用当前测试配置；缺少测试数据库时，数据库测试不能提供完整验证证据。需要验证迁移、并发、
 数据查询或持久化流程时，使用适当的隔离数据库命令。这里的 offline 指本地临时库与合成场景，不调用生产服务

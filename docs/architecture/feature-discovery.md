@@ -15,7 +15,7 @@
 | 看本周回顾、找录音 | 计划页“生活回顾”切换列表尾部的内容；记录页“活动、采集与回顾”进入默认“应用与活动”，内有九个横向分区 | “生活回顾”“采集回顾”“录音与转写”各有落点；从列表进入回顾时首条立即可见 |
 | 看某笔到期账单、某天的健康安排 | 计划日程已有目标 ID，但消费事项与健康习惯回调打开领域首页 | 已有目标与日期则定位该事项；已取消或不可见就留在原日程说明状态 |
 
-依据为[实际导航连线](../../client/android/app/src/main/java/com/shadow/life/LifeNavigation.kt)、[功能目录及匹配逻辑](../../client/android/app/src/main/java/com/shadow/life/LifeScreens.kt)、[四个主页面](../../client/android/app/src/main/java/com/shadow/life/RootVisualScreens.kt)、[饮食工具排列](../../client/android/app/src/main/java/com/shadow/life/NativeMealPlanningSection.kt)和[活动与采集分区](../../client/android/app/src/main/java/com/shadow/life/ActivityCaptureScreen.kt)。
+依据为[实际导航连线](https://github.com/Cylunex/shadow-life/blob/e4cda94a7a9c24e454e0edf7ce187fdb18255a39/client/android/app/src/main/java/com/shadow/life/LifeNavigation.kt)、[功能目录及匹配逻辑](https://github.com/Cylunex/shadow-life/blob/e4cda94a7a9c24e454e0edf7ce187fdb18255a39/client/android/app/src/main/java/com/shadow/life/LifeScreens.kt)、[四个主页面](https://github.com/Cylunex/shadow-life/blob/e4cda94a7a9c24e454e0edf7ce187fdb18255a39/client/android/app/src/main/java/com/shadow/life/RootVisualScreens.kt)、[饮食工具排列](https://github.com/Cylunex/shadow-life/blob/e4cda94a7a9c24e454e0edf7ce187fdb18255a39/client/android/app/src/main/java/com/shadow/life/NativeMealPlanningSection.kt)和[活动与采集分区](https://github.com/Cylunex/shadow-life/blob/e4cda94a7a9c24e454e0edf7ce187fdb18255a39/client/android/app/src/main/java/com/shadow/life/ActivityCaptureScreen.kt)。
 
 ## 首页、搜索和领域页如何配合
 

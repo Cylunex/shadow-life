@@ -32,7 +32,7 @@ authentication and protected asset endpoints remain API responsibilities. The wo
 preserves Runtime compatibility; the directory reorganization does not introduce Agent orchestration work.
 
 Contract changes retain compatibility across HTTP and all clients. The shared generator scope only emits or
-checks shared JSON snapshots. The default scope also generates Android models and resources; changes to public
+checks shared JSON snapshots. Shadow App generates Android models from these snapshots. Changes to public
 contracts require full generation and cross-side verification. Integration tests that exercise both clients and
 server adapters remain in the full suite even when excluded from a side's isolated test scope.
 

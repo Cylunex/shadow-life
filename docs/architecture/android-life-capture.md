@@ -207,8 +207,8 @@ Android 复用现有 app / core:model / core:data / devices 分工：devices 承
 
 现有可复用入口：
 
-- [整体架构](../../ARCHITECTURE.md)、[分侧职责](server-client-layout.md)、[Android 入口](../../client/android/README.md)。
-- [Android 日视图与页面](../../client/android/app/src/main/java/com/shadow/life/RootVisualScreens.kt)、[资料和业务读写](../../client/android/app/src/main/java/com/shadow/life/NativeLifeRepository.kt)。
+- [整体架构](../../ARCHITECTURE.md)、[分侧职责](server-client-layout.md)、[Android 入口](https://github.com/Cylunex/shadow-life/blob/e4cda94a7a9c24e454e0edf7ce187fdb18255a39/client/android/README.md)。
+- [Android 日视图与页面](https://github.com/Cylunex/shadow-life/blob/e4cda94a7a9c24e454e0edf7ce187fdb18255a39/client/android/app/src/main/java/com/shadow/life/RootVisualScreens.kt)、[资料和业务读写](https://github.com/Cylunex/shadow-life/blob/e4cda94a7a9c24e454e0edf7ce187fdb18255a39/client/android/app/src/main/java/com/shadow/life/NativeLifeRepository.kt)。
 - [账单导入](../guides/recurring-bill-imports.md)、[个人 Agent 底座](personal-agent-foundation.md)、[上下文与来源](agent-task-context.md)。
 - [资料处理 Worker](../../server/database/src/library-worker.ts)处理文本／HTML／视觉；录音由独立转写 Worker 处理。
 

@@ -47,7 +47,7 @@ pnpm dev:worker
 
 The API and worker require local PostgreSQL and runtime configuration; the accepted settings are documented in
 [the configuration example](.env.example). Keep actual configuration and secrets outside tracked files. The API
-does not embed or serve the Web application. Mobile development and release belong to [Shadow App](https://github.com/Cylunex/shadow-app). The legacy Android project is retained for device handoff.
+does not embed or serve the Web application. Mobile development and release belong to [Shadow App](https://github.com/Cylunex/shadow-app).
 
 | Work | Root commands |
 | --- | --- |

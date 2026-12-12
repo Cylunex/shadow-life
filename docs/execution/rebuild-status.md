@@ -1,5 +1,10 @@
 # Rebuild status
 
+## 2026-12-12 · 移动端源码归属
+
+- 本仓移除独立 Android 工程和依赖该工程的本地验收脚本。Web、CLI、个人记录清单、服务端设备接口和共享合同保留。
+- 日常移动端维护与旧设备交接见 [Shadow App](https://github.com/Cylunex/shadow-app/blob/main/docs/life-replacement.md)。历史验收记录中的 Android 构建和脚本命令适用于[移除前的版本](https://github.com/Cylunex/shadow-life/tree/e4cda94a7a9c24e454e0edf7ce187fdb18255a39)。
+
 ## 2026-11-24 · 记账规则与健康同步
 
 - 直接支出、消费采集和账单补记共用商户分类。先保留本次明确分类，再读商户规则和别名，缺规则时只复用多笔一致的有效历史。Life skill 可按商户读写规则和回读版本。

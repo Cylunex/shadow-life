@@ -23,7 +23,7 @@
 | 午饭后记常吃的菜，晚上回来补份量 | 当日页有多组日期控件，营养合计在餐次列表后。菜品库已经能带份量和营养记餐，通用记餐表单仍要逐行填写。 | 饮食首屏看选中日的营养与餐次，点「记一餐」直接选常吃菜品。回到这顿饭，点一次「编辑」就能改实际食用份量。 |
 | 看这个月花了多少，顺便处理一条账单 | 消费首页展示已加载流水的小计，月度导入候选另在管理入口。候选行默认展开多个输入框。 | 首屏金额写清月份、币种和覆盖范围，下方展示待处理笔数。点进去先看商家、金额与问题，有错才展开编辑。 |
 
-现状依据为实际挂载的模块及详情。[Android 导航](../../client/android/app/src/main/java/com/shadow/life/LifeNavigation.kt) · [健康与饮食页](../../client/android/app/src/main/java/com/shadow/life/HealthMealsScreens.kt) · [食堂与常吃菜品](../../client/android/app/src/main/java/com/shadow/life/NativeCanteenProfiles.kt) · [消费工作区](../../client/android/app/src/main/java/com/shadow/life/DomainWorkspaceScreens.kt) · [账单候选行](../../client/android/app/src/main/java/com/shadow/life/NativeMoneyImportSection.kt)
+现状依据为实际挂载的模块及详情。[Android 导航](https://github.com/Cylunex/shadow-life/blob/e4cda94a7a9c24e454e0edf7ce187fdb18255a39/client/android/app/src/main/java/com/shadow/life/LifeNavigation.kt) · [健康与饮食页](https://github.com/Cylunex/shadow-life/blob/e4cda94a7a9c24e454e0edf7ce187fdb18255a39/client/android/app/src/main/java/com/shadow/life/HealthMealsScreens.kt) · [食堂与常吃菜品](https://github.com/Cylunex/shadow-life/blob/e4cda94a7a9c24e454e0edf7ce187fdb18255a39/client/android/app/src/main/java/com/shadow/life/NativeCanteenProfiles.kt) · [消费工作区](https://github.com/Cylunex/shadow-life/blob/e4cda94a7a9c24e454e0edf7ce187fdb18255a39/client/android/app/src/main/java/com/shadow/life/DomainWorkspaceScreens.kt) · [账单候选行](https://github.com/Cylunex/shadow-life/blob/e4cda94a7a9c24e454e0edf7ce187fdb18255a39/client/android/app/src/main/java/com/shadow/life/NativeMoneyImportSection.kt)
 
 ## 从成熟产品借什么
 
@@ -63,7 +63,7 @@
 | 餐次详情 | 顶部一个「编辑」入口，内含餐别、日期、备注和已有食物。食物行默认只占一行，点开改原份量、单位和实际吃了多少，提供半份、全份及自填。沿用菜品基准、每餐估重和摄入条目的来源，按实吃比例折算一次。分项更正逐项显示同步结果并保留未完成草稿。整餐增删和一次提交的语义需单独校验合同。 |
 | 餐单、食材、采购 | 餐单按天看，点菜进食谱详情。份数切换只换算有数值与兼容单位的原料。库存按实际到期日显示「还剩 2 天」；有批次和数量才提供扣减。采购将待买放上方、已买折叠；要形成入库记录时补齐数量和批次。采购清单与消费共享常购价格入口。 |
 
-例如午餐有三样菜，只知道两样的热量，页面写「已记录 420 kcal · 2／3 项有热量」。点一行即可看到哪样缺数据；「基本记全」只表达用户对当天记录的判断。手动记一顿无需先关联支付。菜品库已支持采用常用份量、档口营养及出处，本轮把这条路径接进主表单。[菜品库](../../client/android/app/src/main/java/com/shadow/life/NativeCanteenProfiles.kt) · [餐次详情](../../client/android/app/src/main/java/com/shadow/life/MealDetailContent.kt) · [现有逐项更正](../../client/android/app/src/main/java/com/shadow/life/MealIntakeEditor.kt)
+例如午餐有三样菜，只知道两样的热量，页面写「已记录 420 kcal · 2／3 项有热量」。点一行即可看到哪样缺数据；「基本记全」只表达用户对当天记录的判断。手动记一顿无需先关联支付。菜品库已支持采用常用份量、档口营养及出处，本轮把这条路径接进主表单。[菜品库](https://github.com/Cylunex/shadow-life/blob/e4cda94a7a9c24e454e0edf7ce187fdb18255a39/client/android/app/src/main/java/com/shadow/life/NativeCanteenProfiles.kt) · [餐次详情](https://github.com/Cylunex/shadow-life/blob/e4cda94a7a9c24e454e0edf7ce187fdb18255a39/client/android/app/src/main/java/com/shadow/life/MealDetailContent.kt) · [现有逐项更正](https://github.com/Cylunex/shadow-life/blob/e4cda94a7a9c24e454e0edf7ce187fdb18255a39/client/android/app/src/main/java/com/shadow/life/MealIntakeEditor.kt)
 
 Web 饮食日记的「记下这道菜」和「按食谱记餐」默认采用当前浏览日期。补记时可以直接保存到昨天，也可以在草稿里另选日期。保存成功后日记重新读取该日记录。Fork Log 支持把食物或整餐放到指定日期和餐别，Life 将这个可见的日期选择用在已有的门店菜品和食谱入口。[Fork Log](https://github.com/amiv1/ForkLog#-fork-highlights)
 

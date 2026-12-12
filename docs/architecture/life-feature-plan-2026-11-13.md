@@ -47,7 +47,7 @@ Web 的「记录 → 时间线 → 生活记录与复盘」和 Android 记录页
 
 **操作。** 当前动作提供「换动作」。已完成两组则保留两组，未完成的剩余位置切换到所选动作，输入按新动作的次数或秒数、器械和重量重新开始。换到已在组合中的动作时定位现有动作并追加空组，遵守每动作组数上限。用户点「以后也这样练」才单独更新计划，训练保存与计划更新分别返回回执。
 
-**实现分两次合并。** 先加有界只读查询（拟用 `health.exercise_history`），按主体、动作 ID、单位、器械读取最近三个有有效完成组的训练，日期及稳定 ID 排序，返回记录 ID 与实际组。当前 Web 实现会逐页找训练并逐条读详情；两端改为每次选动作最多一个历史请求。先对已有力量训练 JSON 做有界返回并测查询计划、耗时；只有数据量证明需要时才加投影或索引。再改两端草稿与进行中控件，沿用 `health.record_workout` 和 v1 的唯一动作约束，历史草稿继续可恢复；编辑长期计划走原 `health.set_plan` 的修订检查。[Web 历史查询](../../client/web/src/workout-history.ts) · [组与草稿](../../client/web/src/workout-session.ts) · [Android 草稿](../../client/android/app/src/main/java/com/shadow/life/TrainingDraft.kt) · [实际动作合同](../../shared/contracts/src/workout-menu.ts)
+**实现分两次合并。** 先加有界只读查询（拟用 `health.exercise_history`），按主体、动作 ID、单位、器械读取最近三个有有效完成组的训练，日期及稳定 ID 排序，返回记录 ID 与实际组。当前 Web 实现会逐页找训练并逐条读详情；两端改为每次选动作最多一个历史请求。先对已有力量训练 JSON 做有界返回并测查询计划、耗时；只有数据量证明需要时才加投影或索引。再改两端草稿与进行中控件，沿用 `health.record_workout` 和 v1 的唯一动作约束，历史草稿继续可恢复；编辑长期计划走原 `health.set_plan` 的修订检查。[Web 历史查询](../../client/web/src/workout-history.ts) · [组与草稿](../../client/web/src/workout-session.ts) · [Android 草稿](https://github.com/Cylunex/shadow-life/blob/e4cda94a7a9c24e454e0edf7ce187fdb18255a39/client/android/app/src/main/java/com/shadow/life/TrainingDraft.kt) · [实际动作合同](../../shared/contracts/src/workout-menu.ts)
 
 **验收。** A 已完成两组后换 B 完成一组，保存和断线重试后仍只有 A×2、B×1。覆盖换回 A、次数换秒数、无历史、历史记录作废、切换动作时旧响应晚到、恢复 v1 草稿，以及计划更新失败后训练仍可查看。以同一批有大量无关历史的合成数据记录改造前后请求数与耗时，再决定索引策略。
 
@@ -108,10 +108,10 @@ Web 的「记录 → 时间线 → 生活记录与复盘」和 Android 记录页
 
 | 功能 | 服务端与存储 | Android 与 Web |
 | --- | --- | --- |
-| 01 晨评 | 扩展 wellbeing 投影的手工来源和填写时刻，新增保存与范围读取。用同一归一化规则回读刚写入的晨评；设备任务稍后抵达时重算睡眠一侧。 | Android 睡眠日卡补填；Web 健康页读取同一范围，可按日更正。[Android 健康页](../../client/android/app/src/main/java/com/shadow/life/HealthMealsScreens.kt) |
-| 02 换动作 | 动作历史查询落在健康读取端口和 PostgreSQL 适配层；查询只返回已完成组。现有力量训练 v1 足以保存本次事实。 | 在两端训练组件扩展草稿操作，同步更新恢复与去重用例。[Android 训练](../../client/android/app/src/main/java/com/shadow/life/TrainingMenuScreen.kt) · [Web 训练](../../client/web/src/WorkoutMenuPanel.tsx) |
-| 03 衔接 | 计划附属表以旅程与日计划为范围，存起终点、手填耗时和提前量；Kernel 统一计算余量。对旅程成员先过滤端点可见性，再组装在线及离线结果。 | 余量行紧邻固定事项。两端各自保留已有离线入口，展示同一估算时点。[Web 每日行程](../../client/web/src/TravelItinerary.tsx) · [Android 离线行程](../../client/android/app/src/main/java/com/shadow/life/NativeOfflineItinerary.kt) |
-| 04 菜品偏好 | 增加主体范围内的门店菜品偏好表；更新按偏好修订，门店读取按最近标记分页，返回可见来源引用。 | 订单行写入、店铺页回看；两端详情共享筛选口径。[Web 消费详情](../../client/web/src/RecordDetailContent.tsx) · [Android 详情](../../client/android/app/src/main/java/com/shadow/life/DomainDetailContent.kt) |
+| 01 晨评 | 扩展 wellbeing 投影的手工来源和填写时刻，新增保存与范围读取。用同一归一化规则回读刚写入的晨评；设备任务稍后抵达时重算睡眠一侧。 | Android 睡眠日卡补填；Web 健康页读取同一范围，可按日更正。[Android 健康页](https://github.com/Cylunex/shadow-life/blob/e4cda94a7a9c24e454e0edf7ce187fdb18255a39/client/android/app/src/main/java/com/shadow/life/HealthMealsScreens.kt) |
+| 02 换动作 | 动作历史查询落在健康读取端口和 PostgreSQL 适配层；查询只返回已完成组。现有力量训练 v1 足以保存本次事实。 | 在两端训练组件扩展草稿操作，同步更新恢复与去重用例。[Android 训练](https://github.com/Cylunex/shadow-life/blob/e4cda94a7a9c24e454e0edf7ce187fdb18255a39/client/android/app/src/main/java/com/shadow/life/TrainingMenuScreen.kt) · [Web 训练](../../client/web/src/WorkoutMenuPanel.tsx) |
+| 03 衔接 | 计划附属表以旅程与日计划为范围，存起终点、手填耗时和提前量；Kernel 统一计算余量。对旅程成员先过滤端点可见性，再组装在线及离线结果。 | 余量行紧邻固定事项。两端各自保留已有离线入口，展示同一估算时点。[Web 每日行程](../../client/web/src/TravelItinerary.tsx) · [Android 离线行程](https://github.com/Cylunex/shadow-life/blob/e4cda94a7a9c24e454e0edf7ce187fdb18255a39/client/android/app/src/main/java/com/shadow/life/NativeOfflineItinerary.kt) |
+| 04 菜品偏好 | 增加主体范围内的门店菜品偏好表；更新按偏好修订，门店读取按最近标记分页，返回可见来源引用。 | 订单行写入、店铺页回看；两端详情共享筛选口径。[Web 消费详情](../../client/web/src/RecordDetailContent.tsx) · [Android 详情](https://github.com/Cylunex/shadow-life/blob/e4cda94a7a9c24e454e0edf7ce187fdb18255a39/client/android/app/src/main/java/com/shadow/life/DomainDetailContent.kt) |
 | 05 间隔记录 | 定义与发生分表；建立主体／定义／发生日期索引和有来源时的唯一约束。只读查询按有效发生日排序，计算相邻天数。 | 快速新增可先选常用定义，详情提供补记及来源回跳。关联本身返回独立回执，详情保留原次卡或物品事件引用。[次卡实现](../../server/database/src/service-cards.ts) |
 
 ## 合并、兼容与验证
