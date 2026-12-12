@@ -59,10 +59,16 @@ await withOfflinePostgres(async url=>{
     await morning.getByLabel('查看截至').fill(date);
     await morning.getByLabel('精力（0–10）').fill('0');
     await morning.getByLabel('备注').fill('逐日晨评回读');
+    const savePath='**/api/commands/health.save_morning_checkin';
+    const submitted=page.waitForRequest(savePath),release=Promise.withResolvers();
+    await page.route(savePath,async route=>{await release.promise;await route.continue();},{times:1});
     await morning.getByRole('button',{name:'保存晨评'}).click();
+    await submitted;
+    await morning.getByLabel('备注').fill('保存期间补写的内容');
+    release.resolve();
     await morning.getByText(/首次填写于/).waitFor();
     assert.equal(await morning.getByLabel('精力（0–10）').inputValue(),'0');
-    assert.equal(await morning.getByLabel('备注').inputValue(),'逐日晨评回读');
+    assert.equal(await morning.getByLabel('备注').inputValue(),'保存期间补写的内容');
     await morning.getByLabel('备注').fill('保留我的更正');
     await run('health.save_morning_checkin',{wake_date:date,time_zone:'Asia/Shanghai',filled_at:new Date().toISOString(),energy_level:2,sleep_quality:null,notes:'另一端填写',expected_revision:1});
     await morning.getByRole('button',{name:'保存晨评'}).click();

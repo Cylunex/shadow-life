@@ -42,6 +42,7 @@ export function LifeProjectPanel({headers,capabilities,execute,identityKey}:{hea
       setActionProject(current=>current||page.items[0]?.id||"");
     }catch(caught){
       if(controller.signal.aborted)return;
+      setNextOffset(offset);
       setListState("error");setError(caught instanceof Error?caught.message:"读取项目失败");
     }
   }

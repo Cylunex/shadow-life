@@ -17,6 +17,10 @@ export function TrainingWorkspace({showEditor,...props}:TrainingProps & {showEdi
   const canRead=capabilities.has("health.records");
   const [plans,setPlans]=useState<MenuPlan[]>();
   const [loadError,setLoadError]=useState("");
+  const [planVersion,setPlanVersion]=useState(0);
+  function reloadPlans(){
+    setPlans(undefined);setLoadError("");setPlanVersion(value=>value+1);
+  }
   const [version,setVersion]=useState(0);
   const refresh=()=>setVersion(value=>value+1);
   useEffect(()=>{
@@ -26,17 +30,17 @@ export function TrainingWorkspace({showEditor,...props}:TrainingProps & {showEdi
       .then(items=>{if(!controller.signal.aborted)setPlans(items);})
       .catch(error=>{if(!controller.signal.aborted)setLoadError(String(error));});
     return()=>controller.abort();
-  },[headers,canRead]);
+  },[headers,canRead,planVersion]);
   return <>
     {canRead&&<WorkoutMenuPanel {...props} plans={plans??[]} loaded={!!plans} loadError={loadError}
-      onPlans={items=>{setPlans(items);setLoadError("");refresh();}} onChanged={refresh}/>}
+      reloadPlans={reloadPlans} onChanged={refresh}/>}
     {showEditor&&capabilities.has("health.record_workout")&&<WorkoutPanel {...props}
       plans={plans??[]} version={version} onChanged={refresh}/>}
   </>;
 }
 
-function WorkoutMenuPanel({headers,capabilities,execute,date,timeZone,onChanged,identityKey,plans,onPlans,loaded,loadError}:TrainingProps & {
-  plans:MenuPlan[]; onPlans:(plans:MenuPlan[])=>void; loaded:boolean; loadError:string; onChanged:()=>void
+function WorkoutMenuPanel({headers,capabilities,execute,date,timeZone,onChanged,identityKey,plans,reloadPlans,loaded,loadError}:TrainingProps & {
+  plans:MenuPlan[]; reloadPlans:()=>void; loaded:boolean; loadError:string; onChanged:()=>void
 }){
   const storageKey=workoutDraftKey(identityKey);
   const [draft,setDraft]=useState<WorkoutDraft>(()=>{try{return readWorkoutDraft(sessionStorage,storageKey)??emptyWorkout(date,timeZone,workoutThemeForDate(homeWorkoutMenu,date));}catch{return emptyWorkout(date,timeZone,workoutThemeForDate(homeWorkoutMenu,date));}});
@@ -74,8 +78,29 @@ function WorkoutMenuPanel({headers,capabilities,execute,date,timeZone,onChanged,
     setMenu(nextMenu);setPreferred([]);setDraft(plannedDraft(emptyWorkout(date,timeZone,theme,id),nextMenu));setFocus(theme);setName(plan?.title??"居家力量 · 自选动作");setError("");setMessage("");
   }
   function updateExercise(id:string,change:(row:SessionExercise)=>SessionExercise){setDraft(current=>({...current,exercises:current.exercises.map(row=>row.exercise.id===id?change(row):row)}));}
-  function moveExercise(index:number,offset:number){setDraft(current=>{const next=[...current.exercises];next.splice(index+offset,0,next.splice(index,1)[0]!);return{...current,exercises:next};});}
-  async function savePlan(nextMenu=menu){setPending(true);setError("");setMessage("");try{const result=await execute("health.set_plan",buildMenuPlan(nextMenu,name,selected),"workout:menu");if(result.status!=="committed")throw new Error("保存结果尚未确认，请检查执行回执后重试");const next=await loadMenuPlans(fetch,headers);onPlans(next);setDraft(current=>({...current,planId:String(result.actual_values.health_plan_id)}));setMenu(nextMenu);setPreferred([]);setMessage("动作菜单已保存");}catch(caught){setError(caught instanceof Error?caught.message:String(caught));}finally{setPending(false);}}
+  function moveExercise(index:number,offset:number){
+    const exercises=[...draft.exercises];
+    exercises.splice(index+offset,0,...exercises.splice(index,1));
+    setDraft({...draft,exercises});
+    if(draft.started)setActiveExercise(index+offset);
+  }
+  function removeExercise(index:number){
+    const exercises=draft.exercises.filter((_,i)=>i!==index);
+    setDraft({...draft,exercises,started:draft.started&&exercises.length>0});
+    setActiveExercise(Math.max(0,Math.min(index,exercises.length-1)));
+  }
+  const canSavePlan=loaded&&!pending&&(!draft.planId||!!selected)&&!!name.trim();
+  async function savePlan(nextMenu=menu){
+    setPending(true);setError("");setMessage("");
+    try{
+      const result=await execute("health.set_plan",buildMenuPlan(nextMenu,name,selected),"workout:menu");
+      if(result.status!=="committed")throw new Error("保存结果尚未确认，请检查执行回执后重试");
+      setDraft(current=>({...current,planId:String(result.actual_values.health_plan_id)}));
+      setMenu(nextMenu);setPreferred([]);setMessage("动作菜单已保存");
+      reloadPlans();onChanged();
+    }catch(caught){setError(caught instanceof Error?caught.message:String(caught));}
+    finally{setPending(false);}
+  }
   async function record(){setPending(true);setError("");setMessage("");try{
     const result=await execute("health.record_workout",buildSessionWorkout(draft),"workout:strength");if(result.status!=="committed")throw new Error("记录结果尚未确认，请检查执行回执后重试");
     setDraft(emptyWorkout(date,timeZone,draft.focus,draft.planId));setMessage("训练已保存，只记录了确认完成的组");
@@ -89,6 +114,7 @@ function WorkoutMenuPanel({headers,capabilities,execute,date,timeZone,onChanged,
   return <section className="workout-menu editor-card" aria-label="自选训练动作菜单">
     <header className="training-hero"><div><span className="eyebrow">{draft.started?"训练进行中":"今天练什么"}</span><h2>{workoutFocusLabels[draft.focus]}<small>自选训练</small></h2><p>{selected?.title??(draft.planId?"已保留原计划的训练草稿":"自由训练 · 徒手 / 哑铃")}</p></div><div className="training-count"><strong>{completed}</strong><span>已完成组数</span></div></header>
     <nav className="training-tabs" aria-label="训练导航">{[["today","今日训练"],["library","动作库"],["plans","我的计划"]].map(([key,label])=><button key={key} type="button" aria-current={tab===key?"page":undefined} onClick={()=>setTab(key!)}>{label}</button>)}</nav>
+    {loadError&&<p role="alert">{loadError} <button type="button" onClick={reloadPlans}>重新读取计划</button></p>}
     {error&&<p role="alert" className="inline-error">{error}</p>}{message&&<p role="status">{message}</p>}{draftWarning&&<p role="status">{draftWarning}</p>}
     {draft.restUntil>0&&<aside className="training-rest" aria-label="组间休息"><div><strong>{remaining?`${remaining}s`:"休息结束"}</strong><span>组间休息</span></div><div>{[30,60,90].map(seconds=><button type="button" className="secondary" disabled={pending} key={seconds} onClick={()=>{setRestLength(seconds);setDraft(current=>({...current,restUntil:Date.now()+seconds*1000}));}}>{seconds}s</button>)}<button type="button" className="secondary" disabled={pending} onClick={()=>setDraft(current=>({...current,restUntil:0}))}>跳过</button></div></aside>}
     {tab!=="today"&&draft.exercises.length>0&&<div className="training-basket"><span><b>{draft.exercises.length}</b> 个动作 · {completed} 组完成</span><button type="button" onClick={()=>setTab("today")}>查看今日训练 →</button></div>}
@@ -117,22 +143,22 @@ function WorkoutMenuPanel({headers,capabilities,execute,date,timeZone,onChanged,
             <option value="">选择替代动作</option>
             {menu.exercises.filter(item=>item.id!==row.exercise.id).map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
           </select></label>}
-          <div className="training-row-actions"><button type="button" className="secondary" disabled={pending||index===0} onClick={()=>moveExercise(index,-1)}>上移</button><button type="button" className="secondary" disabled={pending||index===draft.exercises.length-1} onClick={()=>moveExercise(index,1)}>下移</button><button type="button" className="secondary" disabled={pending||row.sets.some(set=>set.completed)} onClick={()=>setDraft(current=>({...current,exercises:current.exercises.filter(item=>item.exercise.id!==row.exercise.id)}))}>移除</button></div>
+          <div className="training-row-actions"><button type="button" className="secondary" disabled={pending||index===0} onClick={()=>moveExercise(index,-1)}>上移</button><button type="button" className="secondary" disabled={pending||index===draft.exercises.length-1} onClick={()=>moveExercise(index,1)}>下移</button><button type="button" className="secondary" disabled={pending||row.sets.some(set=>set.completed)} onClick={()=>removeExercise(index)}>移除</button></div>
         </article>)}
         {draft.started&&<><p className="menu-tip">只有点过“完成”的组会保存。重量按每只哑铃填写；单侧动作按每侧次数记录。</p>{canWrite&&<button type="button" disabled={pending||!completed} onClick={()=>void record()}>结束并保存 · {completed} 组</button>}</>}
         <button type="button" className="secondary" disabled={pending||completed>0} onClick={()=>{setDraft(emptyWorkout(date,timeZone,draft.focus,draft.planId));setError("");}}>清空未完成的组合</button>
       </>}
     </section>}
-    {preferred.length>0&&capabilities.has("health.set_plan")&&<button type="button" disabled={pending} onClick={()=>void savePlan({...menu,preferred_exercises:preferred})}>以后也这样练</button>}
+    {preferred.length>0&&capabilities.has("health.set_plan")&&<button type="button" disabled={!canSavePlan} onClick={()=>void savePlan({...menu,preferred_exercises:preferred})}>以后也这样练</button>}
     {tab==="library"&&<section aria-label="动作库"><div className="panel-heading"><h3>动作库</h3><span>{menu.exercises.length} 个备选</span></div><label>搜索动作<input type="search" placeholder="卧推、飞鸟、平板…" value={query} onChange={event=>setQuery(event.target.value)}/></label><div className="menu-focus" role="group" aria-label="身体部位">{menu.priorities.map(key=><button type="button" key={key} className={focus===key?"":"secondary"} aria-pressed={focus===key} onClick={()=>setFocus(key)}>{workoutFocusLabels[key]}</button>)}</div>
       <div className="menu-filters"><label>器械<select aria-label="器械" value={equipment} onChange={event=>setEquipment(event.target.value)}><option value="all">徒手和哑铃</option><option value="bodyweight">徒手</option><option value="dumbbell">哑铃</option></select></label><label>难度<select aria-label="难度" value={difficulty} onChange={event=>setDifficulty(event.target.value)}><option value="all">全部难度</option>{Object.entries(workoutDifficultyLabels).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label></div>
       <div className="menu-exercises">{visible.map(exercise=>{const chosen=draft.exercises.some(row=>row.exercise.id===exercise.id);return <article key={exercise.id}><div className="panel-heading"><div><small>{workoutFocusLabels[exercise.focus]} · {exercise.equipment==="bodyweight"?"徒手":"哑铃"}</small><h3>{exercise.name}</h3></div><span className="training-badge">{workoutDifficultyLabels[exercise.difficulty]}</span></div><details><summary>动作说明 / 教学</summary><p>{exercise.guidance}</p><p className="menu-caution">{exercise.caution}</p><a href={exercise.source_url} target="_blank" rel="noreferrer">打开教学参考</a></details><button type="button" className="secondary" disabled={pending||chosen||draft.exercises.length>=30} onClick={()=>setDraft(current=>({...current,exercises:[...current.exercises,{exercise,sets:[blankSet()]}]}))}>{chosen?"✓ 已加入":"＋ 加入训练"}</button></article>;})}</div>
       {!visible.length&&<p>暂无匹配动作，试试其他筛选。</p>}
     </section>}
-    {tab==="plans"&&<section aria-label="我的计划"><h3>我的计划</h3>{!loaded&&!loadError&&<p role="status">正在读取你的计划…</p>}{loadError&&<p role="alert">{loadError}</p>}{loaded&&!plans.length&&<p>还没有已保存的计划，可以先自由训练。</p>}<div className="training-plans">{plans.map(plan=><article key={plan.id}><span className="eyebrow">{plan.id===draft.planId?"当前计划":"训练计划"}</span><h3>{plan.title}</h3><p>{planWeekdays(plan).map(day=>`周${"一二三四五六日"[day-1]}`).join(" · ")||"自选安排"}</p><button type="button" className="secondary" disabled={pending} onClick={()=>{selectPlan(plan.id);if(!draft.exercises.length)setTab("library");}}>使用这个计划</button></article>)}</div>
+    {tab==="plans"&&<section aria-label="我的计划"><h3>我的计划</h3>{!loaded&&!loadError&&<p role="status">正在读取你的计划…</p>}{loaded&&!plans.length&&<p>还没有已保存的计划，可以先自由训练。</p>}<div className="training-plans">{plans.map(plan=><article key={plan.id}><span className="eyebrow">{plan.id===draft.planId?"当前计划":"训练计划"}</span><h3>{plan.title}</h3><p>{planWeekdays(plan).map(day=>`周${"一二三四五六日"[day-1]}`).join(" · ")||"自选安排"}</p><button type="button" className="secondary" disabled={pending} onClick={()=>{selectPlan(plan.id);if(!draft.exercises.length)setTab("library");}}>使用这个计划</button></article>)}</div>
       <button type="button" className="secondary" disabled={pending} onClick={()=>selectPlan("")}>自由训练 / 新建菜单</button>
       <label>训练主题<select aria-label="训练主题" disabled={pending||draft.started} value={draft.focus} onChange={event=>{const value=event.target.value as WorkoutFocus;setDraft(current=>({...current,focus:value}));setFocus(value);}}>{menu.priorities.map(key=><option key={key} value={key}>{workoutFocusLabels[key]}</option>)}</select></label>
-      <details><summary>编辑当前菜单与每周主题</summary><p>{menu.priorities.map(key=>workoutFocusLabels[key]).join(" ＞ ")}</p><label>菜单名称<input disabled={pending} value={name} maxLength={200} onChange={event=>setName(event.target.value)}/></label>{menu.days.map((day,index)=><label key={day.weekday}>周{"一二三四五六日"[day.weekday-1]}主题<select disabled={pending} value={day.focus} onChange={event=>{const value=event.target.value as WorkoutFocus;setMenu({...menu,days:menu.days.map((item,i)=>i===index?{...item,focus:value,secondary:item.secondary.filter(key=>key!==value)}:item)});}}>{menu.priorities.map(key=><option key={key} value={key}>{workoutFocusLabels[key]}</option>)}</select></label>)}{capabilities.has("health.set_plan")&&<button type="button" disabled={!loaded||pending||!name.trim()||Boolean(draft.planId&&!selected)} onClick={()=>void savePlan()}>{draft.planId?"保存菜单设置":"保存为新计划"}</button>}</details>
+      <details><summary>编辑当前菜单与每周主题</summary><p>{menu.priorities.map(key=>workoutFocusLabels[key]).join(" ＞ ")}</p><label>菜单名称<input disabled={pending} value={name} maxLength={200} onChange={event=>setName(event.target.value)}/></label>{menu.days.map((day,index)=><label key={day.weekday}>周{"一二三四五六日"[day.weekday-1]}主题<select disabled={pending} value={day.focus} onChange={event=>{const value=event.target.value as WorkoutFocus;setMenu({...menu,days:menu.days.map((item,i)=>i===index?{...item,focus:value,secondary:item.secondary.filter(key=>key!==value)}:item)});}}>{menu.priorities.map(key=><option key={key} value={key}>{workoutFocusLabels[key]}</option>)}</select></label>)}{capabilities.has("health.set_plan")&&<button type="button" disabled={!canSavePlan} onClick={()=>void savePlan()}>{draft.planId?"保存菜单设置":"保存为新计划"}</button>}</details>
     </section>}
     <p className="menu-tip">不必做完动作库。动作引起或加重疼痛时停止，后腰不适优先有支撑的版本。教学链接需联网。</p>
     {draft.started&&tab==="today"&&(()=>{

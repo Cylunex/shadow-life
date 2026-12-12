@@ -35,7 +35,14 @@ await withOfflinePostgres(async url=>{
     assert.match(await menu.locator('.training-basket').innerText(),/2 个动作/u,'both choices survive changing filters');
     assert.equal((await pool.query('select count(*)::int n from health_workout_sessions')).rows[0].n,0);
     await nav.getByRole('button',{name:'我的计划',exact:true}).click();await menu.getByText('编辑当前菜单与每周主题',{exact:true}).click();
-    await menu.getByRole('button',{name:'保存为新计划'}).click();await menu.getByRole('status').filter({hasText:'动作菜单已保存'}).waitFor();
+    const createPlan=menu.getByRole('button',{name:'保存为新计划'});
+    await page.route('**/api/health?item_types=workout_plan&*',route=>route.fulfill({status:503}),{times:1});
+    await createPlan.click();
+    await menu.getByRole('alert').filter({hasText:'训练计划读取失败'}).waitFor();
+    assert.equal(await createPlan.count(),0,'committed plan cannot be submitted again as new after a failed refresh');
+    await menu.getByRole('button',{name:'重新读取计划'}).click();
+    await menu.getByRole('button',{name:'使用这个计划'}).waitFor();
+    await menu.getByRole('status').filter({hasText:'动作菜单已保存'}).waitFor();
     assert.equal((await pool.query('select count(*)::int n from workout_plans')).rows[0].n,1);
     assert.equal((await pool.query('select count(*)::int n from health_workout_sessions')).rows[0].n,0);
     await panel.getByRole('button',{name:'＋ 记录训练'}).click();
@@ -45,6 +52,15 @@ await withOfflinePostgres(async url=>{
     assert.equal(await menu.locator('.training-exercise-nav button').count(),2,'saving a menu must preserve the current combination');
     assert.equal(await menu.locator('.training-exercise').count(),1,'execution shows the selected exercise');
     const press=menu.getByRole('article',{name:'哑铃地板卧推训练',exact:true});
+    await press.getByRole('button',{name:'下移'}).click();
+    assert.equal(await press.count(),1,'reordering keeps the same exercise active');
+    await press.getByRole('button',{name:'上移'}).click();
+    await menu.getByRole('button',{name:'2. 鸟狗式'}).click();
+    await menu.getByRole('button',{name:'移除',exact:true}).click();
+    assert.equal(await press.count(),1,'removing the last exercise selects the preceding one');
+    await nav.getByRole('button',{name:'动作库',exact:true}).click();
+    await menu.locator('.menu-exercises article').filter({hasText:'鸟狗式'}).getByRole('button',{name:'加入训练'}).click();
+    await nav.getByRole('button',{name:'今日训练',exact:true}).click();
     assert.equal(await menu.getByRole('button',{name:'结束并保存'}).isDisabled(),true);
     await press.getByLabel('哑铃地板卧推第1组次数',{exact:true}).fill('10');await press.getByLabel('哑铃地板卧推第1组每只哑铃公斤',{exact:true}).fill('4.5');
     // A populated input alone is not a completed set.

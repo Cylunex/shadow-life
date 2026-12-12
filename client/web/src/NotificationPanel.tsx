@@ -22,7 +22,8 @@ export function NotificationPanel({headers,execute,capabilities}:{
   const [view,setView]=useState<Inbox>(),[draft,setDraft]=useState<Preferences>();
   const [readState,setReadState]=useState(""),[timing,setTiming]=useState("");
   const [loading,setLoading]=useState(true),[pending,setPending]=useState(false);
-  const [readError,setReadError]=useState(false),[error,setError]=useState(""),[message,setMessage]=useState("");
+  const [failed,setFailed]=useState<{cursor:string|undefined;resetDraft:boolean}>();
+  const [error,setError]=useState(""),[message,setMessage]=useState("");
   const [editing,setEditing]=useState(""),[when,setWhen]=useState("");
   const request=useRef<AbortController|null>(null);
   const writable=capabilities.has("notifications.update");
@@ -31,7 +32,7 @@ export function NotificationPanel({headers,execute,capabilities}:{
     request.current?.abort();
     const controller=new AbortController();request.current=controller;
     const params=new URLSearchParams({limit:"20",...(readState?{read_state:readState}:{}),...(timing?{timing}:{}),...(cursor?{cursor}:{})});
-    setLoading(true);setReadError(false);
+    setLoading(true);setFailed(undefined);
     try{
       const response=await fetch("/api/notifications?"+params,{headers,signal:controller.signal});
       if(!response.ok)throw Error();
@@ -42,7 +43,7 @@ export function NotificationPanel({headers,execute,capabilities}:{
       setDraft(old=>old&&!resetDraft?old:{enabled:prefs.enabled,quiet:prefs.quiet_start!==null,
         start:prefs.quiet_start?.slice(0,5)??"22:00",end:prefs.quiet_end?.slice(0,5)??"07:00",
         zone:prefs.revision?prefs.time_zone:zone});
-    }catch{if(!controller.signal.aborted)setReadError(true);}
+    }catch{if(!controller.signal.aborted)setFailed({cursor,resetDraft});}
     finally{if(!controller.signal.aborted)setLoading(false);}
   }
   useEffect(()=>{
@@ -130,7 +131,7 @@ export function NotificationPanel({headers,execute,capabilities}:{
         </div>}
       </div>}
     </li>)}</ul>}
-    {loading?<p role="status">正在读取提醒…</p>:readError?<p role="alert">读取提醒失败。<button type="button" onClick={()=>void load(view?.next_cursor??undefined)}>重试</button></p>
+    {loading?<p role="status">正在读取提醒…</p>:failed?<p role="alert">读取提醒失败。<button type="button" disabled={pending} onClick={()=>void load(failed.cursor,failed.resetDraft)}>重试</button></p>
       :view?.next_cursor?<button type="button" disabled={pending} className="secondary" onClick={()=>void load(view.next_cursor!)}>加载更多提醒</button>
       :!view?.items.length&&<p>没有符合条件的提醒。</p>}
     <small>系统通知仅显示脱敏提示，打开应用后可按权限查看详情。</small>

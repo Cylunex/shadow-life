@@ -70,14 +70,17 @@ export function PersonalRecords({headers,execute,capabilities,sections,mealDay,o
   const openedLink=useRef(false);
   const actions=(available.find(g=>g.title===group)??available[0])?.actions.filter(a=>capabilities.has(a.cap))??[],active=actions[tab]??actions[0];
   function reset(){serial.current++;setBusy(false);setData(undefined);setRows([]);setNext(undefined);setSelected([]);setQr("");setMessage("");}
-  function field(k:string,v:string){setForm(current=>({...current,[k]:v}));}
+  function field(k:string,v:string){
+    if(active?.path&&active.fields.some(f=>f.key===k))reset();
+    setForm(current=>({...current,[k]:v}));
+  }
   function openAction(cap:string,patch:Record<string,string>,record?:Row){
     const index=actions.findIndex(action=>action.cap===cap);
     if(index<0)return;
     reset();setTab(index);setForm(current=>({...current,...patch}));setPicked(record);
   }
   function rowFields(action:Action,row:Row):Record<string,string>{
-    const zone=action.cap==="life.offline_day"?data?.queryZone:undefined;
+    const zone=action.cap==="life.offline_day"?data?.query.time_zone:undefined;
     const patch=Object.fromEntries(Object.entries(action.pick??{}).filter(([key])=>key!=="refs").map(([key,source])=>[key,fill(key,row[source],zone)]));
     if(zone)patch.time_zone=zone;
     return patch;
@@ -92,6 +95,7 @@ export function PersonalRecords({headers,execute,capabilities,sections,mealDay,o
     const patch=rowFields(a,r);
     if(a.cap==="travel.diary")setDiaryRefs(r.refs??[]);
     if(a.cap==="life.merchant_menu"){patch.amount_g="";patch.use_portion="true";}
+    if(a.fields.some(f=>f.key in patch&&patch[f.key]!==fieldValue(a,f)))reset();
     setForm(p=>({...p,...patch}));
     if(a.cap==="life.offline_day"||a.cap==="life.merchant_menu")setPicked(r);
     setMessage("已选中 "+(r.title??r.name??r.label??r.raw_name??r.date??r.id));
@@ -99,8 +103,8 @@ export function PersonalRecords({headers,execute,capabilities,sections,mealDay,o
   const portion: ReturnType<typeof merchantDishProfileSchema.parse>["portion"] =
     picked?.id===form.food_ref_id?.trim()&&picked?.dish===form.dish?.trim()?picked?.profile?.portion:undefined;
   function fieldValue(action:Action,f:Field):string{
-    const diaryDate=action.cap==="life.record_meal"&&f.key==="occurred_on"?mealDay:undefined;
-    return form[f.key]??diaryDate??initial(f);
+    const fallback=action.path?data?.query[f.key]:action.cap==="life.record_meal"&&f.key==="occurred_on"?mealDay:undefined;
+    return form[f.key]??fallback??initial(f);
   }
   function build(a:Action){
     const payload:Row={};
@@ -133,7 +137,8 @@ export function PersonalRecords({headers,execute,capabilities,sections,mealDay,o
     const payload=build(a);
     if(a.path){const params=new URLSearchParams({...payload,...more,...(a.cap==="life.merchant_menu"?{with_profiles:"1"}:{})}),r=await fetch(a.path+"?"+params,{headers});if(!r.ok)throw Error((await r.json()).message??"读取失败");
       const d=await r.json();if(serial.current!==id)return;const list:Row[]=a.rows==="ticket"?[d]:d[a.rows??"items"]??[];
-      setData({...d,queryDay:payload.date,queryZone:payload.time_zone});setRows(prev=>more?[...prev,...list]:list);setSelected([]);
+      setData({...d,query:payload});setRows(prev=>more?[...prev,...list]:list);
+      if(!more)setSelected([]);
       setNext(d.next_cursor?{cursor:d.next_cursor}:d.next_offset!=null?{offset:d.next_offset}:typeof d.next==="string"?{[a.nextParam??"after_id"]:d.next}:d.next&&typeof d.next==="object"?d.next:(a.rows==="containers"?d.more_containers:d.more_items)?{offset:Number(more?.offset??0)+list.length}:undefined);
       if(!list.length)setMessage("没有匹配的记录");
     }else{
@@ -160,7 +165,7 @@ export function PersonalRecords({headers,execute,capabilities,sections,mealDay,o
     ? Math.floor((Date.parse(picked.ended_at)-Date.parse(picked.started_at))/1000) : 0;
   const refunds:Row[]=active.cap==="money.save_return_case"&&picked?.id===form.case_id ? picked?.refunds??[] : [];
   const amounts=new Map((form.allocations??"").split("\n").filter(Boolean).map(line=>line.split(/\s+/u) as [string,string]));
-  const gaps=active.cap==="life.offline_day"&&data?.queryDay&&data.queryZone ? offlineGaps(data.queryDay,data.queryZone,rows,!next) : [];
+  const gaps=active.cap==="life.offline_day"&&data?.query.date&&data.query.time_zone ? offlineGaps(data.query.date,data.query.time_zone,rows,!next) : [];
   return <details open={open} onToggle={e=>setOpen(e.currentTarget.open)}><summary>{sections?.join("、")??"生活记录与复盘"}</summary>{open&&<section className="compact-form personal-records-form">
     <label>方向<select aria-label="方向" value={group||available[0]?.title} onChange={e=>{reset();setGroup(e.target.value);setTab(0);setForm({});setPicked(undefined);setDiaryRefs([]);}}>{available.map(g=><option key={g.title}>{g.title}</option>)}</select></label>
     <label>操作<select aria-label="操作" value={tab} onChange={e=>{reset();setTab(Number(e.target.value));}}>{actions.map((a,i)=><option key={a.title} value={i}>{a.title}</option>)}</select></label>
@@ -189,9 +194,9 @@ export function PersonalRecords({headers,execute,capabilities,sections,mealDay,o
     {message&&<p role="status">{message}</p>}
     {data?.coverage==="unknown_outside_observations"&&<p>已记录 {data.active_minutes} 分钟 · 其余时段覆盖未知</p>}
     {data&&capabilities.has("life.save_offline_interval")&&gaps.map(({start,end})=>{
-      const time=(value:number)=>editableTime(new Date(value).toISOString(),data.queryZone);
+      const time=(value:number)=>editableTime(new Date(value).toISOString(),data.query.time_zone);
       return <button key={start} type="button" className="secondary" onClick={()=>openAction("life.save_offline_interval",{
-        id:"",expected_revision:"",title:"",started_at:time(start),ended_at:time(end),time_zone:data.queryZone,
+        id:"",expected_revision:"",title:"",started_at:time(start),ended_at:time(end),time_zone:data.query.time_zone,
       },{started_at:new Date(start).toISOString(),ended_at:new Date(end).toISOString()})}>补记 {time(start).replace("T"," ")} – {time(end).replace("T"," ")}</button>;
     })}
     {data?.confirmed_expenses!==undefined&&<p>正式支出 {data.confirmed_expenses} 笔，合计 {data.gross_amount} {data.currency}。同日同额的 {data.candidate_groups} 组仍计入合计。</p>}

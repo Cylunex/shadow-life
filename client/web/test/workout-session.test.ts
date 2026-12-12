@@ -40,6 +40,9 @@ test("draft reload preserves original date, completed flags, timer and account i
 test("corrupt or ambiguous persisted drafts cannot replay as actual exercise",()=>{
   const storage=(input:unknown)=>({getItem:()=>JSON.stringify(input)});
   assert.equal(readWorkoutDraft(storage({...draft(),timeZone:"not-a-zone"}),"test"),null);
+  assert.equal(readWorkoutDraft(storage({...draft(),timeZone:undefined}),"test"),null);
+  assert.equal(readWorkoutDraft(storage({...draft(),date:"2026-02-29"}),"test"),null);
+  assert.equal(readWorkoutDraft(storage({...draft(),focus:"constructor"}),"test"),null);
   const input=draft();input.exercises.push(input.exercises[0]!);assert.equal(readWorkoutDraft(storage(input),"test"),null);
   assert.equal(readWorkoutDraft(storage({...draft(),exercises:[{exercise:press,sets:[{value:"",load:"",completed:true}]}]}),"test"),null);
 });

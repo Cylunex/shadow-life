@@ -56,6 +56,10 @@ await withOfflinePostgres(async url=>{
     await panel.getByLabel('日期',{exact:true}).fill('2026-11-13');
     await panel.getByRole('button',{name:'查询',exact:true}).click();
     await panel.getByText(/已记录 30 分钟/).waitFor();
+    await panel.getByLabel('日期',{exact:true}).fill('2026-11-14');
+    assert.equal(await panel.getByRole('button',{name:/补记 2026-11-13/u}).count(),0,'changing day clears old gaps before querying');
+    await panel.getByLabel('日期',{exact:true}).fill('2026-11-13');
+    await panel.getByRole('button',{name:'查询',exact:true}).click();
     await panel.getByRole('button',{name:/补记 2026-11-13 09:30/u}).click();
     assert.equal(await panel.getByLabel('开始时刻',{exact:true}).inputValue(),'2026-11-13T09:30');
     await panel.getByLabel('标题',{exact:true}).fill('合成阅读');
@@ -86,6 +90,25 @@ await withOfflinePostgres(async url=>{
     await panel.getByLabel('操作',{exact:true}).selectOption({label:'浏览容器'});
     await panel.getByRole('button',{name:'查询',exact:true}).click();
     await panel.getByRole('button',{name:'显示容器二维码'}).click();await panel.getByAltText('容器二维码').waitFor();
+
+    await pool.query(`insert into symptom_episodes(id,subject_id,title,started_on,ended_on,time_zone,points)
+      select 'episode_fixture_'||n,$1,'合成发作'||n,'2026-11-07','2026-11-07','America/Los_Angeles','[]'
+      from generate_series(1,41) n`,[context.subjectId]);
+    await page.clock.setFixedTime(new Date('2026-11-13T23:59:00-08:00'));
+    await panel.getByLabel('方向',{exact:true}).selectOption({label:'不适发作'});
+    await panel.getByLabel('操作',{exact:true}).selectOption({label:'期间的发作'});
+    await panel.getByRole('button',{name:'查询',exact:true}).click();
+    const checkboxes=panel.getByLabel('加入导出');
+    await checkboxes.first().check();
+    await page.clock.setFixedTime(new Date('2026-11-14T00:01:00-08:00'));
+    const secondPage=page.waitForRequest('**/api/health/episodes?*');
+    await panel.getByRole('button',{name:'下一页'}).click();
+    assert.equal(new URL((await secondPage).url()).searchParams.get('from'),'2026-11-07','paging keeps the same date range past midnight');
+    await checkboxes.nth(40).waitFor();
+    assert.equal(await panel.getByLabel('结束日期').inputValue(),'2026-11-13');
+    assert.equal(await checkboxes.first().isChecked(),true,'paging preserves the export selection');
+    await panel.getByLabel('开始日期').fill('2026-11-13');
+    assert.equal(await checkboxes.count(),0,'changing filters clears the previous result and selection');
 
     await page.goto(origin+'?tab=plan&section=travel');
     const diary=page.locator('details').filter({has:page.locator('summary',{hasText:'旅行小记'})}).first();
@@ -158,6 +181,38 @@ await withOfflinePostgres(async url=>{
     await page.getByRole('button',{name:'查找功能',exact:true}).click();
     await page.getByRole('link',{name:/账单导入与核对/}).click();
     await page.getByRole('heading',{name:'账单导入复核'}).waitFor();
-    assert.deepEqual(errors,[]);console.log('个人记录 Web 验证通过 · 跨时区记录、退款分配、容器二维码、旅行小记、购买补录、复盘和旧账单链接');
+    await pool.query(`insert into notifications(id,subject_id,source_type,source_id,kind,redacted_title,redacted_body,scheduled_at)
+      select 'notice_retry_'||n,$1,'manual','manual_retry_'||n,'reminder','合成提醒'||n,'合成内容',now()
+      from generate_series(1,21) n`,[context.subjectId]);
+    const button=(root,name)=>root.getByRole('button',{name,exact:true});
+    const failOnce=path=>page.route(path,route=>route.fulfill({status:503}),{times:1});
+    await page.goto(origin);
+    const inbox=page.getByRole('region',{name:'提醒与静默'});
+    await button(inbox,'加载更多提醒').waitFor();
+    await failOnce('**/api/notifications?*');
+    await button(inbox,'刷新提醒').click();
+    await button(inbox,'重试').click();
+    await inbox.getByText('正在读取提醒…').waitFor({state:'detached'});
+    assert.equal(await inbox.locator('li').count(),20,'retrying a refresh must replace page one');
+    await failOnce('**/api/notifications?*');
+    await button(inbox,'加载更多提醒').click();
+    await button(inbox,'重试').click();
+    await inbox.locator('li').nth(20).waitFor();
+
+    await pool.query(`insert into life_projects(id,subject_id,title,goal,state)
+      select 'project_retry_'||n,$1,'重试项目'||n,'核对进度','active' from generate_series(1,21) n`,[context.subjectId]);
+    await page.goto(origin+'?tab=plan&section=projects');
+    const projects=page.locator('.life-projects');
+    await button(projects,'加载更多项目').waitFor();
+    await failOnce('**/api/life/projects?*');
+    await button(projects,'暂停').first().click();
+    await button(projects,'重新读取项目').click();
+    await projects.locator('.status.paused').waitFor();
+    assert.equal(await projects.locator('.project-list>li').count(),20);
+    await failOnce('**/api/life/projects?*');
+    await button(projects,'加载更多项目').click();
+    await button(projects,'重新读取项目').click();
+    await projects.locator('.project-list>li').nth(20).waitFor();
+    assert.deepEqual(errors,[]);console.log('个人记录 Web 验证通过 · 跨时区记录、翻页选择、退款分配、容器二维码、旅行小记、购买补录、复盘、旧账单链接、项目和提醒重试');
   }finally{await web?.close();await unitOfWork.close();}
 });

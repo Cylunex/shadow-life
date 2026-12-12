@@ -40,14 +40,15 @@ function MorningEditor({row,timeZone,execute,reload}:{row:Morning;timeZone:strin
   const previous=row.checkin;
   const [energy,setEnergy]=useState(String(previous?.energy_level??"")), [quality,setQuality]=useState(String(previous?.sleep_quality??""));
   const [notes,setNotes]=useState(previous?.notes??""), [busy,setBusy]=useState(false), [message,setMessage]=useState("");
-  const dirty=useRef(false);
+  const edits=useRef(0);
   useEffect(()=>{
-    if(dirty.current)return;
+    if(edits.current)return;
     setEnergy(String(previous?.energy_level??""));setQuality(String(previous?.sleep_quality??""));setNotes(previous?.notes??"");
   },[previous]);
   const firstFill=useRef<string|undefined>(undefined);
   async function save(e:FormEvent) {
     e.preventDefault(); if(busy)return;
+    const submitted=edits.current;
     setBusy(true); setMessage("");
     firstFill.current??=new Date().toISOString();
     try {
@@ -56,16 +57,16 @@ function MorningEditor({row,timeZone,execute,reload}:{row:Morning;timeZone:strin
         energy_level:energy===""?null:Number(energy),sleep_quality:quality===""?null:Number(quality),notes:notes.trim()||null,
         ...(previous?{expected_revision:previous.revision}:{}),
       },`morning:${timeZone}:${row.wake_date}`);
-      if(receipt.status==="committed"){dirty.current=false;reload();}
+      if(receipt.status==="committed"){if(edits.current===submitted)edits.current=0;reload();}
       else setMessage("尚未收到保存回执");
     } catch(error){setMessage(error instanceof Error?error.message:"晨评保存失败");}
     finally {setBusy(false);}
   }
   return <form className="compact-form" onSubmit={save}>
     <h3>{row.wake_date} 醒来感受</h3>
-    <label>精力（0–10）<input type="number" min="0" max="10" value={energy} onChange={e=>{dirty.current=true;setEnergy(e.target.value);}}/></label>
-    <label>睡眠质量（0–10）<input type="number" min="0" max="10" value={quality} onChange={e=>{dirty.current=true;setQuality(e.target.value);}}/></label>
-    <label>备注<textarea maxLength={2000} value={notes} onChange={e=>{dirty.current=true;setNotes(e.target.value);}}/></label>
+    <label>精力（0–10）<input type="number" min="0" max="10" value={energy} onChange={e=>{edits.current++;setEnergy(e.target.value);}}/></label>
+    <label>睡眠质量（0–10）<input type="number" min="0" max="10" value={quality} onChange={e=>{edits.current++;setQuality(e.target.value);}}/></label>
+    <label>备注<textarea maxLength={2000} value={notes} onChange={e=>{edits.current++;setNotes(e.target.value);}}/></label>
     {previous&&<small>首次填写于 {new Date(previous.filled_at).toLocaleString()}</small>}
     <button disabled={busy||(!energy&&!quality&&!notes.trim())}>保存晨评</button>
     {message&&<p role="alert">{message} <button type="button" onClick={reload}>重新读取</button></p>}

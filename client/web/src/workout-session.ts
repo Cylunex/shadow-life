@@ -1,4 +1,4 @@
-import { recordWorkoutInputSchema, workoutExerciseSchema, workoutFocusLabels, type WorkoutExercise, type WorkoutFocus } from "@shadow/contracts";
+import { ianaTimeZone, localDate, recordWorkoutInputSchema, workoutExerciseSchema, workoutFocusSchema, type WorkoutExercise, type WorkoutFocus } from "@shadow/contracts";
 import type { MenuPlan } from "./workout-menu.js";
 
 export type WorkoutSetDraft={value:string;load:string;completed:boolean};
@@ -57,8 +57,10 @@ export function readWorkoutDraft(storage:Pick<Storage,"getItem">,key:string):Wor
   try{
     const raw=storage.getItem(key);if(!raw||raw.length>250_000)return null;
     const draft=JSON.parse(raw) as WorkoutDraft;
-    if(draft.version!==1||!/^\d{4}-\d{2}-\d{2}$/u.test(draft.date)||!Number.isFinite(Date.parse(`${draft.date}T12:00:00Z`))||!(draft.focus in workoutFocusLabels)||typeof draft.planId!=="string"||typeof draft.started!=="boolean"||!Number.isFinite(draft.restUntil)||!Array.isArray(draft.exercises)||draft.exercises.length>30)return null;
-    new Intl.DateTimeFormat("en",{timeZone:draft.timeZone});
+    if(draft.version!==1||typeof draft.planId!=="string"||typeof draft.started!=="boolean"||!Number.isFinite(draft.restUntil)||!Array.isArray(draft.exercises)||draft.exercises.length>30)return null;
+    localDate.parse(draft.date);
+    ianaTimeZone.parse(draft.timeZone);
+    workoutFocusSchema.parse(draft.focus);
     const ids=new Set<string>();
     for(const row of draft.exercises){
       row.exercise=workoutExerciseSchema.parse(row.exercise);
