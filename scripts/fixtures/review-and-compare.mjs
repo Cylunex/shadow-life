@@ -85,6 +85,10 @@ export async function testReviewAndCompare({page,origin,pool,run,ctx,date,time_z
   await dialog.getByRole("link",{name:/记录月历/}).click();
   await page.getByRole("region",{name:"记录月历"}).waitFor();
   await page.goBack();
+  await dialog.getByRole("link",{name:/记录月历/}).waitFor();
+  assert.equal(await dialog.getByRole("searchbox").inputValue(),"月历");
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({state:"hidden"});
   await prices.getByLabel("商品或原单名称").fill("瓶装");
   await button(prices,"查询历史行价").click();
   await button(prices,"比较同款").first().click();

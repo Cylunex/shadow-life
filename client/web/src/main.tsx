@@ -98,7 +98,12 @@ const initialSection=initialUrl.searchParams.get("section");
 
 type EntryDraft={fields:RecordFormFields;pending?:boolean;error?:string;saved?:boolean};
 type EntryKey=PlanKind|"library";
+type CaptureDrafts=Partial<Record<RecordKind,Pick<EntryDraft,"fields"|"error">>>;
 
+function pushPage(url:string|URL,fromSearch=false){
+  history.replaceState({...history.state,shadowScroll:window.scrollY,shadowSearch:fromSearch},"");
+  history.pushState(fromSearch?{fromSearch:true}:null,"",url);
+}
 function App(){
   const [mealDay,setMealDay]=useState(dayFromLocation);
   const [routeRevision,setRouteRevision]=useState(0);
@@ -111,15 +116,18 @@ function App(){
     setMealDay(day);
     const params=new URLSearchParams(location.search);
     params.set("day",day);
-    history.replaceState(null,"",`?${params}`);
+    history.replaceState(history.state,"",`?${params}`);
   }
   const [featuresOpen,setFeaturesOpen]=useState(false);
+  const pendingSearch=useRef("");
+  const searchButton=useRef<HTMLButtonElement>(null);
+
   const [toolsOpen, setToolsOpen] = useState(initialUrl.searchParams.get("tools") === "1");
   const [tab,setTab]=useState<Tab>(initialTab==="record"||initialTab==="plan"||initialTab==="library"?initialTab:"today");
   const [assistantOpen,setAssistantOpen]=useState(initialTab==="assistant");
   const [section,setSection]=useState<string>(initialSection||(tab==="today"?"timeline":defaultSection[tab]));
   const [quickOpen,setQuickOpen]=useState(false);
-  useModalFocus(quickOpen||assistantOpen||featuresOpen);
+  useModalFocus(quickOpen||assistantOpen||featuresOpen,featuresOpen&&history.state?.shadowSearch?searchButton:undefined);
   useEffect(()=>{
     function searchShortcut(event:KeyboardEvent){
       if(event.defaultPrevented||event.isComposing||event.repeat||event.altKey||event.shiftKey)return;
@@ -133,7 +141,24 @@ function App(){
   const [captureKind,setCaptureKind]=useState<RecordKind>();
   const [captureDay,setCaptureDay]=useState(today);
   const [captureMessage,setCaptureMessage]=useState<string>();
-  const [captureError,setCaptureError]=useState<string>();
+  // Index by the day the editor was opened from. Editing an occurrence date
+  // must not move this draft into another day's unfinished form.
+  const [captures,setCaptures]=useState<Record<string,CaptureDrafts>>({});
+  const capture=captureKind?captures[captureDay]?.[captureKind]:undefined;
+  const blankCapture=useMemo(()=>({...initialRecordFields(captureDay,zone()),kind:captureKind??"expense"}),[captureDay,captureKind,quickOpen]);
+  const fields=capture?.fields??blankCapture;
+  function updateCapture(draft?:CaptureDrafts[RecordKind]){
+    if(!captureKind)return;
+    setCaptures(current=>{
+      const drafts={...current[captureDay]};
+      if(draft)drafts[captureKind]=draft;
+      else delete drafts[captureKind];
+      const next={...current};
+      if(Object.keys(drafts).length)next[captureDay]=drafts;
+      else delete next[captureDay];
+      return next;
+    });
+  }
   const [data,setData]=useState<Partial<Record<DashboardDomain,unknown[]>>>({});
   const [todayData,setTodayData]=useState<TodayOverview>();
   const [timeline,setTimeline]=useState<TimelineItem[]>([]);
@@ -143,6 +168,7 @@ function App(){
   const [healthWorkspace,setHealthWorkspace]=useState<HealthWorkspace>();
   const [capabilities,setCapabilities]=useState<string[]>([]);
   const [identityKey,setIdentityKey]=useState("");
+  useEffect(()=>{if(identityKey)pendingSearch.current="";},[identityKey]);
   const moneyCache=useMemo<MoneyListCache>(()=>({}),[identityKey]);
   const [healthMetric,setHealthMetric]=useState<HealthMetric>("weight");
   const [entries,setEntries]=useState<Partial<Record<EntryKey,EntryDraft>>>({});
@@ -150,7 +176,6 @@ function App(){
   const [readError,setReadError]=useState<string>();
   const [loadState,setLoadState]=useState<LoadState>("loading");
   const [pending,setPending]=useState(false);
-  const [fields,setFields]=useState<RecordFormFields>(()=>initialRecordFields(today(),zone()));
   const dashboardAccess=useRef<Pick<DashboardLoad,"capabilities"|"identity"|"epochHeader">|undefined>(undefined);
   const dashboardRequest=useRef<AbortController>(null);
   const scope:DashboardScope=tab==="today"?"today":tab==="record"&&section==="timeline"?"timeline":
@@ -200,7 +225,7 @@ function App(){
     }else await load();
   }
   useEffect(()=>{void load(scope);return()=>dashboardRequest.current?.abort();},[scope]);
-  useEffect(()=>{const query=new URLSearchParams(location.search);if(toolsOpen)query.set("tools","1");else query.delete("tools");history.replaceState(null,"",`${location.pathname}?${query}${location.hash}`);},[toolsOpen]);
+  useEffect(()=>{const query=new URLSearchParams(location.search);if(toolsOpen)query.set("tools","1");else query.delete("tools");history.replaceState(history.state,"",`${location.pathname}?${query}${location.hash}`);},[toolsOpen]);
   useLayoutEffect(()=>{const previous=history.scrollRestoration;history.scrollRestoration="manual";return()=>{history.scrollRestoration=previous;};},[]);
   useLayoutEffect(()=>{window.scrollTo({top:0,left:0,behavior:"instant"});},[tab,section]);
   useEffect(()=>{if(tab==="today")return;const available=workspaceSections[tab].map(item=>item[0] as string);if(!available.includes(section))setSection(available[0]!);},[tab,section]);
@@ -211,6 +236,7 @@ function App(){
       normalizeLegacyImportRoute(url);
       if(url.href!==location.href)history.replaceState(history.state,"",url);
       setFeaturesOpen(false);
+      setQuickOpen(false);
       setRouteRevision(version=>version+1);
       setMealDay(dayFromLocation());
       const query=new URLSearchParams(location.search),next=query.get("tab");
@@ -226,14 +252,13 @@ function App(){
       const url=new URL(anchor.href);
       if(url.origin!==location.origin||url.pathname!==location.pathname||!url.searchParams.has("tab"))return;
       event.preventDefault();
-      openRoute(url);
+      openRoute(url,anchor.hasAttribute("data-result"));
     }
-    function openRoute(url:URL){
+    function openRoute(url:URL,fromSearch:boolean){
       normalizeLegacyImportRoute(url);
       setFeaturesOpen(false);
       if(url.href===location.href)return;
-      history.replaceState({...history.state,shadowScroll:window.scrollY},"");
-      history.pushState(history.state?.shadowSearch?{fromSearch:true}:null,"",url);
+      pushPage(url,fromSearch);
       restore();
       requestAnimationFrame(()=>{
         const target=url.hash?document.getElementById(url.hash.slice(1)):null;
@@ -243,10 +268,7 @@ function App(){
     }
     function restoreHistory(){
       restore();
-      if(history.state?.shadowSearch){
-        setFeaturesOpen(true);
-        history.replaceState({...history.state,shadowSearch:false},"");
-      }
+      if(history.state?.shadowSearch)setFeaturesOpen(true);
       const scroll=history.state?.shadowScroll;
       if(typeof scroll==="number")requestAnimationFrame(()=>window.scrollTo({top:scroll,left:0,behavior:"instant"}));
     }
@@ -256,28 +278,30 @@ function App(){
   },[]);
   function navigate(next:Tab,nextSection?:string,period?:string,filters?:Record<string,string>){
     const target=next==="today"?undefined:nextSection??defaultSection[next];
-    if(next!==tab||target!==section||period||selectionFromLocation(location.search)){
+    if(next!==tab||(target&&target!==section)||period||filters||selectionFromLocation(location.search)){
       const query=new URLSearchParams(location.search);
       query.set("tab",next);
       if(target)query.set("section",target);else query.delete("section");
-      for(const key of ["prices","recall_on","recall_view","recall_domain","project","interval_event","merchant","dining_view","dish_query","domain","kind","id","record_id","focus","period","item","batch","money_tab","money_currency","money_on","entry_type","category","q"])query.delete(key);
+      for(const key of ["trip","prices","recall_on","recall_view","recall_domain","project","interval_event","merchant","dining_view","dish_query","domain","kind","id","record_id","focus","period","item","batch","money_tab","money_currency","money_on","entry_type","category","q"])query.delete(key);
       if(period)query.set("period",period);
       for(const [key,value] of Object.entries(filters??{}))query.set(key,value);
-      history.pushState(null,"",`${location.pathname}?${query}${location.hash}`);
-      setRouteRevision(version=>version+1);
+      const url=new URL(`?${query}`,location.href);
+      if(url.href!==location.href){
+        pushPage(url,featuresOpen);
+        setRouteRevision(version=>version+1);
+      }
     }
     setAssistantOpen(false);setTab(next);if(target)setSection(target);
   }
   function openCapture(kind?:RecordKind,day=tab==="record"&&["food","health"].includes(section)?mealDay:today()){
     if(pending){setQuickOpen(true);return;}
-    if(kind){setCaptureKind(kind);setFields({...initialRecordFields(day,zone()),kind});}
-    else if(captureMessage||day!==captureDay)setCaptureKind(undefined);
-    setCaptureDay(day);setCaptureMessage(undefined);setCaptureError(undefined);setQuickOpen(true);
+    setCaptureKind(kind??(!captureMessage&&day===captureDay&&capture?captureKind:undefined));
+    setCaptureDay(day);setCaptureMessage(undefined);setQuickOpen(true);
   }
   async function saveCapture(event:FormEvent){
     event.preventDefault();
-    if(pending)return;
-    setPending(true);setCaptureError(undefined);setCaptureMessage(undefined);
+    if(pending||!captureKind)return;
+    setPending(true);updateCapture({fields});setCaptureMessage(undefined);
     try{
       const built=buildFormCommand("record",fields);
       await command(built.capability,built.input,`capture:${fields.kind}`);
@@ -285,10 +309,10 @@ function App(){
       setCaptureMessage(captureSuccess({...fields,metric:fields.healthMetric}));
       if(fields.kind==="meal"||fields.kind==="health")refreshDiary();
       if(fields.kind!=="health")setMoneyVersion(value=>value+1);
-      setFields(initialRecordFields(today(),zone()));
+      updateCapture();
       await refreshAfterWrite();
     }catch(caught){
-      setCaptureError(caught instanceof Error?caught.message:"保存失败");
+      updateCapture({fields,error:caught instanceof Error?caught.message:"保存失败"});
     }finally{setPending(false);}
   }
   useEffect(()=>{
@@ -341,7 +365,7 @@ function App(){
     </>;
   }
   return <main className="app-shell">
-    <header className={`app-header header-${tab}`}><div className="brand-lockup"><img src={appIcon} alt=""/><div><span className="eyebrow">SHADOW LIFE</span><h1>{header.title}</h1><p>{header.subtitle}</p></div></div><div className="header-actions"><button type="button" aria-keyshortcuts="Control+k Meta+k" title="查找功能和记录（⌘K / Ctrl+K）" onClick={()=>setFeaturesOpen(true)}>查找功能</button><span className="date-chip">{formatToday()}</span>{visible.has("agent.discover")&&<button type="button" className="agent-tools-entry" onClick={()=>setToolsOpen(true)}>能力目录</button>}<button type="button" className="icon-button assistant-button" aria-label="打开生活助手" onClick={()=>setAssistantOpen(true)}><AppIcon name="assistant"/><span className="activity-dot"/></button></div>{readError?.includes("登录")&&<a href="/auth/login">重新登录</a>}</header>
+    <header className={`app-header header-${tab}`}><div className="brand-lockup"><img src={appIcon} alt=""/><div><span className="eyebrow">SHADOW LIFE</span><h1>{header.title}</h1><p>{header.subtitle}</p></div></div><div className="header-actions"><button ref={searchButton} type="button" aria-keyshortcuts="Control+k Meta+k" title="查找功能和记录（⌘K / Ctrl+K）" onClick={()=>setFeaturesOpen(true)}>查找功能</button><span className="date-chip">{formatToday()}</span>{visible.has("agent.discover")&&<button type="button" className="agent-tools-entry" onClick={()=>setToolsOpen(true)}>能力目录</button>}<button type="button" className="icon-button assistant-button" aria-label="打开生活助手" onClick={()=>setAssistantOpen(true)}><AppIcon name="assistant"/><span className="activity-dot"/></button></div>{readError?.includes("登录")&&<a href="/auth/login">重新登录</a>}</header>
     <nav className="top-nav" aria-label="主要导航"><NavButton value="today" current={tab} set={navigate} icon="today" label="生活"/><NavButton value="record" current={tab} set={navigate} icon="record" label="记录"/><span className="nav-gap" aria-hidden="true"/><NavButton value="plan" current={tab} set={navigate} icon="plan" label="计划"/><NavButton value="library" current={tab} set={navigate} icon="library" label="资料"/></nav>
     {tab!=="today"&&<nav className="section-nav" aria-label={`${tab}二级导航`}>{workspaceSections[tab].filter(([value])=>value!=="dining"||visible.has("life.merchant_menu")).map(([value,label])=><button type="button" key={value} className={section===value?"active":""} onClick={()=>navigate(tab,value)}>{label}</button>)}</nav>}
     {readError&&<aside className="error">{readError}</aside>}
@@ -349,7 +373,7 @@ function App(){
     {tab==="today"?<TodayPage reminders={<>
       {visible.has("life.interval_events")&&<IntervalReminders key={identityKey} headers={auth} day={today()}/>}
       {visible.has("life.planning_agenda")&&<UpcomingAgenda key={identityKey+today()} day={today()} zone={zone()} headers={auth} capabilities={visible}/>}
-    </>} onRetry={()=>void load("today")} training={visible.has("health.records")?<TrainingHomeCard key={identityKey} headers={auth} date={today()} onOpen={()=>navigate("record","training")}/>:undefined} loadState={loadState} data={todayData} health={healthWorkspace} timeline={timeline} raw={data} onQuick={openCapture} onOpen={navigate} onAssistant={()=>setAssistantOpen(true)} onTravel={tripId=>{const query=new URLSearchParams(location.search);query.set("trip",tripId);history.replaceState(null,"",`${location.pathname}?${query}${location.hash}`);navigate("plan","travel");}} canRecall={visible.has("life.day")} notifications={visible.has("notifications.list")?<NotificationPanel key={identityKey} headers={auth} execute={command} capabilities={visible}/>:undefined}/>:<section className="workspace">
+    </>} onRetry={()=>void load("today")} training={visible.has("health.records")?<TrainingHomeCard key={identityKey} headers={auth} date={today()} onOpen={()=>navigate("record","training")}/>:undefined} loadState={loadState} data={todayData} health={healthWorkspace} timeline={timeline} raw={data} onQuick={openCapture} onOpen={navigate} onAssistant={()=>setAssistantOpen(true)} onTravel={tripId=>navigate("plan","travel",undefined,{trip:tripId})} canRecall={visible.has("life.day")} notifications={visible.has("notifications.list")?<NotificationPanel key={identityKey} headers={auth} execute={command} capabilities={visible}/>:undefined}/>:<section className="workspace">
     {tab!=="record"&&section==="quick"&&newEntry(tab)}
     {tab==="library"&&section==="browse"&&visible.has("library.records")&&<LibraryPanel key={`${identityKey}:${capabilities.join(",")}:${routeRevision}`} identityKey={identityKey} headers={auth} capabilities={visible} execute={command} onChanged={load}/>}
     {tab==="record"&&section==="timeline"&&<RecordBrowser timeline={timeline} nextCursor={timelineCursor} initialLoading={loadState==="loading"} initialError={timelineError} refreshVersion={timelineVersion} routeRevision={routeRevision} returnTo={{href:"?tab=record&section=timeline",label:"返回记录"}} selection={selection} capabilities={visible} headers={auth} execute={command} onChanged={refreshAfterWrite}/>}
@@ -358,7 +382,7 @@ function App(){
     {tab==="record"&&section==="food"&&visible.has("life.list_meals")&&
       <MealDiary key={identityKey} canReadDining={visible.has("life.merchant_menu")} day={mealDay} onDay={day=>{
         if(selection){
-          history.pushState(null,"",dailyHref("food",day));
+          pushPage(dailyHref("food",day));
           setRouteRevision(version=>version+1);
           setMealDay(day);
         }else chooseMealDay(day);
@@ -401,14 +425,19 @@ function App(){
     {tab==="plan"&&section==="supplies"&&visible.has("money.planning")&&<UseCyclePanel headers={auth} capabilities={visible} execute={command}/>}
     </Suspense>
     <button type="button" className="quick-add" aria-label="快速新增" onClick={()=>openCapture()}><AppIcon name="add"/></button>
-    <FeatureDirectory key={identityKey+capabilities.join(",")} identityKey={identityKey} open={featuresOpen} capabilities={visible} headers={auth} onClose={()=>setFeaturesOpen(false)} onOpen={target=>{setFeaturesOpen(false);navigate(target.tab,target.section);}}/>
-    {quickOpen&&<CaptureSheet canSuggestCategories={visible.has("money.summarize")} kind={captureKind} setKind={kind=>{setCaptureKind(kind);setFields({...initialRecordFields(captureDay,zone()),kind});setCaptureMessage(undefined);setCaptureError(undefined);}} fields={fields} setFields={setFields} pending={pending} save={saveCapture} message={captureMessage} error={captureError} onClose={()=>setQuickOpen(false)} onBack={()=>{setCaptureKind(undefined);setCaptureMessage(undefined);setCaptureError(undefined);}} onRecords={()=>{
-      setQuickOpen(false);
-      if(captureKind==="meal"||captureKind==="health"){
-        chooseMealDay(captureDay);
-        navigate("record",captureKind==="meal"?"food":"health");
-      }else navigate("record","money",captureDay.slice(0,7));
-    }} onLibrary={()=>{setQuickOpen(false);navigate("library","browse");}}/>}
+    <FeatureDirectory key={identityKey+capabilities.join(",")} identityKey={identityKey} open={featuresOpen} capabilities={visible}
+      pendingSearch={pendingSearch} loading={loadState==="loading"} onRetry={()=>void load()} headers={auth} onClose={()=>setFeaturesOpen(false)} onOpen={target=>{setFeaturesOpen(false);navigate(target.tab,target.section);}}/>
+    {quickOpen&&<CaptureSheet canSuggestCategories={visible.has("money.summarize")} kind={captureKind} setKind={setCaptureKind}
+      drafts={captures[captureDay]??{}} fields={fields} setFields={fields=>updateCapture({fields})} onClear={()=>updateCapture()}
+      pending={pending} save={saveCapture} message={captureMessage} error={capture?.error}
+      onClose={()=>setQuickOpen(false)} onBack={()=>{setCaptureKind(undefined);setCaptureMessage(undefined);}}
+      onRecords={()=>{
+        setQuickOpen(false);
+        if(captureKind==="meal"||captureKind==="health"){
+          setMealDay(captureDay);
+          navigate("record",captureKind==="meal"?"food":"health",undefined,{day:captureDay});
+        }else navigate("record","money",captureDay.slice(0,7),{money_on:captureDay});
+      }} onLibrary={()=>{setQuickOpen(false);navigate("library","browse");}}/>}
     {assistantOpen&&<div className="assistant-layer" role="dialog" aria-modal="true" aria-label="生活助手"><button type="button" className="layer-scrim" aria-label="关闭助手" onClick={()=>setAssistantOpen(false)}/><section className="assistant-sheet"><div className="sheet-handle"/><div className="panel-heading"><div><span className="eyebrow">SHADOW ASSISTANT</span><h2>生活助手</h2></div><button type="button" className="icon-button" aria-label="关闭" onClick={()=>setAssistantOpen(false)}>×</button></div><Assistant key={`${identityKey}:${capabilities.join(",")}`} headers={auth} writeHeaders={writeHeaders} storage={persistentStorage} execute={command} hasSelection={Boolean(selection)} contextReference={()=>{if(!selection)throw new Error("没有选择记录");return contextReference(selection);}} canAttach={visible.has("agent.create_context_pack")} identityKey={identityKey} scopeKey={capabilities.join(",")}/></section></div>}
     {toolsOpen&&visible.has("agent.discover")&&<Suspense fallback={<p role="status">正在打开能力目录…</p>}><AgentToolsPanel key={identityKey} headers={auth} execute={command} onClose={()=>setToolsOpen(false)} onChanged={refreshAfterWrite}/></Suspense>}
   </main>;
@@ -424,7 +453,7 @@ function EntryForm({tab,fields,setFields,pending,save,canBudget,canHealthPlan,ca
       <button disabled={pending}>{pending?"保存中…":"直接保存"}</button>
     </form>;
   }
-  return <form inert={pending} onSubmit={save}>{tab==="record"&&<><label>实际发生日<input type="date" required value={fields.occurredOn} onChange={event=>setFields({...fields,occurredOn:event.target.value})}/></label><details><summary>更多选项</summary><label>事实时区<input required value={fields.timeZone} onChange={event=>setFields({...fields,timeZone:event.target.value})}/></label></details></>}{isMeal&&<label>餐次<select value={fields.mealType} onChange={event=>setFields({...fields,mealType:event.target.value as MealType})}><option value="breakfast">早餐</option><option value="lunch">午餐</option><option value="dinner">晚餐</option><option value="snack">加餐</option><option value="other">其他</option></select></label>}{isHealth&&<HealthMetricSelect fields={fields} setFields={setFields}/>}<label>{tab==="library"?"标题":isMeal?"吃了什么":isHealth?"测量标签（可选）":"商家或对象（可选）"}<input required={tab==="library"||isMeal} value={fields.title} onChange={event=>setFields({...fields,title:event.target.value})}/></label>{isMeal&&<div className="nutrient-grid"><label>热量 kcal（可选）<input inputMode="decimal" value={fields.mealKcal} onChange={event=>setFields({...fields,mealKcal:event.target.value})}/></label><label>蛋白质 g（可选）<input inputMode="decimal" value={fields.mealProteinG} onChange={event=>setFields({...fields,mealProteinG:event.target.value})}/></label><label>脂肪 g（可选）<input inputMode="decimal" value={fields.mealFatG} onChange={event=>setFields({...fields,mealFatG:event.target.value})}/></label><label>碳水 g（可选）<input inputMode="decimal" value={fields.mealCarbG} onChange={event=>setFields({...fields,mealCarbG:event.target.value})}/></label></div>}{tab!=="library"&&<label>{isMeal?"付款金额（可选）":isHealth?"测量值":"金额"}<input inputMode="decimal" required={!isMeal} value={fields.amount} onChange={event=>setFields({...fields,amount:event.target.value})} placeholder="35.00"/></label>}{isMeal&&fields.amount.trim()&&<label>支付日<input type="date" required value={fields.paymentOn} onChange={event=>setFields({...fields,paymentOn:event.target.value})}/></label>}{isHealth?<label>单位<input required value={fields.unit} onChange={event=>setFields({...fields,unit:event.target.value})}/></label>:!isMeal&&<><label>{tab==="library"?"标签":"分类"}<input value={fields.category} list={categorySuggestions.length?"capture-category-suggestions":undefined} onChange={event=>setFields({...fields,category:event.target.value})}/></label>{categorySuggestions.length>0&&<datalist id="capture-category-suggestions">{categorySuggestions.map(category=><option key={category} value={category}/>)}</datalist>}</>}{(isMoney||(isMeal&&Boolean(fields.amount.trim())))&&<PaymentMethodSelect value={fields.paymentMethod} onChange={paymentMethod=>setFields({...fields,paymentMethod})}/>}<label>说明<textarea required={tab==="library"} value={fields.note} onChange={event=>setFields({...fields,note:event.target.value})}/></label><button disabled={pending}>{pending?"保存中…":"保存记录"}</button></form>;
+  return <form inert={pending} onSubmit={save}>{tab==="record"&&<><label>实际发生日<input type="date" required value={fields.occurredOn} onChange={event=>setFields({...fields,occurredOn:event.target.value,...(isMeal&&!fields.paymentDateEdited?{paymentOn:event.target.value}:{})})}/></label><details><summary>更多选项</summary><label>事实时区<input required value={fields.timeZone} onChange={event=>setFields({...fields,timeZone:event.target.value})}/></label></details></>}{isMeal&&<label>餐次<select value={fields.mealType} onChange={event=>setFields({...fields,mealType:event.target.value as MealType})}><option value="breakfast">早餐</option><option value="lunch">午餐</option><option value="dinner">晚餐</option><option value="snack">加餐</option><option value="other">其他</option></select></label>}{isHealth&&<HealthMetricSelect fields={fields} setFields={setFields}/>}<label>{tab==="library"?"标题":isMeal?"吃了什么":isHealth?"测量标签（可选）":"商家或对象（可选）"}<input required={tab==="library"||isMeal} value={fields.title} onChange={event=>setFields({...fields,title:event.target.value})}/></label>{isMeal&&<div className="nutrient-grid"><label>热量 kcal（可选）<input inputMode="decimal" value={fields.mealKcal} onChange={event=>setFields({...fields,mealKcal:event.target.value})}/></label><label>蛋白质 g（可选）<input inputMode="decimal" value={fields.mealProteinG} onChange={event=>setFields({...fields,mealProteinG:event.target.value})}/></label><label>脂肪 g（可选）<input inputMode="decimal" value={fields.mealFatG} onChange={event=>setFields({...fields,mealFatG:event.target.value})}/></label><label>碳水 g（可选）<input inputMode="decimal" value={fields.mealCarbG} onChange={event=>setFields({...fields,mealCarbG:event.target.value})}/></label></div>}{tab!=="library"&&<label>{isMeal?"付款金额（可选）":isHealth?"测量值":"金额"}<input inputMode="decimal" required={!isMeal} value={fields.amount} onChange={event=>setFields({...fields,amount:event.target.value})} placeholder="35.00"/></label>}{isMeal&&fields.amount.trim()&&<label>支付日<input type="date" required value={fields.paymentOn} onChange={event=>setFields({...fields,paymentOn:event.target.value,paymentDateEdited:true})}/></label>}{isHealth?<label>单位<input required value={fields.unit} onChange={event=>setFields({...fields,unit:event.target.value})}/></label>:!isMeal&&<><label>{tab==="library"?"标签":"分类"}<input value={fields.category} list={categorySuggestions.length?"capture-category-suggestions":undefined} onChange={event=>setFields({...fields,category:event.target.value})}/></label>{categorySuggestions.length>0&&<datalist id="capture-category-suggestions">{categorySuggestions.map(category=><option key={category} value={category}/>)}</datalist>}</>}{(isMoney||(isMeal&&Boolean(fields.amount.trim())))&&<PaymentMethodSelect value={fields.paymentMethod} onChange={paymentMethod=>setFields({...fields,paymentMethod})}/>}<label>说明<textarea required={tab==="library"} value={fields.note} onChange={event=>setFields({...fields,note:event.target.value})}/></label><button disabled={pending}>{pending?"保存中…":"保存记录"}</button></form>;
 }
 function GoalMetricSelect({fields,setFields}:{fields:RecordFormFields;setFields:(fields:RecordFormFields)=>void}){
   const labels={...healthMetricLabels,weight_change_per_week:"每周体重变化",energy_kcal:"每日热量"};
@@ -532,7 +561,11 @@ function WorkspaceShortcut({tone,icon,label,note,onClick}:{tone:string;icon:AppI
 function SummaryCard({tone,icon,label,value,suffix,note,onClick,children}:{tone:string;icon:AppIconName;label:string;value:number|string;suffix:string;note:string;onClick:()=>void;children?:ReactNode}){return <button type="button" className={`summary-card ${tone}`} onClick={onClick}><div className="summary-title"><span className="summary-icon"><AppIcon name={icon}/></span><span>{label}</span><i><AppIcon name="chevron"/></i></div><div className="summary-card-content"><div><strong>{value}<small>{suffix}</small></strong><p>{note}</p></div>{children}</div></button>}
 function Sparkline({values}:{values:number[]}){const points=values.filter(Number.isFinite).slice(-14);if(points.length<2)return null;const min=Math.min(...points),max=Math.max(...points),range=max-min||1,path=points.map((value,index)=>`${index?"L":"M"} ${index/(points.length-1)*100} ${32-(value-min)/range*27}`).join(" ");return <svg className="sparkline" viewBox="0 0 100 36" preserveAspectRatio="none" aria-label="最近趋势"><path className="spark-area" d={`${path} L 100 36 L 0 36 Z`}/><path className="spark-line" d={path}/><circle cx="100" cy={32-(points.at(-1)!-min)/range*27} r="2.2"/></svg>}
 function moneySummary(data:TodayOverview|undefined):{value:string|number;currency:string;note:string}{const totals=data?.domains.money?.totals;if(!Array.isArray(totals))return{value:"—",currency:"",note:"账目暂不可用"};if(!totals.length)return{value:"0",currency:"",note:"今天没有账目"};const row=asObject(totals[0]),currency=String(row.currency??"");return{value:formatMoneyAmount(scalar(row.net_spending??row.gross_expense),currency),currency,note:`支出 ${formatMoneyAmount(row.gross_expense,currency)} − 退款 ${formatMoneyAmount(row.refund,currency)} · 收入 ${formatMoneyAmount(row.income,currency)}`+(totals.length>1?` · 另有 ${totals.length-1} 种币种`:"")};}
-function CaptureSheet({kind,setKind,fields,setFields,pending,save,message,error,onClose,onBack,onRecords,onLibrary,canSuggestCategories}:{canSuggestCategories:boolean;kind:RecordKind|undefined;setKind:(kind:RecordKind)=>void;fields:RecordFormFields;setFields:(fields:RecordFormFields)=>void;pending:boolean;save:(event:FormEvent)=>Promise<void>;message:string|undefined;error:string|undefined;onClose:()=>void;onBack:()=>void;onRecords:()=>void;onLibrary:()=>void}){
+function CaptureSheet({kind,setKind,fields,setFields,pending,save,message,error,onClose,onBack,onRecords,onLibrary,canSuggestCategories,drafts,onClear}:{
+  onClear:()=>void;drafts:CaptureDrafts;canSuggestCategories:boolean;kind:RecordKind|undefined;setKind:(kind:RecordKind)=>void;
+  fields:RecordFormFields;setFields:(fields:RecordFormFields)=>void;pending:boolean;save:(event:FormEvent)=>Promise<void>;
+  message:string|undefined;error:string|undefined;onClose:()=>void;onBack:()=>void;onRecords:()=>void;onLibrary:()=>void;
+}){
   const period=canSuggestCategories&&(kind==="expense"||kind==="income")?fields.occurredOn.slice(0,7):"";
   const [categories,setCategories]=useState<{period:string;items:string[]}>();
   useEffect(()=>{
@@ -550,7 +583,61 @@ function CaptureSheet({kind,setKind,fields,setFields,pending,save,message,error,
     return()=>request.abort();
   },[period]);
   const labels:Record<RecordKind,string>={expense:"记录支出",income:"记录收入",meal:"记录饮食",health:"记录健康"};
-  return <div className="quick-layer" role="dialog" aria-modal="true" aria-label="快速新增"><button type="button" className="layer-scrim" aria-label="关闭" onClick={onClose}/><section className="quick-sheet"><div className="sheet-handle"/>{message?<div className="capture-success"><span className="success-mark">✓</span><h2>已经记下</h2><p>{message}</p><div className="actions"><button type="button" onClick={onRecords}>查看记录</button><button type="button" className="soft-button" disabled={pending} onClick={onBack}>再记一条</button></div></div>:kind?<><div className="section-heading compact"><button type="button" className="icon-button" aria-label="返回" disabled={pending} onClick={onBack}>←</button><div><span className="eyebrow">QUICK CAPTURE</span><h2>{labels[kind]}</h2></div><button type="button" className="icon-button" aria-label="关闭" onClick={onClose}>×</button></div><p className="form-context">直接保存为生活事实；日期与时区决定它在时间线里的位置。</p>{error&&<aside className="error">{error}</aside>}<EntryForm tab="record" fields={fields} setFields={setFields} pending={pending} save={save} canBudget={false} canHealthPlan={false} categorySuggestions={categories?.period===period?categories.items:[]}/></>:<><div className="section-heading compact"><div><span className="eyebrow">QUICK ADD</span><h2>记录什么？</h2></div><button type="button" className="icon-button" aria-label="关闭" onClick={onClose}>×</button></div><div className="quick-grid"><button type="button" onClick={()=>setKind("expense")}><span className="quick-icon money"><AppIcon name="money"/></span><b>支出</b><small>付款与消费</small></button><button type="button" onClick={()=>setKind("income")}><span className="quick-icon income"><AppIcon name="income"/></span><b>收入</b><small>保留来源</small></button><button type="button" onClick={()=>setKind("meal")}><span className="quick-icon meal"><AppIcon name="meal"/></span><b>饮食</b><small>吃了什么</small></button><button type="button" onClick={()=>setKind("health")}><span className="quick-icon health"><AppIcon name="health"/></span><b>健康</b><small>测量事实</small></button><button type="button" onClick={onLibrary}><span className="quick-icon library"><AppIcon name="library"/></span><b>资料</b><small>文档与灵感</small></button></div></>}</section></div>;
+  const choices:Array<[RecordKind,AppIconName,string,string]>=[
+    ["expense","money","支出","付款与消费"],["income","income","收入","保留来源"],
+    ["meal","meal","饮食","吃了什么"],["health","health","健康","测量事实"]
+  ];
+  const sheet=useRef<HTMLElement>(null);
+  const previousKind=useRef(kind);
+  const [cleared,setCleared]=useState<RecordFormFields>();
+  useLayoutEffect(()=>{
+    setCleared(undefined);
+    const panel=sheet.current;
+    if(!panel)return;
+    const previous=previousKind.current;
+    previousKind.current=kind;
+    panel.scrollTop=0;
+    const target=message?".capture-success button":kind?"input:not([type=date]):not(details input)":previous?`[data-kind="${previous}"]`:"[data-kind]";
+    panel.querySelector<HTMLElement>(target)?.focus({preventScroll:true});
+  },[kind,message]);
+  useLayoutEffect(()=>{
+    if(error)sheet.current?.querySelector<HTMLElement>('[role="alert"]')?.focus();
+  },[error]);
+  return <div className="quick-layer" role="dialog" aria-modal="true" aria-label="快速新增">
+    <button type="button" className="layer-scrim" aria-label="关闭" onClick={onClose}/>
+    <section className="quick-sheet" ref={sheet}>
+      <div className="sheet-handle"/>
+      {message?<div className="capture-success">
+        <span className="success-mark">✓</span><h2>已经记下</h2><p role="status">{message}</p>
+        <div className="actions"><button type="button" onClick={onRecords}>查看记录</button>
+          <button type="button" className="soft-button" disabled={pending} onClick={onBack}>再记一条</button>
+        </div>
+      </div>:kind?<><div className="section-heading compact">
+        <button type="button" className="icon-button" aria-label="返回" disabled={pending} onClick={onBack}>←</button>
+        <div><span className="eyebrow">QUICK CAPTURE</span><h2>{labels[kind]}</h2></div>
+        <button type="button" className="icon-button" aria-label="关闭" onClick={onClose}>×</button>
+      </div>
+      <p className="form-context">刷新页面会清空草稿。{" "}
+        {cleared&&!drafts[kind]?
+          <button type="button" className="text-button" onClick={()=>{setFields(cleared);setCleared(undefined);}}>撤销清空</button>:
+          <button type="button" className="text-button" disabled={pending||!!error||!drafts[kind]} onClick={()=>{setCleared(fields);onClear();}}>清空本条</button>}
+      </p>
+      {error&&<aside role="alert" tabIndex={-1} className="error">{error}</aside>}
+      <EntryForm tab="record" fields={fields} setFields={setFields} pending={pending} save={save}
+        canBudget={false} canHealthPlan={false} categorySuggestions={categories?.period===period?categories.items:[]}/>
+      </>:<>
+        <div className="section-heading compact"><div><span className="eyebrow">QUICK ADD</span><h2>记录什么？</h2></div>
+          <button type="button" className="icon-button" aria-label="关闭" onClick={onClose}>×</button></div>
+        <div className="quick-grid">
+          {choices.map(([value,icon,title,description])=><button key={value} type="button" data-kind={value} onClick={()=>setKind(value)}>
+            <span className={`quick-icon ${icon}`}><AppIcon name={icon}/></span>
+            <b>{title}</b><small>{drafts[value]?"继续填写":description}</small>
+          </button>)}
+          <button type="button" onClick={onLibrary}><span className="quick-icon library"><AppIcon name="library"/></span><b>资料</b><small>文档与灵感</small></button>
+        </div>
+      </>}
+    </section>
+  </div>;
 }
 function FactList({data,timeline}:{data:Partial<Record<DashboardDomain,unknown[]>>;timeline:TimelineItem[]}){const labels:Record<DashboardDomain,string>={meals:"饮食",money:"账目",health:"健康",travel:"旅程",library:"资料"};if(timeline.length)return <ul className="activity-list">{timeline.map(item=><li key={`${item.domain}:${item.kind}:${item.id}`}><a href={selectionHref(item)}><span className={`domain-dot ${item.domain}`} aria-hidden="true"/><span><b>{item.title}</b><small>{labels[item.domain]} · {timelineDate(item,true)}</small></span>{item.amount&&<strong>{formatMoneyAmount(item.amount,item.currency)} {item.currency??""}</strong>}<i>›</i></a></li>)}</ul>;const rows=(Object.entries(data) as [DashboardDomain,unknown[]][]).flatMap(([domain,items])=>items.map((item,index)=>normalizeFact(domain,item,index))).sort((left,right)=>right.occurred.localeCompare(left.occurred)).slice(0,12);if(!rows.length)return <p className="empty-copy">还没有可见记录，点击下方 ＋ 留下第一条。</p>;return <ul className="activity-list">{rows.map(row=><li key={`${row.domain}:${row.id}`}><span className={`domain-dot ${row.domain}`}/><span><b>{row.title}</b><small>{labels[row.domain]}{row.occurred?` · ${row.occurred.slice(0,10)}`:""}</small></span>{row.amount&&<strong>{formatMoneyAmount(row.amount,row.currency)} {row.currency??""}</strong>}</li>)}</ul>}
 function normalizeFact(domain:DashboardDomain,item:unknown,index:number){const value=item!==null&&typeof item==="object"?item as Record<string,unknown>:{};return{domain,id:String(value.id??index),title:String(value.title??value.name??value.counterparty??value.metric??value.metric_key??value.entryType??value.entry_type??value.kind??"记录"),amount:typeof value.amount==="string"||typeof value.amount==="number"?String(value.amount):undefined,currency:typeof value.currency==="string"?value.currency:undefined,occurred:String(value.occurred_on??value.occurredOn??value.created_at??value.createdAt??"")};}

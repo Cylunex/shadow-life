@@ -2,7 +2,7 @@ import {lifeSearchResultSchema,localDate} from "@shadow/contracts";
 import {quickPeriods} from "./period-comparison.js";
 import {formatMoneyAmount} from "./money-display.js";
 import {offsetDate} from "./daily-navigation.js";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 
 type Destination = { tab:"record"|"plan"|"library"; section:string };
 const entries:Array<Destination & {title:string;words:string;group:string;permission:string;href?:string}> = [
@@ -43,16 +43,23 @@ function Matches({value,query}:{value:string;query:string}){
 }
 const readCapability:Record<string,string>={meals:"life.list_meals",money:"money.records",health:"health.records",travel:"travel.workspace",library:"library.records"};
 
-export function FeatureDirectory({open,identityKey,capabilities,headers,onOpen,onClose}:{open:boolean;identityKey:string;capabilities:ReadonlySet<string>;headers:HeadersInit;onOpen:(target:Destination)=>void;onClose:()=>void}){
+export function FeatureDirectory({open,identityKey,capabilities,headers,onOpen,onClose,pendingSearch,loading,onRetry}:{
+  open:boolean;identityKey:string;capabilities:ReadonlySet<string>;headers:HeadersInit;
+  onOpen:(target:Destination)=>void;onClose:()=>void;pendingSearch:RefObject<string>;loading:boolean;onRetry:()=>void;
+}){
   const key="life:search:"+identityKey;
   const [saved,setSaved]=useState(()=>readSaved(key));
-  const [filter,setFilter]=useState(empty);
+  // Before access is known, carry only text typed in this tab through the
+  // first account-scoped mount. Results and saved filters stay account-scoped.
+  const [filter,setFilter]=useState(()=>({...empty,q:pendingSearch.current}));
+  const [expanded,setExpanded]=useState(false);
   const {q:query,types,from,to}=filter;
   const [records,setRecords]=useState<ReturnType<typeof lifeSearchResultSchema.parse>["items"]>([]);
   const [next,setNext]=useState<string|null>(null);
-  const [state,setState]=useState<"pending"|"ready"|"failed">("ready");
+  const [state,setState]=useState<"pending"|"ready"|"failed">(query?"pending":"ready");
   const [saveError,setSaveError]=useState("");
   const sheet=useRef<HTMLElement>(null),scroll=useRef(0);
+  const selected=useRef<string|null>(null);
   const allowed=capabilities.has("life.search");
   const active=Boolean(query.trim()||from||to);
   const invalid=types&&!capabilities.has(readCapability[types]!)?"当前没有该领域的读取权限。":
@@ -61,7 +68,8 @@ export function FeatureDirectory({open,identityKey,capabilities,headers,onOpen,o
   const busy=allowed&&active&&!invalid&&state==="pending";
   function change(patch:Partial<Filter>){
     setFilter({...filter,...patch});setRecords([]);setNext(null);setState("pending");
-    scroll.current=0;
+    scroll.current=0;selected.current=null;
+    if(!identityKey&&patch.q!==undefined)pendingSearch.current=patch.q;
   }
   function save(values:Filter[]){
     try{localStorage.setItem(key,JSON.stringify(values));setSaved(values);setSaveError("");}
@@ -89,9 +97,30 @@ export function FeatureDirectory({open,identityKey,capabilities,headers,onOpen,o
   },[open,busy,next,filter,headers]);
   useEffect(()=>{
     if(!open)return;
-    const frame=requestAnimationFrame(()=>{if(sheet.current)sheet.current.scrollTop=scroll.current;});
+    const frame=requestAnimationFrame(()=>{
+      if(!sheet.current||!history.state?.shadowSearch)return;
+      sheet.current.scrollTop=scroll.current;
+      const results=sheet.current.querySelectorAll<HTMLElement>("[data-result]");
+      Array.from(results).find(item=>item.dataset.result===selected.current)?.focus({preventScroll:true});
+    });
     return()=>cancelAnimationFrame(frame);
   },[open]);
+  function moveFocus(event:KeyboardEvent<HTMLElement>){
+    if(event.nativeEvent.isComposing||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey)return;
+    if(event.key!=="ArrowDown"&&event.key!=="ArrowUp")return;
+    const panel=sheet.current,target=event.target;
+    if(!panel||!(target instanceof HTMLElement)||!target.matches("input[type=search],[data-result]"))return;
+    const entries=Array.from(panel.querySelectorAll<HTMLElement>("input[type=search],[data-result]"));
+    if(entries.length<2)return;
+    event.preventDefault();
+    const step=event.key==="ArrowDown"?1:-1;
+    entries[(entries.indexOf(target)+step+entries.length)%entries.length]?.focus();
+  }
+  function close(){
+    if(history.state?.shadowSearch)history.replaceState({...history.state,shadowSearch:false},"");
+    selected.current=null;scroll.current=0;
+    onClose();
+  }
   if(!open)return null;
   const today=new Intl.DateTimeFormat("en-CA").format(new Date());
   const ranges=quickPeriods(today);
@@ -100,11 +129,17 @@ export function FeatureDirectory({open,identityKey,capabilities,headers,onOpen,o
   const shown=entries.filter(entry=>capabilities.has(entry.permission)&&(entry.title+" "+entry.words+" "+entry.group).toLowerCase().includes(query.trim().toLowerCase()))
     .map(entry=>entry.permission==="life.day"?{...entry,href:"?tab=record&section=timeline&recall_on="+today+"#record-calendar"}:entry);
   return <div className="quick-layer" role="dialog" aria-modal="true" aria-label="全部功能">
-    <button type="button" className="layer-scrim" aria-label="关闭全部功能" onClick={onClose}/>
-    <section className="quick-sheet" ref={sheet}>
-      <div className="panel-heading"><h2>全部功能</h2><button type="button" onClick={onClose}>关闭</button></div>
+    <button type="button" className="layer-scrim" aria-label="关闭全部功能" onClick={close}/>
+    <section className="quick-sheet" ref={sheet} onKeyDown={moveFocus} onClickCapture={event=>{
+      if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey||event.button!==0)return;
+      const result=event.target instanceof Element?event.target.closest<HTMLElement>("[data-result]"):null;
+      if(result){selected.current=result.dataset.result??null;scroll.current=sheet.current?.scrollTop??0;}
+    }}>
+      <div className="panel-heading"><h2>全部功能</h2><button type="button" onClick={close}>关闭</button></div>
       <label>找功能{allowed?"和记录":""}<input autoFocus type="search" maxLength={200} value={query} onChange={e=>change({q:e.target.value})} placeholder="试试理发卡、保修、睡眠"/></label>
-      {allowed&&<details><summary>筛选记录{types||from||to?" · 已筛选":""}{saved.length?" · 常用 "+saved.length:""}</summary>
+      {!identityKey&&(loading?<p role="status">正在读取可用功能…</p>:
+        <p role="alert">暂时无法读取可用功能。<button type="button" onClick={onRetry}>重新加载</button></p>)}
+      {allowed&&<details open={expanded} onToggle={event=>setExpanded(event.currentTarget.open)}><summary>筛选记录{types||from||to?" · 已筛选":""}{saved.length?" · 常用 "+saved.length:""}</summary>
         <div className="review-controls search-periods">{Object.entries(ranges).map(([label,period])=>
           <button className="secondary" type="button" key={label} aria-pressed={from===period.from_on&&to===period.to_on}
             onClick={()=>change({from:period.from_on,to:period.to_on})}>{label}</button>)}</div>
@@ -112,7 +147,7 @@ export function FeatureDirectory({open,identityKey,capabilities,headers,onOpen,o
           <label>记录领域<select value={types} onChange={e=>change({types:e.target.value})}>{visibleDomains.map(([id,title])=><option key={id} value={id}>{title}</option>)}</select></label>
           <label>开始日期<input type="date" value={from} max={to} onChange={e=>change({from:e.target.value})}/></label>
           <label>结束日期<input type="date" value={to} min={from} onChange={e=>change({to:e.target.value})}/></label>
-          <button className="secondary" onClick={()=>change(empty)}>清空筛选</button>
+          <button className="secondary" onClick={()=>change({...empty,q:query})}>清空筛选</button>
           <button disabled={!active||!identityKey||!!invalid||saved.length>=10||saved.some(f=>f.q===query&&f.types===types&&f.from===from&&f.to===to)} onClick={()=>save([filter,...saved])}>在本机保存筛选（含关键词）</button>
           {saved.map((f,i)=><div className="full" key={i}><button className="secondary" onClick={()=>change(f)}>{[domains[f.types],f.q,f.from,f.to].filter(Boolean).join(" · ")}</button>
             <button onClick={()=>save(saved.filter(v=>v!==f))}>移除筛选</button></div>)}
@@ -121,12 +156,7 @@ export function FeatureDirectory({open,identityKey,capabilities,headers,onOpen,o
       {active&&allowed&&<section aria-label="相关生活记录"><h3>相关记录{records.length?" · "+records.length:""}</h3><p role="status">{invalid||status}</p>{records.map(record=>{
         const params=new URLSearchParams({tab:"record",section:"timeline",domain:record.domain,kind:record.kind,id:record.id});
         if(record.record_id)params.set("record_id",record.record_id);
-        return <a className="feature-result search-hit" key={[record.domain,record.kind,record.id].join("/")} href={"?"+params} onClick={e=>{
-          if(!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey){
-            scroll.current=sheet.current?.scrollTop??0;
-            history.replaceState({...history.state,shadowSearch:true},"");
-          }
-        }}><b><Matches value={record.title} query={query}/></b>
+        return <a className="feature-result search-hit" key={[record.domain,record.kind,record.id].join("/")} href={"?"+params} data-result={params.toString()}><b><Matches value={record.title} query={query}/></b>
           <small>{record.happened_on} · {domains[record.domain]}{record.amount&&` · ${formatMoneyAmount(record.amount,record.currency)} ${record.currency}`}</small>
           {record.supporting&&record.supporting!==record.title&&<span><Matches value={record.supporting} query={query}/></span>}
         </a>;
@@ -134,9 +164,9 @@ export function FeatureDirectory({open,identityKey,capabilities,headers,onOpen,o
         {(state==="failed"||next)&&<button disabled={busy} onClick={()=>setState("pending")}>{state==="failed"?"重新查找":"加载更多记录"}</button>}
       </section>}
       {shown.map(entry=>entry.href
-        ?<a className="feature-result" key={entry.title} href={entry.href} onClick={onClose}><b>{entry.title}</b><small>{entry.group} ›</small></a>
-        :<button className="feature-result" type="button" key={entry.title} onClick={()=>onOpen(entry)}><b>{entry.title}</b><small>{entry.group} ›</small></button>)}
-      {!shown.length&&!records.length&&!busy&&<p role="status">没有匹配的可用功能，试试其他词或清空搜索。</p>}
+        ?<a className="feature-result" key={entry.title} href={entry.href} data-result={entry.title}><b>{entry.title}</b><small>{entry.group} ›</small></a>
+        :<button className="feature-result" type="button" key={entry.title} data-result={entry.title} onClick={()=>onOpen(entry)}><b>{entry.title}</b><small>{entry.group} ›</small></button>)}
+      {identityKey&&!shown.length&&!records.length&&!busy&&<p role="status">没有匹配的可用功能，试试其他词或清空搜索。</p>}
     </section>
   </div>;
 }

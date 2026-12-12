@@ -6,7 +6,7 @@ export type PlanKind="budget"|"habit"|"goal"|"workout";
 export type MealType="breakfast"|"lunch"|"dinner"|"snack"|"other";
 export type HealthMetric="weight"|"body_fat"|"heart_rate"|"blood_pressure_systolic"|"blood_pressure_diastolic"|"temperature"|"sleep_duration"|"steps"|"custom";
 export type HealthGoalMetric=HealthMetric|"weight_change_per_week"|"energy_kcal";
-export interface RecordFormFields { title:string; amount:string; note:string; category:string; paymentMethod:string; kind:RecordKind; planKind:PlanKind; scheduleDays:string; occurredOn:string; paymentOn:string; timeZone:string; mealType:MealType; mealKcal:string; mealProteinG:string; mealFatG:string; mealCarbG:string; healthMetric:HealthMetric; goalMetric?:HealthGoalMetric; goalDueOn?:string; unit:string; }
+export interface RecordFormFields { title:string; amount:string; note:string; category:string; paymentMethod:string; kind:RecordKind; planKind:PlanKind; scheduleDays:string; occurredOn:string; paymentOn:string; paymentDateEdited?:boolean; timeZone:string; mealType:MealType; mealKcal:string; mealProteinG:string; mealFatG:string; mealCarbG:string; healthMetric:HealthMetric; goalMetric?:HealthGoalMetric; goalDueOn?:string; unit:string; }
 export interface BuiltFormCommand { capability:WriteCapabilityName; input:unknown; }
 
 export const healthMetricUnits:Record<HealthMetric,string>={weight:"kg",body_fat:"%",heart_rate:"bpm",blood_pressure_systolic:"mmHg",blood_pressure_diastolic:"mmHg",temperature:"°C",sleep_duration:"min",steps:"count",custom:"unit"};

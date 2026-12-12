@@ -147,11 +147,14 @@ await withOfflinePostgres(async url=>{
   await page.waitForURL(/domain=library/);
   await page.getByRole("button",{name:/返回搜索结果/}).click();
   await results.locator('a').nth(24).waitFor();
+  await page.waitForFunction(()=>document.querySelector('.search-hit:last-of-type')===document.activeElement);
   await page.getByText("筛选记录",{exact:true}).click();
   await page.getByLabel("记录领域").selectOption("library");
   await page.getByText("在本机保存筛选（含关键词）").click();
   await page.getByText("移除筛选").waitFor();
   await page.getByText("清空筛选").click();
+  assert.equal(await page.getByLabel("记录领域").inputValue(),"");
+  assert.equal(await page.getByRole("searchbox").inputValue(),q);
   await page.getByRole("button",{name:/资料 · 合成收据样本/}).click();
   await results.locator("a").first().waitFor();
   assert.equal(await page.getByRole("searchbox").inputValue(),q);
