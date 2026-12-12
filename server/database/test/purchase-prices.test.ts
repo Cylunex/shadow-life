@@ -40,3 +40,38 @@ test("a free product line round-trips as zero and is excluded from purchase pric
    [[null,"missing_line_amount"],[null,"free_item"],[9,null]]);
  await assert.rejects(()=>run("money.record_entry",{time_zone:purchase.time_zone,entry_type:"expense",currency:"CNY",amount:"0.00",occurred_on:"2026-12-01"}),/invalid|validation|greater than zero/iu);
 });
+
+test("product ranges use weighted orders across pages, excluding other bases, same-day peers and zero net rows",pgOnly,async t=>{
+  const {queries,run,context}=await reviewFixture(t);
+  const product="合成红茶";
+  const buy=async(day:number,items:Array<{quantity:string;unit:string;line_amount:string}>)=>{
+    const result=await run("life.record_purchase",{occurred_on:`2026-11-0${day}`,time_zone:"Asia/Shanghai",scene:"offline_purchase",
+      merchant_name_raw:"门店"+day,items:items.map(item=>({raw_name:product,...item}))});
+    return result.actual_values.record_id;
+  };
+  const unit=(line_amount:string,quantity="1",unit="L")=>({line_amount,quantity,unit});
+  const lowest=await buy(1,[unit("1.00","250","ml"),unit("5.00","750","ml")]);
+  await buy(2,[unit("10.00")]);
+  await buy(3,[unit("12.00"),unit("18.00","1","kg")]);
+  await buy(3,[unit("11.00")]);
+  const paid=await buy(4,[unit("2.00")]),free=await buy(5,[unit("8.00")]);
+  const {items}=await queries.purchasePrices(context,{product});
+  for(const [record_id,price_basis,discount] of [[paid,"paid","0"],[free,"listed","8.00"]]){
+    await run("life.set_price_spec",{purchase_item_id:items.find(row=>row.record_id===record_id)!.id,
+      product,price_basis,discount,unit:"L",pack_count:"1",pack_size:"1"});
+  }
+  const first=await queries.purchasePrices(context,{product,limit:1});
+  assert.equal(first.items[0]?.unavailable_reason,"zero_net");
+  assert.equal(first.comparisons?.length,3);
+  const group=first.comparisons?.find(row=>row.base_unit==="L"&&row.price_basis==="listed")!;
+  assert.equal(group.purchases,4);
+  assert.equal(group.lowest.record_id,lowest);
+  assert.equal(group.lowest.unit_price,"6.000000");
+  assert.equal(group.latest.occurred_on,"2026-11-03");
+  assert.equal(group.prior_purchases,2);
+  assert.equal(group.prior_median,"8.000000");
+  assert.equal(first.comparisons?.find(c=>c.price_basis==="paid")?.prior_median,null);
+  assert.deepEqual((await queries.purchasePrices(context,{product,...first.next})).comparisons,first.comparisons);
+  assert.equal((await queries.purchasePrices(context,{query:"红茶"})).comparisons,undefined);
+  assert.deepEqual((await queries.purchasePrices({...context,subjectId:"other_subject"},{product})).comparisons,[]);
+});

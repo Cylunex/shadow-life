@@ -1,5 +1,5 @@
 {
-  "catalog_revision": "1ec555975f22ed83d3e4ef07437dff2d7a591e621c4ac33a95edff6d3efd254a",
+  "catalog_revision": "0bae91d75e7960e9be85fc3f6221245cb99fb8e5887203ac4179a43cc6b656fb",
   "terms": [
     {
       "id": "activity_capture",
@@ -49937,7 +49937,7 @@
     },
     {
       "name": "life.purchase_prices",
-      "description": "按规格、单品、币种和行价口径回看常购价与样本覆盖。",
+      "description": "按 query 查找商品或原名。仅指定 product 时，按币种、单位和行价口径返回全历史的最近价、最低价与更早订单中位价。",
       "domain": "life",
       "mode": "read",
       "possible_effects": [
@@ -49990,6 +49990,124 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
+          "comparisons": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "product": {
+                  "type": "string"
+                },
+                "currency": {
+                  "type": "string",
+                  "pattern": "^[A-Z]{3}$"
+                },
+                "base_unit": {
+                  "type": "string",
+                  "enum": [
+                    "L",
+                    "kg",
+                    "件"
+                  ]
+                },
+                "price_basis": {
+                  "type": "string",
+                  "enum": [
+                    "listed",
+                    "paid"
+                  ]
+                },
+                "purchases": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "lowest": {
+                  "type": "object",
+                  "properties": {
+                    "record_id": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9_]{7,127}$"
+                    },
+                    "occurred_on": {
+                      "type": "string",
+                      "format": "date",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                    },
+                    "merchant": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "unit_price": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "record_id",
+                    "occurred_on",
+                    "merchant",
+                    "unit_price"
+                  ],
+                  "additionalProperties": false
+                },
+                "latest": {
+                  "type": "object",
+                  "properties": {
+                    "record_id": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9_]{7,127}$"
+                    },
+                    "occurred_on": {
+                      "type": "string",
+                      "format": "date",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                    },
+                    "merchant": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "unit_price": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "record_id",
+                    "occurred_on",
+                    "merchant",
+                    "unit_price"
+                  ],
+                  "additionalProperties": false
+                },
+                "prior_purchases": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "prior_median": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "product",
+                "currency",
+                "base_unit",
+                "price_basis",
+                "purchases",
+                "lowest",
+                "latest",
+                "prior_purchases",
+                "prior_median"
+              ],
+              "additionalProperties": false
+            }
+          },
           "items": {
             "type": "array",
             "items": {
@@ -50110,6 +50228,7 @@
                         "missing_spec",
                         "missing_line_amount",
                         "free_item",
+                        "zero_net",
                         "deductions_exceed_amount"
                       ]
                     },
@@ -58464,7 +58583,7 @@
     },
     {
       "name": "life.reviews",
-      "description": "读取程序生成、可按相同期间重算的跨领域复盘快照、覆盖率与证据引用。",
+      "description": "按 on 所在日期或 domain 筛选复盘，按 next_offset 翻页。from_on、to_on、time_zone、domains 精确匹配复盘口径，id 加 revision 可读取重算前的版本。",
       "domain": "life",
       "mode": "read",
       "possible_effects": [
@@ -58480,6 +58599,61 @@
           "id": {
             "type": "string",
             "pattern": "^[a-z][a-z0-9_]{7,127}$"
+          },
+          "revision": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "domain": {
+            "type": "string",
+            "enum": [
+              "money",
+              "meals",
+              "health",
+              "items",
+              "library"
+            ]
+          },
+          "on": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "from_on": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "to_on": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "time_zone": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "domains": {
+            "minItems": 1,
+            "maxItems": 5,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "money",
+                "meals",
+                "health",
+                "items",
+                "library"
+              ]
+            }
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
           },
           "limit": {
             "default": 20,
@@ -58615,6 +58789,11 @@
             "type": "string",
             "format": "date-time",
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          "next_offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
           }
         },
         "required": [

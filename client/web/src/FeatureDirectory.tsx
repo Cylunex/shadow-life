@@ -1,9 +1,13 @@
 import {lifeSearchResultSchema,localDate} from "@shadow/contracts";
+import {quickPeriods} from "./period-comparison.js";
+import {formatMoneyAmount} from "./money-display.js";
 import {offsetDate} from "./daily-navigation.js";
 import { useEffect, useRef, useState } from "react";
 
 type Destination = { tab:"record"|"plan"|"library"; section:string };
 const entries:Array<Destination & {title:string;words:string;group:string;permission:string;href?:string}> = [
+  {title:"记录月历和往日回忆",words:"历史 同日 日期 热力图",group:"计划与回顾",permission:"life.day",tab:"record",section:"timeline"},
+  {title:"我的常购价",words:"比价 价格 商品 原单 购买记录 单价",group:"消费与物品",permission:"life.purchase_prices",tab:"record",section:"timeline",href:"?tab=record&section=timeline&prices=1#purchase-prices"},
   {title:"体重、睡眠与健康趋势",words:"昨晚 睡了多久 体脂 称重",group:"健康与运动",permission:"health.trend",tab:"record",section:"health"},
   {title:"继续训练与动作库",words:"健身 飞鸟 卧推 运动",group:"健康与运动",permission:"health.records",tab:"record",section:"training"},
   {title:"饮食日记与营养复盘",words:"早餐 午餐 晚餐 摄入 吃了什么",group:"饮食与食材",permission:"life.list_meals",tab:"record",section:"food"},
@@ -31,6 +35,14 @@ function readSaved(key:string):Filter[]{
   }catch{return [];}
 }
 
+function Matches({value,query}:{value:string;query:string}){
+  const key=query.trim();
+  if(!key)return <>{value}</>;
+  const i=value.toLowerCase().indexOf(key.toLowerCase());
+  return i<0?<>{value}</>:<>{value.slice(0,i)}<mark>{value.slice(i,i+key.length)}</mark>{value.slice(i+key.length)}</>;
+}
+const readCapability:Record<string,string>={meals:"life.list_meals",money:"money.records",health:"health.records",travel:"travel.workspace",library:"library.records"};
+
 export function FeatureDirectory({open,identityKey,capabilities,headers,onOpen,onClose}:{open:boolean;identityKey:string;capabilities:ReadonlySet<string>;headers:HeadersInit;onOpen:(target:Destination)=>void;onClose:()=>void}){
   const key="life:search:"+identityKey;
   const [saved,setSaved]=useState(()=>readSaved(key));
@@ -43,8 +55,12 @@ export function FeatureDirectory({open,identityKey,capabilities,headers,onOpen,o
   const [busy,setBusy]=useState(false),[failed,setFailed]=useState(false);
   const sheet=useRef<HTMLElement>(null),scroll=useRef(0);
   const allowed=capabilities.has("life.search");
+  const today=new Intl.DateTimeFormat("en-CA").format(new Date());
+  const ranges=quickPeriods(today);
+  const visibleDomains=Object.entries(domains).filter(([key])=>!key||capabilities.has(readCapability[key]!));
   const active=Boolean(query.trim()||from||to);
-  const invalid=(!query.trim()&&(!from||!to))?"只按日期查找时，请选择开始和结束日期。":
+  const invalid=types&&!visibleDomains.some(([key])=>key===types)?"当前没有该领域的读取权限。":
+    (from&&from<"0001-01-01"||to&&to<"0001-01-01")?"请选择有效的日期。":(!query.trim()&&(!from||!to))?"只按日期查找时，请选择开始和结束日期。":
     from&&to&&from>to?"结束日期不能早于开始日期。":to==="9999-12-31"?"结束日期过大。":"";
   function change(patch:Partial<Filter>){
     setFilter({...filter,...patch});setPage({cursor:""});setRecords([]);setNext(null);setFailed(false);setStatus("");setBusy(false);
@@ -82,19 +98,23 @@ export function FeatureDirectory({open,identityKey,capabilities,headers,onOpen,o
     return()=>cancelAnimationFrame(frame);
   },[open]);
   if(!open)return null;
-  const shown=entries.filter(entry=>capabilities.has(entry.permission)&&(entry.title+" "+entry.words+" "+entry.group).includes(query.trim()));
+  const shown=entries.filter(entry=>capabilities.has(entry.permission)&&(entry.title+" "+entry.words+" "+entry.group).toLowerCase().includes(query.trim().toLowerCase()))
+    .map(entry=>entry.permission==="life.day"?{...entry,href:"?tab=record&section=timeline&recall_on="+today+"#record-calendar"}:entry);
   return <div className="quick-layer" role="dialog" aria-modal="true" aria-label="全部功能">
     <button type="button" className="layer-scrim" aria-label="关闭全部功能" onClick={onClose}/>
     <section className="quick-sheet" ref={sheet}>
       <div className="panel-heading"><h2>全部功能</h2><button type="button" onClick={onClose}>关闭</button></div>
       <label>找功能{allowed?"和记录":""}<input autoFocus type="search" maxLength={200} value={query} onChange={e=>change({q:e.target.value})} placeholder="试试理发卡、保修、睡眠"/></label>
       {allowed&&<details><summary>筛选记录{types||from||to?" · 已筛选":""}{saved.length?" · 常用 "+saved.length:""}</summary>
+        <div className="review-controls search-periods">{Object.entries(ranges).map(([label,period])=>
+          <button className="secondary" type="button" key={label} aria-pressed={from===period.from_on&&to===period.to_on}
+            onClick={()=>change({from:period.from_on,to:period.to_on})}>{label}</button>)}</div>
         <div className="compact-form">
-          <label>记录领域<select value={types} onChange={e=>change({types:e.target.value})}>{Object.entries(domains).map(([id,title])=><option key={id} value={id}>{title}</option>)}</select></label>
+          <label>记录领域<select value={types} onChange={e=>change({types:e.target.value})}>{visibleDomains.map(([id,title])=><option key={id} value={id}>{title}</option>)}</select></label>
           <label>开始日期<input type="date" value={from} max={to} onChange={e=>change({from:e.target.value})}/></label>
           <label>结束日期<input type="date" value={to} min={from} onChange={e=>change({to:e.target.value})}/></label>
           <button className="secondary" onClick={()=>change(empty)}>清空筛选</button>
-          <button disabled={!identityKey||!!invalid||saved.length>=10||saved.some(f=>JSON.stringify(f)===JSON.stringify(filter))} onClick={()=>save([filter,...saved])}>在本机保存筛选（含关键词）</button>
+          <button disabled={!active||!identityKey||!!invalid||saved.length>=10||saved.some(f=>JSON.stringify(f)===JSON.stringify(filter))} onClick={()=>save([filter,...saved])}>在本机保存筛选（含关键词）</button>
           {saved.map((f,i)=><div className="full" key={i}><button className="secondary" onClick={()=>change(f)}>{[domains[f.types],f.q,f.from,f.to].filter(Boolean).join(" · ")}</button>
             <button onClick={()=>save(saved.filter(v=>v!==f))}>移除筛选</button></div>)}
           {saveError&&<p role="alert">{saveError}</p>}
@@ -102,19 +122,22 @@ export function FeatureDirectory({open,identityKey,capabilities,headers,onOpen,o
       {active&&allowed&&<section aria-label="相关生活记录"><h3>相关记录{records.length?" · "+records.length:""}</h3><p role="status">{invalid||status}</p>{records.map(record=>{
         const params=new URLSearchParams({tab:"record",section:"timeline",domain:record.domain,kind:record.kind,id:record.id});
         if(record.record_id)params.set("record_id",record.record_id);
-        return <a className="feature-result" key={[record.domain,record.kind,record.id].join("/")} href={"?"+params} onClick={e=>{
+        return <a className="feature-result search-hit" key={[record.domain,record.kind,record.id].join("/")} href={"?"+params} onClick={e=>{
           if(!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey){
             scroll.current=sheet.current?.scrollTop??0;
             history.replaceState({...history.state,shadowSearch:true},"");
           }
-        }}><b>{record.title}</b><small>{record.happened_on} · {domains[record.domain]} {record.supporting}</small></a>;
+        }}><b><Matches value={record.title} query={query}/></b>
+          <small>{record.happened_on} · {domains[record.domain]}{record.amount&&` · ${formatMoneyAmount(record.amount,record.currency)} ${record.currency}`}</small>
+          {record.supporting&&record.supporting!==record.title&&<span><Matches value={record.supporting} query={query}/></span>}
+        </a>;
       })}
         {failed?<button onClick={()=>setPage({...page})}>重新查找</button>:next&&<button disabled={busy} onClick={()=>setPage({cursor:next})}>加载更多记录</button>}
       </section>}
       {shown.map(entry=>entry.href
         ?<a className="feature-result" key={entry.title} href={entry.href} onClick={onClose}><b>{entry.title}</b><small>{entry.group} ›</small></a>
         :<button className="feature-result" type="button" key={entry.title} onClick={()=>onOpen(entry)}><b>{entry.title}</b><small>{entry.group} ›</small></button>)}
-      {!shown.length&&<p role="status">没有匹配的可用功能，试试其他词或清空搜索。</p>}
+      {!shown.length&&!records.length&&!busy&&<p role="status">没有匹配的可用功能，试试其他词或清空搜索。</p>}
     </section>
   </div>;
 }

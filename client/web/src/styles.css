@@ -1397,3 +1397,39 @@ html,body {background:#000;}
   .notification-panel>ul>li>div:first-child,.notice-snooze { flex-basis:auto; }
 }
 .notification-panel .panel-heading>.text-button { width:auto; justify-content:center; }
+
+/* Period review, record search and price comparisons. */
+.review-controls { display:flex; flex-wrap:wrap; align-items:end; gap:.65rem; margin-block:.8rem; min-width:0; }
+.review-controls label { margin:0; color:var(--text); min-width:0; }
+.review-controls input[type=number] { max-width:8rem; }
+.review-controls button { padding:.55rem .9rem; min-height:42px; }
+.review-controls button[aria-pressed=true] { background:var(--primary); color:var(--on-primary,#101804); }
+.life-reviews fieldset { padding:0; border:0; min-width:0; }
+.life-reviews .checkbox-row { display:flex; align-items:center; gap:.45rem; min-height:40px; }
+.life-reviews .checkbox-row input { width:18px; height:18px; accent-color:var(--primary); }
+.life-reviews details>summary,.purchase-prices>summary { cursor:pointer; padding:.6rem 0; }
+.life-reviews .review-open { display:grid; text-align:left; gap:.35rem; padding:1rem; border-radius:12px; }
+.life-reviews .review-open[aria-expanded=true] { border-color:var(--primary); color:var(--primary); }
+.life-reviews .review-open small,.review-metrics dd small,.price-comparison small { display:block; color:var(--muted); margin-top:.25rem; font-weight:400; }
+.life-reviews .review-baseline,.price-comparison { border-left:3px solid var(--primary); background:var(--surface-raised); border-radius:8px; padding:.8rem 1rem; margin-block:.8rem; }
+.review-evidence ul,.price-comparison dl { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr)); gap:.7rem; list-style:none; padding:0; }
+.review-evidence a,.purchase-prices a { color:var(--primary); }
+.price-comparison dt { font-size:.84rem; color:var(--muted); }
+.purchase-prices .price-comparison dd { color:var(--text); min-width:0; margin:.25rem 0; font-size:1.2rem; font-weight:650; font-variant-numeric:tabular-nums; }
+.price-comparison dd a { display:block; font-size:.83rem; font-weight:400; margin-top:.35rem; }
+.price-comparison dd small { font-size:.82rem; }
+.purchase-prices { scroll-margin-top:6rem; }
+.purchase-prices ul { list-style:none; padding:0; }
+.purchase-prices li { padding-top:.75rem; border-top:1px solid var(--line); }
+.review-list>li,.review-list,.life-reviews,.purchase-prices,.review-domain,.price-comparison { min-width:0; overflow-wrap:anywhere; }
+.quick-sheet .feature-result.search-hit { display:grid; gap:.35rem; justify-content:stretch; overflow-wrap:anywhere; }
+.quick-sheet>label,.purchase-prices label,.life-reviews legend { color:var(--text); }
+.life-reviews .editor-card { scroll-margin-top:6rem; }
+.quick-sheet .search-hit>span { color:var(--muted); font-size:.9rem; line-height:1.5; font-weight:400; }
+.search-hit mark { background:#c3f779; color:#162208; border-radius:3px; }
+@media(max-width:560px){
+  .review-controls>label:not(.checkbox-row) { flex:1 1 130px; }
+  .life-reviews .review-open { white-space:normal; }
+  .purchase-prices .review-controls label { flex-basis:100%; }
+  .review-controls.search-periods button { flex:1 1 25%; }
+}

@@ -125,7 +125,7 @@ export interface TransactionStore {
   agentMemories(subjectId:string,category:string|undefined,limit:number):Promise<{items:readonly Record<string,unknown>[];asOf:string}>;
   notifications(subjectId:string,options:{limit:number;readState?:"read"|"unread";timing?:"due"|"later";asOf?:string|undefined;before?:{at:string;id:string}|undefined}):Promise<unknown>;
   ownedItems(subjectId:string,state:string|undefined,limit:number,visibility:{purchase:boolean;library:boolean;money:boolean},id?:string,query?:string,page?:{offset:number;window?:{kind:"return"|"warranty"|"past";on:string;days:number}}):Promise<unknown>;
-  lifeReviews(subjectId:string,limit:number,authorizedDomains:readonly string[],id?:string):Promise<unknown>;
+  lifeReviews(subjectId:string,limit:number,authorizedDomains:readonly string[],id?:string,filters?:Omit<import("@shadow/contracts").ReviewQuery,"id"|"limit">):Promise<unknown>;
   lifeProjects(subjectId:string,state:string|undefined,limit:number,authorizedKinds:readonly string[],id?:string,filter?:{offset:number;query?:string;actionDue?:"open"|"overdue"|"today"|"undated";on?:string}):Promise<unknown>;
   planningAgenda(subjectId:string,input:{openOnly:boolean;offset:number;fromOn:string;toOnExclusive:string;timeZone:string;limit:number;includeProjects:boolean;includeMoney:boolean;includeHealth:boolean}):Promise<{items:readonly PlanningAgendaItem[];truncated:boolean;asOf:string}>;
   mealPlanning(subjectId:string,limit:number,exact?:{kind:"meal_plan"|"shopping_list"|"food_stock_lot";id:string},day?:{date:string;after?:string|undefined},stockOffset?:number):Promise<unknown>;

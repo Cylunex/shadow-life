@@ -309,7 +309,14 @@ export function createApp(dependencies: { unitOfWork: PostgresUnitOfWork; execut
     ...(context.req.query("deadline")?{deadline:context.req.query("deadline")}:{}),
     ...(context.req.query("offset")?{offset:Number(context.req.query("offset"))}:{}),
     ...(context.req.query("on")?{on:context.req.query("on")}:{}),...(context.req.query("time_zone")?{time_zone:context.req.query("time_zone")}:{}),...(context.req.query("id")?{id:context.req.query("id")}:{}),...(context.req.query("state")?{state:context.req.query("state")}:{}),...(context.req.query("q")?{query:context.req.query("q")}:{}),limit:Number(context.req.query("limit")??"50")})));
-  app.get("/api/life/reviews",async context=>context.json(await dependencies.queries.lifeReviews(context.get("requestContext"),{...(context.req.query("id")?{id:context.req.query("id")}:{}),limit:Number(context.req.query("limit")??"20")})));
+  app.get("/api/life/reviews",async context=>{
+    const {id,revision,domain,on,from_on,to_on,time_zone,domains,limit,offset}=context.req.query();
+    return context.json(await dependencies.queries.lifeReviews(context.get("requestContext"),{
+      ...(id?{id}:{}),...(revision!==undefined?{revision:Number(revision)}:{}),...(domain?{domain}:{}),...(on?{on}:{}),
+      ...(from_on?{from_on}:{}),...(to_on?{to_on}:{}),...(time_zone?{time_zone}:{}),...(domains?{domains:domains.split(",")}:{}),
+      limit:Number(limit??"20"),...(offset!==undefined?{offset:Number(offset)}:{})
+    }));
+  });
   app.get("/api/life/projects",async context=>context.json(await dependencies.queries.lifeProjects(context.get("requestContext"),{
     ...(context.req.query("q")?{query:context.req.query("q")}:{}),
     ...(context.req.query("action_due")?{action_due:context.req.query("action_due")}:{}),

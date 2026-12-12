@@ -25,6 +25,9 @@ See [planning and library workflows](docs/research/planning-and-library-2026-12-
 The [record calendar, reminders, projects and packing lists](docs/research/recall-and-planning-2026-12-12.md)
 support browsing past days, filtering open work and reusing trip checklists.
 
+[Review comparisons and price history](docs/research/review-prices-search-2026-12-12.md) link prior snapshots
+and unit prices to their sources. Use Ctrl+K or ⌘K to search features and records.
+
 See [daily workspace changes](docs/execution/daily-workspaces-2026-10-22.md) and [related project references](docs/research/daily-workspaces-2026-10-22.md).
 
 Travel shows reservations alongside each day's plan, including overnight stays, checkout and arrival days, with explicit booking states.

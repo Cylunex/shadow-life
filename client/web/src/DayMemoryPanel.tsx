@@ -98,7 +98,7 @@ export function DayMemoryPanel({headers,canRecall}:{headers:HeadersInit;canRecal
   }
   const days=memories?.days??[];
   const time=new Intl.DateTimeFormat("zh-CN",{hour:"2-digit",minute:"2-digit",hourCycle:"h23",timeZone:zone});
-  return <details ref={panel} open={open} className="day-memory wide" onToggle={e=>setOpen(e.currentTarget.open)}>
+  return <details id="record-calendar" ref={panel} open={open} className="day-memory wide" onToggle={e=>setOpen(e.currentTarget.open)}>
     <summary>某一天与往日回忆</summary>
     {open&&<>
       <div className="attention-toolbar">

@@ -54,3 +54,27 @@ test("HTML failures preserve originals, retry uses the same job and the worker p
   const detail=await f.queries.libraryItem(f.context,bad.itemId);assert.equal(detail.processing_jobs[0]?.attempts,2);assert.match(detail.processing_jobs[0]?.last_error??"",/UTF-8/);
   assert.equal(detail.derivations.length,0);assert.equal(detail.sources[0]?.source.asset_version_id,bad.asset.asset_version_id);
 });
+
+test("global search treats punctuation literally, centers long hits and bounds multi-byte cursors",pgOnly,async t=>{
+  const {run,queries,context}=await reviewFixture(t);
+  const query="长".repeat(200),token="100%_折\\扣";
+  for(const text of ["普通正文","100多元折扣",token,"开头".repeat(220)+query,query]){
+    await run("library.capture",{title:"笔记",item_type:"note",text});
+  }
+  const search=(q:string)=>queries.lifeSearch(context,{q,types:["library"]});
+  for(const q of ["%","_","\\",token]){
+    const result=await search(q);
+    assert.deepEqual(result.items.map(row=>row.supporting),[token]);
+  }
+  const args={q:query,types:["library"],limit:1};
+  const first=await queries.lifeSearch(context,args);
+  assert.ok(first.next_cursor&&first.next_cursor.length<=1000);
+  const second=await queries.lifeSearch(context,{...args,cursor:first.next_cursor});
+  assert.notEqual(second.items[0]?.id,first.items[0]?.id);
+  for(const row of [...first.items,...second.items]){
+    assert.ok(row.supporting&&row.supporting.includes(query));
+    assert.ok(row.supporting.length<=300);
+  }
+  await assert.rejects(()=>queries.lifeSearch(context,{...args,cursor:Buffer.from("null").toString("base64url")}),/cursor/);
+  await assert.rejects(()=>queries.lifeSearch({...context,subjectId:"other_subject"},{...args,cursor:first.next_cursor}),/cursor/);
+});

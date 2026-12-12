@@ -453,11 +453,19 @@ export const pricesInputSchema=z.object({
   limit:z.coerce.number().int().min(1).max(100).default(30)
 }).strict().refine(v=>!!v.before_id===!!v.before_on,"请带完整分页位置");
 export type PriceQuery=z.infer<typeof pricesInputSchema>;
+const priceExampleSchema=z.object({
+  record_id:stableId,occurred_on:localDate,merchant:z.string().nullable(),unit_price:z.string()
+});
 export const pricesResultSchema=z.object({
+  comparisons:z.array(z.object({
+    product:z.string(),currency:currencyCode,base_unit:z.enum(["L","kg","件"]),price_basis:priceBasis,
+    purchases:z.number().int().positive(),lowest:priceExampleSchema,latest:priceExampleSchema,
+    prior_purchases:z.number().int().nonnegative(),prior_median:z.string().nullable()
+  })).optional(),
   items:z.array(z.object({id:stableId,record_id:stableId,occurred_on:localDate,merchant:z.string().nullable(),currency:z.string(),raw_name:z.string(),
     product:z.string(),line_amount:z.string().nullable(),price_basis:priceBasis,pack_count:z.string(),pack_size:z.string().nullable(),unit:priceUnit.nullable(),
     discount:z.string(),revision:z.number().int().nullable(),base_unit:z.enum(["L","kg","件"]).nullable(),unit_price:z.string().nullable(),has_refund:z.boolean(),
-    unavailable_reason:z.enum(["unallocated_refund","missing_spec","missing_line_amount","free_item","deductions_exceed_amount"]).nullable().optional()})),
+    unavailable_reason:z.enum(["unallocated_refund","missing_spec","missing_line_amount","free_item","zero_net","deductions_exceed_amount"]).nullable().optional()})),
   coverage:z.object({total:z.number().int(),identified:z.number().int(),convertible:z.number().int(),comparable:z.number().int(),qualified:z.number().int()}),
   next:z.object({before_on:localDate,before_id:stableId}).nullable()
 });
@@ -828,7 +836,21 @@ export const ownedItemsInputSchema=z.object({
   deadline:z.enum(["return","warranty","past"]).optional(),
   query:z.string().trim().min(1).max(200).optional(),on:localDate.optional(),time_zone:ianaTimeZone.default("Asia/Shanghai"),id:stableId.optional(),state:z.enum(["owned","gifted","returned","disposed","lost"]).optional(),limit:z.number().int().min(1).max(100).default(50)}).strict();
 export const generateLifeReviewInputSchema=z.object({review_id:stableId.optional(),expected_revision:z.number().int().positive().optional(),from_on:localDate,to_on:localDate,time_zone:ianaTimeZone,domains:z.array(z.enum(["money","meals","health","items","library"])).min(1).max(5).default(["money","meals","health","items","library"])}).strict().superRefine((value,context)=>{if((value.review_id===undefined)!==(value.expected_revision===undefined))context.addIssue({code:"custom",message:"review_id and expected_revision must be supplied together"});if(value.to_on<value.from_on)context.addIssue({code:"custom",path:["to_on"],message:"to_on must not precede from_on"});const days=(Date.parse(`${value.to_on}T00:00:00Z`)-Date.parse(`${value.from_on}T00:00:00Z`))/86_400_000+1;if(days>366)context.addIssue({code:"custom",path:["to_on"],message:"review period must not exceed 366 days"});if(new Set(value.domains).size!==value.domains.length)context.addIssue({code:"custom",path:["domains"],message:"review domains must be unique"});});
-export const lifeReviewsInputSchema=z.object({id:stableId.optional(),limit:z.number().int().min(1).max(50).default(20)}).strict();
+const reviewDomain=generateLifeReviewInputSchema.shape.domains.unwrap().element;
+export const lifeReviewsInputSchema=z.object({
+  id:stableId.optional(),revision:z.number().int().positive().optional(),
+  domain:reviewDomain.optional(),on:localDate.optional(),
+  from_on:localDate.optional(),to_on:localDate.optional(),time_zone:ianaTimeZone.optional(),
+  domains:z.array(reviewDomain).min(1).max(5).optional(),
+  offset:z.number().int().min(0).max(1_000_000).optional(),limit:z.number().int().min(1).max(50).default(20)
+}).strict().superRefine((input,ctx)=>{
+  if(input.revision&&!input.id)ctx.addIssue({code:"custom",path:["id"],message:"revision requires a review id"});
+  if(input.from_on&&input.to_on&&input.to_on<input.from_on)ctx.addIssue({code:"custom",path:["to_on"],message:"invalid period"});
+  if(input.domains&&new Set(input.domains).size!==input.domains.length)
+    ctx.addIssue({code:"custom",path:["domains"],message:"review domains must be unique"});
+});
+export type ReviewQuery=z.infer<typeof lifeReviewsInputSchema>;
+
 
 export const projectReferenceSchema=z.object({kind:z.enum(["trip","health_plan","recurring_plan","owned_item","library_item","money_entry","meal","recipe"]),id:stableId,revision:z.number().int().positive(),role:z.string().trim().min(1).max(80)}).strict();
 export const saveLifeProjectInputSchema=z.object({project_id:stableId.optional(),expected_revision:z.number().int().positive().optional(),title:z.string().trim().min(1).max(200),goal:z.string().trim().min(1).max(2_000),starts_on:localDate.nullable().optional(),ends_on:localDate.nullable().optional(),state:z.enum(["active","completed","paused","cancelled"]).default("active"),milestones:z.array(z.object({id:stableId.optional(),title:z.string().trim().min(1).max(200),due_on:localDate.nullable().optional(),state:z.enum(["planned","completed","cancelled"]).default("planned")}).strict()).max(50).default([]),links:z.array(projectReferenceSchema).max(50).default([]),preserve_links:z.literal(true).optional(),reason:z.string().trim().min(1).max(500).optional()}).strict().superRefine((value,context)=>{if((value.project_id===undefined)!==(value.expected_revision===undefined))context.addIssue({code:"custom",message:"project_id and expected_revision must be supplied together"});if(value.project_id&&value.reason===undefined)context.addIssue({code:"custom",path:["reason"],message:"updating a life project needs a reason"});if(value.starts_on&&value.ends_on&&value.ends_on<value.starts_on)context.addIssue({code:"custom",path:["ends_on"],message:"ends_on must not precede starts_on"});if(value.preserve_links&&(!value.project_id||value.links.length>0))context.addIssue({code:"custom",path:["preserve_links"],message:"preserve_links is for existing projects and cannot replace links"});const links=new Set<string>();for(const [index,link] of value.links.entries()){const key=`${link.kind}:${link.id}:${link.role}`;if(links.has(key))context.addIssue({code:"custom",path:["links",index],message:"duplicate project link"});links.add(key);}});
@@ -845,7 +867,7 @@ export const lifeProjectsResultSchema=z.object({items:z.array(lifeProjectResultS
 export const ownedItemResultSchema=z.object({id:stableId,name:z.string(),ownership_state:z.enum(["owned","gifted","returned","disposed","lost"]),location:z.string().nullable(),location_path:z.array(z.string()).nullable(),started_on:localDate.nullable(),warranty_ends_on:localDate.nullable(),return_by:localDate.nullable(),purchase_item_id:stableId.nullable(),revision:z.number().int().positive(),created_at:instant,updated_at:instant,purchase:z.object({purchase_item_id:stableId,purchase_id:stableId,record_id:stableId,raw_name:z.string(),quantity:canonicalDecimal.nullable(),unit:z.string().nullable(),line_amount:storedAmount.nullable()}).strict().nullable(),documents:z.array(z.object({library_item_id:stableId,library_revision:z.number().int().positive(),role:z.enum(["receipt","manual","warranty","repair"]),title:z.string().optional()}).strict()),events:z.array(z.object({id:stableId,event_kind:z.enum(["maintenance","repair","return","dispose","gift","lost","restore","note"]),occurred_on:localDate,note:z.string(),revision:z.number().int().positive(),created_at:instant,document_library_item_id:stableId.nullable(),document_library_revision:z.number().int().positive().nullable(),cost_entry_id:stableId.nullable().optional(),cost_amount:storedAmount.nullable().optional(),cost_currency:currencyCode.nullable().optional(),document_title:z.string().nullable().optional()}).strict())}).strict();
 export const ownedItemsResultSchema=z.object({items:z.array(ownedItemResultSchema),truncated:z.boolean().default(false),attention:itemAttentionSchema.optional(),as_of:instant}).strict();
 export const lifeReviewResultSchema=z.object({id:stableId,from_on:localDate,to_on:localDate,time_zone:ianaTimeZone,domains:z.array(z.enum(["money","meals","health","items","library"])),algorithm_version:z.string(),metrics:z.record(z.string(),z.unknown()),coverage:z.record(z.string(),z.unknown()),evidence:z.array(z.object({type:z.string(),id:stableId,revision:z.number().int().positive()}).strict()),limitations:z.array(z.string()),revision:z.number().int().positive(),generated_at:instant}).strict();
-export const lifeReviewsResultSchema=z.object({items:z.array(lifeReviewResultSchema),as_of:instant}).strict();
+export const lifeReviewsResultSchema=z.object({items:z.array(lifeReviewResultSchema),as_of:instant,next_offset:z.number().int().nonnegative().optional()}).strict();
 export const planningAgendaInputSchema=z.object({view:z.enum(["all","open"]).optional(),offset:z.number().int().min(0).max(1_000_000).optional(),from_on:localDate,to_on_exclusive:localDate,time_zone:ianaTimeZone,limit:z.number().int().min(1).max(200).default(100)}).strict().superRefine((value,context)=>{if(value.to_on_exclusive<=value.from_on)context.addIssue({code:"custom",path:["to_on_exclusive"],message:"to_on_exclusive must follow from_on"});const days=(Date.parse(`${value.to_on_exclusive}T00:00:00Z`)-Date.parse(`${value.from_on}T00:00:00Z`))/86_400_000;if(days>31)context.addIssue({code:"custom",path:["to_on_exclusive"],message:"agenda window must not exceed 31 days"});});
 export const planningAgendaTargetSchema=z.object({kind:z.enum(["project","money_occurrence","health_habit"]),id:stableId,project_id:stableId.nullable(),original_due_on:localDate.optional()}).strict();
 export const planningAgendaActionSchema=z.object({capability:z.enum(["life.save_action_item","money.set_occurrence_state"]),target_id:stableId,expected_revision:z.number().int().positive()}).strict();

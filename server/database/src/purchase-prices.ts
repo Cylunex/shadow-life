@@ -1,6 +1,6 @@
 import {sql} from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
-import {purchasePriceSpecSchema,type PriceQuery} from "@shadow/contracts";
+import {purchasePriceSpecSchema,type PriceQuery,type PurchasePrices} from "@shadow/contracts";
 import {conflict,type TransactionStore} from "@shadow/kernel";
 
 type Database=Pick<NodePgDatabase,"execute">;
@@ -44,22 +44,61 @@ export async function readPrices(database:Database,subject:string,v:PriceQuery){
       case when unit in('g','ml') then pack_count*pack_size/1000 when unit is not null then pack_count*pack_size end quantity
     from base
   ), samples as (
-    select *,case when quantity>0 and line_amount>0 and line_amount>=discount+line_refund and not coalesce(unassigned,false) then round((line_amount-discount-line_refund)/quantity,6) end unit_price
+    select *,case when quantity>0 and line_amount>0 and line_amount>=discount+line_refund and not coalesce(unassigned,false) then nullif(round((line_amount-discount-line_refund)/quantity,6),0) end unit_price
     from priced
   )`;
-  const stats=(await database.execute<{total:number;identified:number;convertible:number;comparable:number;qualified:number}>(sql`${data}
+  // One row per order, even if an item was split across lines. Compare only matching
+  // currencies, units and price bases. A calendar day does not imply an order of purchases.
+  const compare=v.product&&!v.item_id&&!v.query;
+  const trends=compare?sql`, orders as (
+    select product,currency,base_unit,price_basis,record_id,occurred_on,merchant,
+      round(sum(line_amount-discount-line_refund)/sum(quantity),6) price
+    from samples where product=${v.product} and unit_price>0
+    group by product,currency,base_unit,price_basis,record_id,occurred_on,merchant
+  ), ranked as (
+    select *,row_number() over (partition by currency,base_unit,price_basis order by occurred_on desc,record_id desc) latest_rank,
+      row_number() over (partition by currency,base_unit,price_basis order by price,occurred_on desc,record_id desc) low_rank,
+      max(occurred_on) over (partition by currency,base_unit,price_basis) last_on,
+      jsonb_build_object('record_id',record_id,'occurred_on',occurred_on::text,'merchant',merchant,'unit_price',price::text) example
+    from orders
+  ), earlier as (
+    select *,row_number() over (partition by currency,base_unit,price_basis order by price,record_id) pos,
+      count(*) over (partition by currency,base_unit,price_basis) n
+    from ranked where occurred_on<last_on
+  ), medians as (
+    select currency,base_unit,price_basis,count(*)::int prior_purchases,
+      round(avg(price) filter(where pos between (n+1)/2 and (n+2)/2),6)::text prior_median
+    from earlier group by currency,base_unit,price_basis
+  ), groups_by_price as (
+    select product,currency,base_unit,price_basis,count(*)::int purchases,
+      (jsonb_agg(example) filter(where low_rank=1))->0 lowest,
+      (jsonb_agg(example) filter(where latest_rank=1))->0 latest
+    from ranked group by product,currency,base_unit,price_basis
+  ), comparisons as (
+    select g.*,coalesce(m.prior_purchases,0) prior_purchases,m.prior_median
+    from groups_by_price g left join medians m using(currency,base_unit,price_basis)
+  )`:sql``;
+  const result=await database.execute<{
+    coverage:PurchasePrices["coverage"];items:PurchasePrices["items"];comparisons?:PurchasePrices["comparisons"];
+  }>(sql`${data}${trends}, stats as (
     select count(*)::int total,count(*) filter(where product is not null)::int identified,count(*) filter(where quantity>0)::int convertible,
       count(unit_price)::int comparable,(select count(distinct product)::int from (select product from samples where unit_price is not null
-        group by product,currency,base_unit,price_basis having count(distinct record_id)>=3) g) qualified from samples`)).rows[0]!;
-  const result=await database.execute<{id:string;occurred_on:string}>(sql`${data} select id,record_id,occurred_on::text,merchant,currency,raw_name,product,
+        group by product,currency,base_unit,price_basis having count(distinct record_id)>=3) g) qualified from samples
+  ), page as (
+    select id,record_id,occurred_on::text,merchant,currency,raw_name,product,
     line_amount::text,price_basis,pack_count::text,pack_size::text,unit,discount::text,revision,base_unit,unit_price::text,has_refund,
     case when unit_price is not null then null when line_amount=0 then 'free_item' when unassigned then 'unallocated_refund'
       when line_amount is null then 'missing_line_amount' when line_amount<discount+line_refund then 'deductions_exceed_amount'
-      else 'missing_spec' end unavailable_reason
+      when quantity>0 then 'zero_net' else 'missing_spec' end unavailable_reason
     from samples where true ${v.product?sql`and product=${v.product}`:sql` `}
       ${v.query?sql`and (strpos(lower(product),lower(${v.query}))>0 or strpos(lower(raw_name),lower(${v.query}))>0)`:sql` `}
       ${v.item_id?sql`and id=${v.item_id}`:sql` `} ${v.before_id?sql`and (occurred_on,id)<(${v.before_on}::date,${v.before_id})`:sql` `}
-    order by occurred_on desc,id desc limit ${v.limit+1}`);
-  const items=result.rows.slice(0,v.limit),last=items.at(-1);
-  return {items,coverage:stats,next:result.rows.length>v.limit&&last?{before_on:last.occurred_on,before_id:last.id}:null};
+    order by occurred_on desc,id desc limit ${v.limit+1}
+  ) select to_jsonb(stats) coverage,
+    (select coalesce(jsonb_agg(page order by occurred_on desc,id desc),'[]'::jsonb) from page) items
+    ${compare?sql`,(select coalesce(jsonb_agg(comparisons order by currency,base_unit,price_basis),'[]'::jsonb) from comparisons) comparisons`:sql``}
+  from stats`);
+  const {items:rows,coverage,comparisons}=result.rows[0]!;
+  const items=rows.slice(0,v.limit),last=items.at(-1);
+  return {items,coverage,...(comparisons?{comparisons}:{}),next:rows.length>v.limit&&last?{before_on:last.occurred_on,before_id:last.id}:null};
 }
