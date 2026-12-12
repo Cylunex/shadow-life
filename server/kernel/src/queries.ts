@@ -8,7 +8,7 @@ import { mealTemplatesInputSchema, mealTemplatesResultSchema, moneyImportRulesIn
 import { captureCompletionQueries } from "@shadow/contracts";
 import { activitySourceResultSchema } from "@shadow/contracts";
 import { moneyImportFileResultSchema } from "@shadow/contracts";
-import { moneySummaryInputSchema, domainRecordsInputSchema, healthRecordsInputSchema, moneyImportHistoryInputSchema, moneyImportHistoryResultSchema, instant, stableId } from "@shadow/contracts";
+import { moneySummaryInputSchema, libraryRecordsInputSchema,domainRecordsInputSchema, healthRecordsInputSchema, moneyImportHistoryInputSchema, moneyImportHistoryResultSchema, instant, stableId } from "@shadow/contracts";
 import { captureDateSchema, captureWorkspaceResultSchema } from "@shadow/contracts";
 import { capturedPaymentPlatform, inspectActivityOrder } from "./activity-order.js";
 import { inspectLibraryOrder } from "./library-order.js";
@@ -17,7 +17,7 @@ import { dietReviewInputSchema, mealDietReviewInputSchema, wellnessReviewInputSc
 import { diningTakeout } from "./consumption-stats.js";
 import {buildDietReview, buildMealDietReview, dietWindow} from "./diet-review.js";
 import { buildWellnessReview, wellnessWindow } from "./wellness-review.js";
-import { buildItemAttention, buildStockAttention } from "./planning-attention.js";
+import { assessmentDate, returnDays, warrantyDays, buildItemAttention, buildStockAttention } from "./planning-attention.js";
 import { queryFoundation } from "./foundation.js";
 import type { FoundationQueryName } from "@shadow/contracts";
 import { queryAgentContext, revalidateAgentContext } from "./agent-context.js";
@@ -195,12 +195,16 @@ export class QueryService {
   }
   async listDomain(context:RequestContext,domain:Domain,input:unknown={}):Promise<{items:readonly DomainRecordSummary[];next_cursor:string|null;as_of:string}>{
     const effect=`${domain}.${domain==="library"?"item":domain==="health"?"measurement":domain==="travel"?"trip":"entry"}.read`;if(!context.effects.has(effect))throw permissionDenied(effect);
-    const options = domain === "health" ? healthRecordsInputSchema.parse(input) : {...domainRecordsInputSchema.parse(input), id:undefined};
+    const options = domain === "health" ? {...healthRecordsInputSchema.parse(input), reading_status:undefined}
+      : domain === "library" ? {...libraryRecordsInputSchema.parse(input), id:undefined}
+      : {...domainRecordsInputSchema.parse(input), id:undefined, reading_status:undefined};
+    const readingStatus=options.reading_status;
     const {period,currency,entry_type:entryType,item_types:itemTypes,on,category}=options;
     if((domain!=="money"&&(period||currency||entryType||on||category!==undefined))||(domain!=="library"&&itemTypes))throw invalidInput("filters do not match this domain",["filters"]);
     const filters=[period,currency,entryType,itemTypes?.slice().sort()];
     if(on||category!==undefined)filters.push(on,category);
     if(options.id)filters.push(options.id);
+    if(readingStatus)filters.push(readingStatus);
     const filter=filters.some(value=>value!==undefined)?JSON.stringify(filters):undefined;
     const limit=options.limit;
     const query=options.query?.trim().toLocaleLowerCase()??"";
@@ -219,7 +223,7 @@ export class QueryService {
     const page=await this.unitOfWork.read(store=>store.listDomain(context.subjectId,domain,{
       includePurchase:context.effects.has("life.meal.read"), ...(options.id ? {id:options.id} : {}),
       ...(query?{query}:{}),...(period?{period}:{}),...(currency?{currency}:{}),...(entryType?{entryType}:{}),
-      ...(itemTypes?{itemTypes}:{}),...(on?{on}:{}),...(category===undefined?{}:{category}),
+      ...(itemTypes?{itemTypes}:{}),...(readingStatus?{readingStatus}:{}),...(on?{on}:{}),...(category===undefined?{}:{category}),
       orderByOccurrence,limit,
       ...(before?{asOf:before.as_of,before:{at:before.at,kind:before.kind,id:before.id,...(before.on?{on:before.on}:{})}}:{})
     }));
@@ -676,12 +680,21 @@ export class QueryService {
     });
     return notificationsResultSchema.parse({items,next_cursor:next,preferences:page.preferences,as_of:page.asOf});
   }
-  async ownedItems(context:RequestContext,input:unknown={}){if(!context.effects.has("life.item.read"))throw permissionDenied("life.item.read");const parsed=ownedItemsInputSchema.safeParse(input);if(!parsed.success)throw invalidInput("owned item query is invalid",parsed.error.issues.map(issue=>issue.path.join(".")));const raw=ownedItemsResultSchema.parse(await this.unitOfWork.read(store=>store.ownedItems(context.subjectId,parsed.data.state,parsed.data.limit+1,{purchase:context.effects.has("life.meal.read"),library:context.effects.has("library.item.read"),money:context.effects.has("money.entry.read")},parsed.data.id,parsed.data.query)));
+  async ownedItems(context:RequestContext,input:unknown={}){
+    if(!context.effects.has("life.item.read"))throw permissionDenied("life.item.read");
+    const parsed=ownedItemsInputSchema.safeParse(input);
+    if(!parsed.success)throw invalidInput("owned item query is invalid",parsed.error.issues.map(issue=>issue.path.join(".")));
+    const {state,limit,id,query,offset=0,deadline,time_zone}=parsed.data;
+    const on=deadline?assessmentDate(new Date().toISOString(),time_zone,parsed.data.on):parsed.data.on;
+    const page={offset,...(deadline&&on?{window:{kind:deadline,on,days:deadline==="return"?returnDays:warrantyDays}}:{})};
+    const raw=ownedItemsResultSchema.parse(await this.unitOfWork.read(store=>store.ownedItems(context.subjectId,state,limit+1,{
+      purchase:context.effects.has("life.meal.read"),library:context.effects.has("library.item.read"),money:context.effects.has("money.entry.read")
+    },id,query,page)));
     const items=raw.items.slice(0,parsed.data.limit);
-    return ownedItemsResultSchema.parse({...raw,items,truncated:raw.items.length>parsed.data.limit,attention:buildItemAttention(items,raw.as_of,parsed.data.time_zone,parsed.data.on)});}
+    return ownedItemsResultSchema.parse({...raw,items,truncated:raw.items.length>parsed.data.limit,attention:buildItemAttention(items,raw.as_of,time_zone,on)});}
   async lifeReviews(context:RequestContext,input:unknown={}){if(!context.effects.has("life.review.read"))throw permissionDenied("life.review.read");const parsed=lifeReviewsInputSchema.safeParse(input);if(!parsed.success)throw invalidInput("life review query is invalid",parsed.error.issues.map(issue=>issue.path.join(".")));const effects={money:"money.entry.read",meals:"life.meal.read",health:"health.measurement.read",items:"life.item.read",library:"library.item.read"} as const,authorized=Object.entries(effects).filter(([,effect])=>context.effects.has(effect)).map(([domain])=>domain);return lifeReviewsResultSchema.parse(await this.unitOfWork.read(store=>store.lifeReviews(context.subjectId,parsed.data.limit,authorized,parsed.data.id)));}
   async lifeProjects(context:RequestContext,input:unknown={}){if(!context.effects.has("life.project.read"))throw permissionDenied("life.project.read");const parsed=lifeProjectsInputSchema.safeParse(input);if(!parsed.success)throw invalidInput("life project query is invalid",parsed.error.issues.map(issue=>issue.path.join(".")));const effects={trip:"travel.trip.read",health_plan:"health.measurement.read",recurring_plan:"money.entry.read",owned_item:"life.item.read",library_item:"library.item.read",money_entry:"money.entry.read",meal:"life.meal.read",recipe:"life.meal.read"} as const,kinds=Object.entries(effects).filter(([,effect])=>context.effects.has(effect)).map(([kind])=>kind);return lifeProjectsResultSchema.parse(await this.unitOfWork.read(store=>store.lifeProjects(context.subjectId,parsed.data.state,parsed.data.limit,kinds,parsed.data.id)));}
-  async planningAgenda(context:RequestContext,input:unknown){const parsed=planningAgendaInputSchema.safeParse(input);if(!parsed.success)throw invalidInput("planning agenda query is invalid",parsed.error.issues.map(issue=>issue.path.join(".")));const visibility={includeProjects:context.effects.has("life.project.read"),includeMoney:context.effects.has("money.entry.read"),includeHealth:context.effects.has("health.measurement.read")};if(!Object.values(visibility).some(Boolean))throw permissionDenied("life.project.read");const value=await this.unitOfWork.read(store=>store.planningAgenda(context.subjectId,{fromOn:parsed.data.from_on,toOnExclusive:parsed.data.to_on_exclusive,timeZone:parsed.data.time_zone,limit:parsed.data.limit,...visibility}));return planningAgendaResultSchema.parse({from_on:parsed.data.from_on,to_on_exclusive:parsed.data.to_on_exclusive,time_zone:parsed.data.time_zone,items:value.items,truncated:value.truncated,as_of:value.asOf});}
+  async planningAgenda(context:RequestContext,input:unknown){const parsed=planningAgendaInputSchema.safeParse(input);if(!parsed.success)throw invalidInput("planning agenda query is invalid",parsed.error.issues.map(issue=>issue.path.join(".")));const visibility={includeProjects:context.effects.has("life.project.read"),includeMoney:context.effects.has("money.entry.read"),includeHealth:context.effects.has("health.measurement.read")};if(!Object.values(visibility).some(Boolean))throw permissionDenied("life.project.read");const value=await this.unitOfWork.read(store=>store.planningAgenda(context.subjectId,{openOnly:parsed.data.view==="open",offset:parsed.data.offset??0,fromOn:parsed.data.from_on,toOnExclusive:parsed.data.to_on_exclusive,timeZone:parsed.data.time_zone,limit:parsed.data.limit,...visibility}));return planningAgendaResultSchema.parse({from_on:parsed.data.from_on,to_on_exclusive:parsed.data.to_on_exclusive,time_zone:parsed.data.time_zone,items:value.items,truncated:value.truncated,as_of:value.asOf});}
   async kitchenRecord(context:RequestContext,input:unknown) {
     const parsed=kitchenRecordInputSchema.safeParse(input);
     if(!parsed.success) throw invalidInput("invalid kitchen record",parsed.error.issues.map(issue=>issue.path.join(".")));
@@ -698,7 +711,7 @@ export class QueryService {
     return kitchenRecordResultSchema.parse({kind,record:row});
   }
   async mealPlanning(context:RequestContext,input:unknown={}){if(!context.effects.has("life.meal_plan.read"))throw permissionDenied("life.meal_plan.read");const parsed=mealPlanningInputSchema.safeParse(input);if(!parsed.success)throw invalidInput("meal planning query is invalid",parsed.error.issues.map(issue=>issue.path.join(".")));const {plan_date,after_plan_id,limit}=parsed.data;
-    const raw=mealPlanningResultSchema.parse(await this.unitOfWork.read(store=>store.mealPlanning(context.subjectId,plan_date?limit+1:limit,undefined,plan_date?{date:plan_date,after:after_plan_id}:undefined)));
+    const raw=mealPlanningResultSchema.parse(await this.unitOfWork.read(store=>store.mealPlanning(context.subjectId,plan_date?limit+1:limit,undefined,plan_date?{date:plan_date,after:after_plan_id}:undefined,parsed.data.stock_offset)));
     const attention=buildStockAttention(raw.stock_lots,raw.as_of,parsed.data.time_zone,parsed.data.on);
     if(!plan_date) return {...raw,stock_attention:attention};
     const plans=raw.meal_plans.slice(0,limit),ids=new Set(plans.map(plan=>plan.id));

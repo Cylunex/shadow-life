@@ -298,12 +298,17 @@ export function createApp(dependencies: { unitOfWork: PostgresUnitOfWork; execut
   app.get("/api/agent/context-packs/:id",async context=>context.json(await dependencies.queries.agentContextPack(context.get("requestContext"),{context_pack_id:context.req.param("id")},context.req.query("thread_id"))));
   app.get("/api/agent/memories",async context=>context.json(await dependencies.queries.agentMemories(context.get("requestContext"),{...(context.req.query("category")?{category:context.req.query("category")}:{}),limit:Number(context.req.query("limit")??"50")})));
   app.get("/api/notifications",async context=>context.json(await dependencies.queries.notifications(context.get("requestContext"),{limit:Number(context.req.query("limit")??"50"),...(context.req.query("cursor")?{cursor:context.req.query("cursor")}:{})})));
-  app.get("/api/life/owned-items",async context=>context.json(await dependencies.queries.ownedItems(context.get("requestContext"),{...(context.req.query("on")?{on:context.req.query("on")}:{}),...(context.req.query("time_zone")?{time_zone:context.req.query("time_zone")}:{}),...(context.req.query("id")?{id:context.req.query("id")}:{}),...(context.req.query("state")?{state:context.req.query("state")}:{}),...(context.req.query("q")?{query:context.req.query("q")}:{}),limit:Number(context.req.query("limit")??"50")})));
+  app.get("/api/life/owned-items",async context=>context.json(await dependencies.queries.ownedItems(context.get("requestContext"),{
+    ...(context.req.query("deadline")?{deadline:context.req.query("deadline")}:{}),
+    ...(context.req.query("offset")?{offset:Number(context.req.query("offset"))}:{}),
+    ...(context.req.query("on")?{on:context.req.query("on")}:{}),...(context.req.query("time_zone")?{time_zone:context.req.query("time_zone")}:{}),...(context.req.query("id")?{id:context.req.query("id")}:{}),...(context.req.query("state")?{state:context.req.query("state")}:{}),...(context.req.query("q")?{query:context.req.query("q")}:{}),limit:Number(context.req.query("limit")??"50")})));
   app.get("/api/life/reviews",async context=>context.json(await dependencies.queries.lifeReviews(context.get("requestContext"),{...(context.req.query("id")?{id:context.req.query("id")}:{}),limit:Number(context.req.query("limit")??"20")})));
   app.get("/api/life/projects",async context=>context.json(await dependencies.queries.lifeProjects(context.get("requestContext"),{...(context.req.query("id")?{id:context.req.query("id")}:{}),...(context.req.query("state")?{state:context.req.query("state")}:{}),limit:Number(context.req.query("limit")??"20")})));
-  app.get("/api/planning/agenda",async context=>context.json(await dependencies.queries.planningAgenda(context.get("requestContext"),planningAgendaInputSchema.parse({from_on:context.req.query("from_on"),to_on_exclusive:context.req.query("to_on_exclusive"),time_zone:context.req.query("time_zone"),limit:Number(context.req.query("limit")??"100")}))));
+  app.get("/api/planning/agenda",async context=>context.json(await dependencies.queries.planningAgenda(context.get("requestContext"),planningAgendaInputSchema.parse({view:context.req.query("view"),offset:Number(context.req.query("offset")??0),from_on:context.req.query("from_on"),to_on_exclusive:context.req.query("to_on_exclusive"),time_zone:context.req.query("time_zone"),limit:Number(context.req.query("limit")??"100")}))));
   app.get("/api/life/kitchen-records/:kind/:id",async c=>{c.header("Cache-Control","no-store");return c.json(await dependencies.queries.kitchenRecord(c.get("requestContext"),{kind:c.req.param("kind"),id:c.req.param("id")}));});
-  app.get("/api/life/meal-planning",async context=>context.json(await dependencies.queries.mealPlanning(context.get("requestContext"),{...(context.req.query("on")?{on:context.req.query("on")}:{}),...(context.req.query("time_zone")?{time_zone:context.req.query("time_zone")}:{}),...(context.req.query("plan_date")?{plan_date:context.req.query("plan_date")}:{}),...(context.req.query("after_plan_id")?{after_plan_id:context.req.query("after_plan_id")}:{}),limit:Number(context.req.query("limit")??"20")})));
+  app.get("/api/life/meal-planning",async context=>context.json(await dependencies.queries.mealPlanning(context.get("requestContext"),{
+    ...(context.req.query("stock_offset")?{stock_offset:Number(context.req.query("stock_offset"))}:{}),
+    ...(context.req.query("on")?{on:context.req.query("on")}:{}),...(context.req.query("time_zone")?{time_zone:context.req.query("time_zone")}:{}),...(context.req.query("plan_date")?{plan_date:context.req.query("plan_date")}:{}),...(context.req.query("after_plan_id")?{after_plan_id:context.req.query("after_plan_id")}:{}),limit:Number(context.req.query("limit")??"20")})));
   app.get("/api/life/purchase-items",async context=>context.json(await dependencies.queries.purchaseItems(context.get("requestContext"),context.req.query("q"),Number(context.req.query("limit")??"50"))));
   app.get("/api/money/foreign",async context=>{
     const {id,trip_id,settlement_state,limit}=context.req.query();
@@ -312,10 +317,10 @@ export function createApp(dependencies: { unitOfWork: PostgresUnitOfWork; execut
     }));
   });
   app.get("/api/:domain{money|health|travel|library}", async context => {
-    const {id,q,cursor,period,currency,entry_type,item_types,limit,on,category}=context.req.query();
+    const {id,q,cursor,period,currency,entry_type,item_types,reading_status,limit,on,category}=context.req.query();
     return context.json(await dependencies.queries.listDomain(context.get("requestContext"),context.req.param("domain") as "money"|"health"|"travel"|"library",{
       limit:Number(limit??"50"),...(id===undefined?{}:{id}),...(q?{query:q}:{}),...(cursor?{cursor}:{}),...(period?{period}:{}),
-      ...(currency?{currency}:{}),...(on?{on}:{}),...(category===undefined?{}:{category}),...(entry_type?{entry_type}:{}),...(item_types?{item_types:item_types.split(",")}:{})
+      ...(currency?{currency}:{}),...(on?{on}:{}),...(category===undefined?{}:{category}),...(entry_type?{entry_type}:{}),...(item_types?{item_types:item_types.split(",")}:{}),...(reading_status?{reading_status}:{})
     }));
   });
   app.get("/api/threads", async (context) => context.json(agentThreadsResultSchema.parse({ items: dependencies.agent ? await dependencies.agent.repository.listThreads(context.get("requestContext").subjectId) : [] })));

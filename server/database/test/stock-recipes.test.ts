@@ -18,5 +18,8 @@ test("expiry recipe matching sums valid batches, uses complete inventory and wri
   const plan=await run("life.save_meal_plan",{title:"午饭",starts_on:on,ends_on:on,time_zone:"Asia/Shanghai",entries:[{title:"番茄炒蛋",meal_type:"lunch",plan_date:on,servings:"2",recipe_id:dish.actual_values.recipe_id,recipe_revision:1}]});
   const list=await run("life.build_shopping_list",{meal_plan_id:plan.actual_values.meal_plan_id,expected_meal_plan_revision:1,title:"缺项",shortfall_on:on});
   const resultList=(await queries.mealPlanning(context,{limit:10})).shopping_lists.find(l=>l.id===list.actual_values.shopping_list_id);
+  assert.equal(resultList!.required_on,null);
+  assert.equal(resultList!.shortfall_on,on);
+  assert.equal(resultList!.items[0]?.stock_check,null);
   assert.deepEqual(resultList!.items.map(r=>[r.name,Number(r.quantity),r.unit]),[["番茄",1,"个"]]);
 });

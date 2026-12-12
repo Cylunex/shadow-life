@@ -49,3 +49,23 @@ export async function subtractStock(database:Database,subject:string,on:string,r
       where r.need is null or s.have is null or r.need>s.have order by r.name,r.unit`);
   return result.rows.map(r=>({name:r.name,...(r.unit&&r.quantity?{unit:r.unit,quantity:r.quantity}:{}),sourceIds:r.sources}));
 }
+
+// Use every matching batch even when the inventory browser is on its first page.
+// A missing batch has unknown availability. An explicit zero is a known shortage.
+export async function shoppingItems(database:Database,subject:string,ids:string[]){
+  if(!ids.length)return {rows:[]};
+  return database.execute<Record<string,unknown>>(sql`
+    select item.id,item.shopping_list_id,item.name,item.quantity::text,item.unit,item.source_entry_ids,
+      item.state,item.purchase_item_id,item.revision,
+      case when sum(lot.quantity) is not null then jsonb_build_object(
+        'available',trim_scale(sum(lot.quantity))::text,
+        'missing',trim_scale(greatest(item.quantity-sum(lot.quantity),0))::text
+      ) end stock_check
+    from shopping_list_items item
+    join shopping_lists list on list.id=item.shopping_list_id and list.subject_id=${subject}
+    left join food_stock_lots lot on list.required_on is not null and item.state='needed'
+      and lot.subject_id=list.subject_id and lower(trim(lot.name))=lower(trim(item.name))
+      and lot.unit=item.unit and (lot.expires_on is null or lot.expires_on>=list.required_on)
+    where item.shopping_list_id in (${sql.join(ids.map(id=>sql`${id}`),sql`,`)})
+    group by item.id order by item.shopping_list_id,item.state,item.name,item.id`);
+}

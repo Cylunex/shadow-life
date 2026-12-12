@@ -1,6 +1,7 @@
 import { itemAttentionSchema, stockAttentionSchema, type deadlineStateSchema } from "@shadow/contracts";
 
-function assessmentDate(asOf: string, timeZone: string, on?: string): string {
+export const returnDays = 7, warrantyDays = 30;
+export function assessmentDate(asOf: string, timeZone: string, on?: string): string {
   return on ?? new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(asOf));
 }
 function deadline(date: string | null, on: string, soonDays: number, active = true): ReturnType<typeof deadlineStateSchema.parse> {
@@ -18,8 +19,8 @@ export function buildStockAttention(lots: readonly { id: string; quantity: strin
 }
 export function buildItemAttention(items: readonly { id: string; ownership_state: string; return_by: string | null; warranty_ends_on: string | null }[], asOf: string, timeZone: string, date?: string) {
   const on = assessmentDate(asOf, timeZone, date);
-  return itemAttentionSchema.parse({ on, time_zone: timeZone, return_soon_days: 7, warranty_soon_days: 30, items: items.map(item => ({
-    item_id: item.id, return_window: deadline(item.return_by, on, 7, item.ownership_state === "owned"),
-    warranty: deadline(item.warranty_ends_on, on, 30, item.ownership_state === "owned")
+  return itemAttentionSchema.parse({ on, time_zone: timeZone, return_soon_days: returnDays, warranty_soon_days: warrantyDays, items: items.map(item => ({
+    item_id: item.id, return_window: deadline(item.return_by, on, returnDays, item.ownership_state === "owned"),
+    warranty: deadline(item.warranty_ends_on, on, warrantyDays, item.ownership_state === "owned")
   })) });
 }

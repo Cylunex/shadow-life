@@ -1,0 +1,123 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFile } from "node:fs/promises";
+import { pgOnly,reviewFixture } from "./review-fixture.js";
+import { materializeRecurringOccurrences } from "../src/index.js";
+
+test("item deadlines apply before pagination and stock pages prioritize available lots", pgOnly, async t=>{
+  const {pool,context,queries,run}=await reviewFixture(t);
+  const on="2026-12-12",time_zone="Asia/Shanghai";
+  for (const [index,days] of [-1,0,7,8,30,31].entries()){
+    const date=new Date(Date.parse(on)+days*86400000).toISOString().slice(0,10);
+    await run("life.save_owned_item",{ownership_state:"owned",name:"测试物品"+index,location_path:["书房","底柜"],return_by:date,warranty_ends_on:date});
+  }
+  await run("life.save_owned_item",{ownership_state:"returned",name:"测试物品已退货",return_by:on});
+  const filter={query:"书房 底柜",deadline:"return",limit:1,on,time_zone};
+  const first=await queries.ownedItems(context,filter);
+  const last=await queries.ownedItems(context,{...filter,offset:1});
+  assert.equal(first.truncated,true);
+  assert.equal(last.truncated,false);
+  assert.deepEqual([first.items[0]?.name,last.items[0]?.name].sort(),["测试物品1","测试物品2"]);
+  assert.equal((await queries.ownedItems(context,{deadline:"warranty",on})).items.length,4);
+  assert.equal((await queries.ownedItems(context,{deadline:"past",on})).items[0]?.name,"测试物品0");
+  assert.equal((await queries.ownedItems(context,{deadline:"return",on})).items.length,2);
+  assert.equal((await queries.ownedItems({...context,subjectId:"subject_other"},filter)).items.length,0);
+  await assert.rejects(()=>queries.ownedItems(context,{offset:-1}));
+  await pool.query(`insert into food_stock_lots (id,subject_id,name,quantity,unit,expires_on)
+    select 'stock_testing_'||n,$1,'合成食材'||n,case when n=0 then 0 else 3 end,'份',$2::date+n
+    from generate_series(0,101) n`,[context.subjectId,on]);
+  const a=await queries.mealPlanning(context,{on,time_zone});
+  const b=await queries.mealPlanning(context,{on,time_zone,stock_offset:100});
+  assert.equal(a.stock_truncated,true);
+  assert.equal(a.stock_lots[0]?.name,"合成食材1");
+  assert.equal(b.stock_truncated,false);
+  assert.deepEqual(b.stock_lots.map(lot=>lot.name),["合成食材101","合成食材0"]);
+  assert.equal(b.stock_attention?.items[1]?.state,"empty");
+  await assert.rejects(()=>queries.mealPlanning(context,{stock_offset:0.5}));
+
+  const plan=await run("life.save_meal_plan",{title:"餐单",starts_on:on,ends_on:on,time_zone,entries:[{title:"用餐",plan_date:on,meal_type:"lunch",servings:"1"}]});
+  const ingredients=["合成食材101","合成食材0","没有记录"].map(name=>({name,quantity:"3.000001",unit:"份"}));
+  const list=await run("life.build_shopping_list",{meal_plan_id:plan.actual_values.meal_plan_id,expected_meal_plan_revision:1,title:"采购",extras:ingredients});
+  const listId=list.actual_values.shopping_list_id;
+  const getList=async()=> (await queries.mealPlanning(context,{on,time_zone})).shopping_lists.find(row=>row.id===listId)!;
+  const initial=await getList();
+  assert.equal(initial.required_on,on);
+  assert.equal(initial.shortfall_on,null);
+  assert.deepEqual(initial.items.find(row=>row.name==="合成食材101")?.stock_check,{available:"3",missing:"0.000001"});
+  assert.deepEqual(initial.items.find(row=>row.name==="合成食材0")?.stock_check,{available:"0",missing:"3.000001"});
+  assert.equal(initial.items.find(row=>row.name==="没有记录")?.stock_check,null);
+  await run("life.set_food_stock",{name:"合成食材101",unit:"份",quantity:"1",expires_on:"2026-12-11"});
+  await run("life.set_food_stock",{name:"合成食材101",unit:"袋",quantity:"1",expires_on:on});
+  assert.equal((await getList()).items.find(row=>row.name==="合成食材101")?.stock_check?.missing,"0.000001");
+  await run("life.set_food_stock",{name:"合成食材101",unit:"份",quantity:"2",expires_on:on});
+  assert.deepEqual((await getList()).items.find(row=>row.name==="合成食材101")?.stock_check,{available:"5",missing:"0"});
+
+  // Round-trip the migration on the disposable database. A pre-existing list cannot be classified from its title.
+  const migration=(path:string)=>readFile(new URL("../migrations/"+path+"0081_shopping_list_quantity_dates.sql",import.meta.url),"utf8");
+  await pool.query(await migration("down/"));
+  await pool.query(await migration(""));
+  const legacy=await getList();
+  assert.equal(legacy.required_on,null);
+  assert.equal(legacy.shortfall_on,null);
+  assert.ok(legacy.items.every(row=>row.stock_check===null));
+  assert.deepEqual(legacy.items.map(row=>row.quantity),initial.items.map(row=>row.quantity));
+});
+
+test("reading filters follow the current revision, bind cursors and exclude private locators",pgOnly,async t=>{
+  const {context,queries,run}=await reviewFixture(t);
+  const ids:string[]=[];
+  for(const title of ["手记一","手记二","手记三"]){
+    const result=await run("library.capture",{title,item_type:"note",text:"片段",tags:[]});
+    ids.push(String(result.actual_values.library_item_id));
+  }
+  await run("library.set_reading_state",{item_id:ids[0],item_revision:1,state:"active",progress:.42,locator:{anchor:"不应出现在列表中"}});
+  const query={query:"手记",item_types:["note"],reading_status:"unread",limit:1};
+  const first=await queries.listDomain(context,"library",query);
+  assert.ok(first.next_cursor);
+  const second=await queries.listDomain(context,"library",{...query,cursor:first.next_cursor});
+  assert.deepEqual([first.items[0]?.id,second.items[0]?.id].sort(),ids.slice(1).sort());
+  await assert.rejects(()=>queries.listDomain(context,"library",{...query,reading_status:"active",cursor:first.next_cursor}));
+  const active=await queries.listDomain(context,"library",{...query,reading_status:"active"});
+  assert.deepEqual(active.items[0]?.library_preview?.reading_state,{state:"active",progress:.42});
+  assert.equal(JSON.stringify(active).includes("不应出现在列表中"),false);
+  await run("library.set_reading_state",{item_id:ids[0],item_revision:1,state:"completed",progress:1,locator:{}});
+  assert.equal((await queries.listDomain(context,"library",{reading_status:"completed"})).items.length,1);
+  await run("library.revise",{item_id:ids[0],expected_revision:1,title:"手记一修订",text:"更正",tags:[],reason:"测试版本隔离"});
+  const unread=await queries.listDomain(context,"library",{reading_status:"unread"});
+  assert.equal(unread.items.length,3);
+  assert.equal(unread.items.find(item=>item.id===ids[0])?.library_preview?.reading_state,undefined);
+  assert.equal((await queries.listDomain(context,"library",{reading_status:"completed"})).items.length,0);
+  await assert.rejects(()=>queries.listDomain(context,"money",{reading_status:"active"}));
+});
+
+test("open agenda keeps real times, handles month shifts, scopes project links and skips closed work",pgOnly,async t=>{
+  const {context,queries,run,pool}=await reviewFixture(t);
+  const day="2026-12-12",time_zone="Asia/Shanghai";
+  const project=async(state:string)=>(await run("life.save_project",{title:"合成计划",goal:"检查日程",state,milestones:[],links:[]})).actual_values.project_id;
+  const project_id=await project("active");
+  const action=(title:string,extra:object)=>run("life.save_action_item",{project_id,title,due_on:day,state:"open",...extra});
+  await action("当日待办",{});
+  await action("定时待办",{scheduled_at:"2026-12-12T01:30:00Z",scheduled_time_zone:time_zone});
+  await action("已办",{state:"completed"});
+  await action("暂停",{project_id:await project("paused")});
+  await action("窗口之外",{due_on:"2026-12-19"});
+  await run("money.set_recurring_plan",{title:"月费",currency:"CNY",amount:"5.00",time_zone,cadence:"monthly",next_due_on:"2026-11-30"});
+  await materializeRecurringOccurrences(pool,"2026-11-30");
+  const occurrence=(await queries.moneyPlanning(context,"2026-11")).occurrences[0]!;
+  await action("关联账单",{recurring_occurrence_id:occurrence.id,due_on:occurrence.due_on});
+  await run("money.set_occurrence_state",{occurrence_id:occurrence.id,expected_revision:occurrence.revision,state:"snoozed",effective_due_on:"2026-12-13",snoozed_until:"2026-12-13T01:00:00Z"});
+  const range={time_zone,from_on:day,to_on_exclusive:"2026-12-19",view:"open"};
+  const result=await queries.planningAgenda(context,{...range,limit:2});
+  assert.deepEqual(result.items.map(item=>item.title),["定时待办","当日待办"]);
+  assert.equal(Date.parse(result.items[0]!.due_at!),Date.parse("2026-12-12T01:30:00Z"));
+  assert.equal(result.items[1]?.due_at,null);
+  assert.equal(result.truncated,true);
+  const later=await queries.planningAgenda(context,{...range,offset:2});
+  assert.deepEqual(later.items.map(item=>item.title),["月费"]);
+  assert.equal(later.items[0]?.target.original_due_on,"2026-11-30");
+  assert.equal(later.items[0]?.target.project_id,project_id);
+  const money=await queries.planningAgenda({...context,effects:new Set(["money.entry.read"])},range);
+  assert.equal(money.items.length,1);
+  assert.equal(money.items[0]?.target.project_id,null);
+  assert.equal((await queries.planningAgenda(context,{...range,view:"all"})).items.length,5);
+});

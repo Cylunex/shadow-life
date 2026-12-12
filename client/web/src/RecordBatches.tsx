@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-type BatchRow = { id:string; batch_id?:string; domain?:string; kind?:string };
+type BatchRow = { id:string; batch_id?:string|undefined; domain?:string; kind?:string };
 
 export function RecordBatches<T extends BatchRow>({rows,render}:{rows:readonly T[];render:(row:T)=>ReactNode}) {
   const groups=new Map<string,T[]>();

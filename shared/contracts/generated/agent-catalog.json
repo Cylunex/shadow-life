@@ -1,5 +1,5 @@
 {
-  "catalog_revision": "74db0d238e05d70f25b5856afe63910518707727ceb4e889bc101eddf05e320d",
+  "catalog_revision": "59488f33edde4be34f12270127c031d703b7e25221b076e7369554f2166d793c",
   "terms": [
     {
       "id": "activity_capture",
@@ -15602,6 +15602,28 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "reading_state": {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "active",
+                            "completed"
+                          ]
+                        },
+                        "progress": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        }
+                      },
+                      "required": [
+                        "state",
+                        "progress"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -23461,7 +23483,7 @@
     },
     {
       "name": "library.records",
-      "description": "分页搜索当前主体的资料标题、正文和标签。",
+      "description": "按类型和当前修订的阅读状态分页检索资料，可搜索标题、正文和标签。",
       "domain": "library",
       "mode": "read",
       "possible_effects": [
@@ -23522,6 +23544,14 @@
           "cursor": {
             "type": "string",
             "maxLength": 1000
+          },
+          "reading_status": {
+            "type": "string",
+            "enum": [
+              "unread",
+              "active",
+              "completed"
+            ]
           }
         },
         "required": [
@@ -23676,6 +23706,28 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "reading_state": {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "active",
+                            "completed"
+                          ]
+                        },
+                        "progress": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        }
+                      },
+                      "required": [
+                        "state",
+                        "progress"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -44659,6 +44711,31 @@
                           "type": "integer",
                           "exclusiveMinimum": 0,
                           "maximum": 9007199254740991
+                        },
+                        "stock_check": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "available": {
+                                  "type": "string",
+                                  "pattern": "^(?:0|[1-9]\\d*)(?:\\.\\d{1,6})?$"
+                                },
+                                "missing": {
+                                  "type": "string",
+                                  "pattern": "^(?:0|[1-9]\\d*)(?:\\.\\d{1,6})?$"
+                                }
+                              },
+                              "required": [
+                                "available",
+                                "missing"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [
@@ -44673,6 +44750,30 @@
                       ],
                       "additionalProperties": false
                     }
+                  },
+                  "required_on": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "shortfall_on": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -46102,7 +46203,7 @@
     },
     {
       "name": "life.meal_planning",
-      "description": "读取餐单快照、购物清单与显式食品库存；按 on/time_zone 给出未来 7 天到期、已过期、未知日期和用完状态。stock_truncated 标明库存覆盖；计划、买到和实际摄入保持独立。",
+      "description": "读取餐单快照、购物清单与显式食品库存；按 on/time_zone 给出未来 7 天到期、已过期、未知日期和用完状态。stock_offset 仅翻页库存，stock_truncated 标明是否还有批次。普通清单按 required_on 核对全部库存，shortfall_on 表示已扣库存的缺口，两者均空时保留旧数量。",
       "domain": "life",
       "mode": "read",
       "possible_effects": [
@@ -46115,6 +46216,11 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
+          "stock_offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
           "on": {
             "type": "string",
             "format": "date",
@@ -46710,6 +46816,31 @@
                         "type": "integer",
                         "exclusiveMinimum": 0,
                         "maximum": 9007199254740991
+                      },
+                      "stock_check": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "available": {
+                                "type": "string",
+                                "pattern": "^(?:0|[1-9]\\d*)(?:\\.\\d{1,6})?$"
+                              },
+                              "missing": {
+                                "type": "string",
+                                "pattern": "^(?:0|[1-9]\\d*)(?:\\.\\d{1,6})?$"
+                              }
+                            },
+                            "required": [
+                              "available",
+                              "missing"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     },
                     "required": [
@@ -46724,6 +46855,30 @@
                     ],
                     "additionalProperties": false
                   }
+                },
+                "required_on": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "shortfall_on": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               },
               "required": [
@@ -47793,7 +47948,7 @@
     },
     {
       "name": "life.owned_items",
-      "description": "读取本人显式加入的物品、售后截止日期、资料引用和维护事件；按 on/time_zone 给出退货 7 天与保修 30 天期限状态，truncated 标明列表覆盖。不会把所有购买记录当作库存。",
+      "description": "读取本人显式加入的物品、售后截止日期、资料引用和维护事件；按 on/time_zone 给出退货 7 天与保修 30 天期限状态，可按 query、state 和 deadline 筛选，再按 offset 翻页，truncated 标明列表覆盖。不会把所有购买记录当作库存。",
       "domain": "life",
       "mode": "read",
       "possible_effects": [
@@ -47806,6 +47961,19 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "deadline": {
+            "type": "string",
+            "enum": [
+              "return",
+              "warranty",
+              "past"
+            ]
+          },
           "query": {
             "type": "string",
             "minLength": 1,
@@ -48708,7 +48876,7 @@
     },
     {
       "name": "life.planning_agenda",
-      "description": "按本地日期窗口读取去重后的项目行动、周期事项和健康习惯安排。",
+      "description": "按本地日期窗口读取去重后的项目行动、周期事项和健康习惯安排。view=open 仅看进行中的待办，offset 用于翻页。只填日期的安排没有具体时刻。",
       "domain": "life",
       "mode": "read",
       "possible_effects": [
@@ -48723,6 +48891,18 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
+          "view": {
+            "type": "string",
+            "enum": [
+              "all",
+              "open"
+            ]
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
           "from_on": {
             "type": "string",
             "format": "date",
@@ -48855,6 +49035,11 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "original_due_on": {
+                      "type": "string",
+                      "format": "date",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
                     }
                   },
                   "required": [
@@ -77769,6 +77954,28 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "reading_state": {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "active",
+                            "completed"
+                          ]
+                        },
+                        "progress": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        }
+                      },
+                      "required": [
+                        "state",
+                        "progress"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -93269,6 +93476,28 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "reading_state": {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "active",
+                            "completed"
+                          ]
+                        },
+                        "progress": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        }
+                      },
+                      "required": [
+                        "state",
+                        "progress"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [

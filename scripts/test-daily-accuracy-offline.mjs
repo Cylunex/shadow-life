@@ -48,6 +48,12 @@ await withOfflinePostgres(async url=>{
   assert.equal(suggestions.items.length,1);
   assert.equal(suggestions.items[0].previous_amount,"4.00");
   assert.equal(suggestions.items[0].next_due_on,"2027-01-04");
+  await run("money.set_budget",{period:"2026-12",category:null,amount:"100.00",currency:"CNY"});
+  const project=await run("life.save_project",{title:"合成行前准备",goal:"核对行李",state:"active",links:[],milestones:[]});
+  for(const [title,due_on,extra] of [
+    ["合成取票",date,{scheduled_at:"2026-12-12T09:30:00Z",scheduled_time_zone:time_zone}],
+    ["合成整理","2026-12-13",{}],["合成欠办","2026-12-11",{}],["合成已办",date,{state:"completed"}]
+  ]) await run("life.save_action_item",{project_id:project.actual_values.project_id,title,due_on,state:"open",...extra});
   const app=createApp({unitOfWork,executor,queries,developmentAuth:true});
   server=serve({fetch:app.fetch,hostname:'127.0.0.1',port:0});await new Promise(resolve=>server.listening?resolve():server.once('listening',resolve));
   web=await createServer({root:root+'/client/web',cacheDir:cache,configFile:false,envFile:false,plugins:[react()],define:{__SHADOW_AMAP_CONFIG__:'null',__SHADOW_GOOGLE_MAPS_KEY__:'""'},server:{host:'127.0.0.1',port:0,proxy:{'/api':{target:'http://127.0.0.1:'+server.address().port}}}});await web.listen();const origin=web.resolvedUrls.local[0];
@@ -60,6 +66,20 @@ await withOfflinePostgres(async url=>{
   assert.deepEqual(await weekResponse.json(),{to:date,days:[]});
   await page.goto(origin);
   await page.getByRole('link',{name:/合成换滤芯/}).waitFor();
+  const agenda=page.locator(".upcoming-agenda");
+  await agenda.locator("summary").click();
+  await agenda.getByRole("link",{name:"合成取票"}).waitFor();
+  await agenda.getByText("17:30",{exact:true}).waitFor();
+  await agenda.getByText("未定时间",{exact:true}).waitFor();
+  assert.equal(await agenda.getByText("合成已办").count(),0);
+  await agenda.getByText("看过去 7 天").click();
+  await agenda.getByRole("link",{name:"合成欠办"}).waitFor();
+  await agenda.getByText("看未来 7 天").click();
+  await agenda.getByRole("link",{name:"合成月费"}).click();
+  await page.waitForURL(url=>url.searchParams.get("period")==="2026-11"&&url.searchParams.get("focus")===occ.id);
+  await page.locator(".occurrence-list").getByText(/调整至 2026-12-15/).waitFor();
+  await page.goto(origin);
+  await page.getByRole("link",{name:/合成换滤芯/}).waitFor();
   const cards=await page.locator('.key-summaries').innerText();
   for(const token of ["净支出","80","支出","100","退款","20","收入","500"])assert.ok(cards.includes(token),cards);
   await page.locator(".key-summaries").getByText("今日净支出",{exact:true}).click();
@@ -69,6 +89,12 @@ await withOfflinePostgres(async url=>{
   await page.getByText(/下次提醒 2026-12-12/).waitFor();
   await page.getByText("今天做了",{exact:true}).click();
   await page.getByText(/下次提醒 2026-12-22/).waitFor();
+  await page.goto(origin+'?tab=plan&section=budget&period=2026-12');
+  await page.locator(".budget-balance").getByText("超出 6.00 CNY · 已用 106%").waitFor();
+  await page.getByRole("link",{name:"查看支出明细"}).click();
+  await page.waitForURL(url=>url.searchParams.get("period")==="2026-12"&&url.searchParams.get("entry_type")==="expense"&&url.searchParams.get("money_currency")==="CNY");
+  await page.locator(".money-records li").nth(1).waitFor();
+  assert.equal(await page.locator(".money-records li").count(),2);
   await page.goto(origin+'?tab=plan&section=budget&period=2026-12');
   await page.getByText("从账单找周期费用").click();
   await page.getByText("填入周期事项").click();
@@ -144,6 +170,10 @@ await withOfflinePostgres(async url=>{
   await page.getByText('全部到期账单 · 21 项').click();
   await page.getByText("加载更多到期账单").click();
   await page.locator(".today-lead .action-list li").nth(20).waitFor();
+  await agenda.locator("summary").click();
+  await agenda.getByText("加载更多安排").click();
+  await agenda.getByRole("link",{name:"合成月费",exact:true}).waitFor();
+  assert.equal(await agenda.locator(".agenda-entry").count(),24);
   await page.setViewportSize({width:390,height:844});
   await page.goto(origin+"?tab=record&section=food&day="+date);
   const morningRead=page.waitForResponse(r=>r.url().includes("/api/health/morning-window"));
@@ -155,7 +185,66 @@ await withOfflinePostgres(async url=>{
   await week.getByText("12-11",{exact:true}).click();
   assert.equal(await week.getByText("12-11",{exact:true}).getAttribute("aria-pressed"),"true");
   assert.ok(await week.evaluate(el=>el.getBoundingClientRect().right<=window.innerWidth));
+  await testPlanningLists({page,origin,pool,run,ctx,date});
   assert.deepEqual(errors,[]);
   console.log("Daily accuracy browser regression passed.");
  }finally{if(browser)await browser.close();if(web)await web.close();if(server)await new Promise(resolve=>server.close(resolve));await unitOfWork.close();await rm(cache,{recursive:true,force:true});}
 });
+
+async function testPlanningLists({page,origin,pool,run,ctx,date}){
+  const item=await run("life.save_owned_item",{name:"合成扫描仪",ownership_state:"owned",location_path:["书房","顶柜"],return_by:date,documents:[]});
+  const itemId=item.resources.find(r=>r.type==="owned_item").id;
+  await pool.query(`insert into owned_items(id,subject_id,name,ownership_state)
+    select 'owned_fixture_'||n,$1,'其他物品'||n,'owned' from generate_series(1,100) n`,[ctx.subjectId]);
+  await page.goto(origin+"?tab=record&section=items&item="+itemId);
+  const items=page.locator(".owned-items");
+  await items.locator(".record-detail h3").filter({hasText:"合成扫描仪"}).waitFor();
+  assert.equal(await items.locator(".owned-item-list li").count(),100);
+  await items.getByRole("button",{name:"加载更多物品"}).click();
+  await items.locator(".owned-item-list li").nth(100).waitFor();
+  assert.equal(await items.locator(".owned-item-list li").count(),101);
+  await page.getByLabel("售后期限").selectOption("return");
+  await items.getByRole("button",{name:"合成扫描仪",exact:true}).waitFor();
+  assert.equal(await items.locator(".owned-item-list li").count(),1);
+  await page.getByLabel("搜索全部物品").fill("顶柜");
+  await items.getByRole("button",{name:"合成扫描仪",exact:true}).waitFor();
+  await page.getByLabel("搜索全部物品").fill("别处");
+  await items.getByText("没有符合条件的物品。").waitFor();
+  await items.locator(".record-detail h3").filter({hasText:"合成扫描仪"}).waitFor();
+
+  await pool.query(`insert into food_stock_lots(id,subject_id,name,quantity,unit,expires_on)
+    select 'food_fixture_'||n,$1,'合成食材'||n,1,'份',$2::date+n from generate_series(1,101) n`,[ctx.subjectId,date]);
+  const plan=await run("life.save_meal_plan",{title:"分页库存核对",starts_on:date,ends_on:date,time_zone:"Asia/Shanghai",
+    entries:[{title:"采购计划",plan_date:date,meal_type:"dinner",servings:"1"}]});
+  const base={meal_plan_id:plan.actual_values.meal_plan_id,expected_meal_plan_revision:1,extras:[{name:"合成食材101",quantity:"2",unit:"份"}]};
+  await run("life.build_shopping_list",{...base,title:"按需求采购"});
+  await run("life.build_shopping_list",{...base,title:"按缺口采购",shortfall_on:date});
+  await page.goto(origin+"?tab=plan&section=meals");
+  const total=page.locator(".shopping-card").filter({hasText:"按需求采购"});
+  const short=page.locator(".shopping-card").filter({hasText:"按缺口采购"});
+  await total.getByText(/可用 1 份 · 缺口 1 份/).waitFor();
+  await short.getByText(/已按 2026-12-12 扣除库存/).waitFor();
+  await page.getByLabel("搜索已加载食品").fill("合成食材101");
+  await page.getByRole("button",{name:"继续加载库存"}).click();
+  await page.locator(".stock-attention-list").getByText("合成食材101 · 1 份").waitFor();
+  assert.equal(await page.locator(".stock-attention-list li").count(),1);
+  assert.doesNotMatch(await short.innerText(),/已有库存足够|缺口 0/);
+  assert.match(await total.innerText(),/可用 1 份 · 缺口 1 份/);
+
+  const note=await run("library.capture",{title:"合成游记",item_type:"note",text:"沿途见闻",tags:[]});
+  await run("library.set_reading_state",{item_id:note.actual_values.library_item_id,item_revision:1,locator:{},progress:0.42,state:"active"});
+  await page.goto(origin+"?tab=library&section=browse");
+  const library=page.locator(".library-list");
+  await library.getByLabel("阅读状态").selectOption("active");
+  await library.getByLabel("资料类型").selectOption("note");
+  await library.getByText(/在读 42%/).waitFor();
+  await library.getByRole("button",{name:/合成游记/}).click();
+  const slider=page.locator(".library-reader").getByRole("slider");
+  assert.equal(await slider.inputValue(),"0.42");
+  await slider.press("End");
+  await page.getByRole("button",{name:"保存阅读位置"}).click();
+  await library.getByText("没有匹配资料。").waitFor();
+  await library.getByLabel("阅读状态").selectOption("completed");
+  await library.locator("li").getByText(/已读完/).waitFor();
+  assert.ok(await library.evaluate(el=>el.getBoundingClientRect().right<=window.innerWidth));
+}

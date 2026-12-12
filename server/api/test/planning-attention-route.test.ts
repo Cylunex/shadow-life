@@ -15,3 +15,24 @@ test("deadline assessment date and time zone survive the shared CLI/MCP HTTP tra
   assert.throws(()=>buildCapabilityHttpRequest("http://localhost","life.meal_planning",{on:"2026-02-30"}));
   assert.throws(()=>buildCapabilityHttpRequest("http://localhost","life.owned_items",{time_zone:"Invalid/Zone"}));
 });
+
+test("CLI search, paging and reading filters reach the query service intact",async()=>{
+  const inputs:unknown[]=[];
+  const read=async(_ctx:unknown,input:unknown)=>{inputs.push(input);return {};};
+  const app=createApp({unitOfWork:{ensurePrincipal:async()=>undefined,pool:{query:async()=>({rows:[]})}},
+    executor:{},queries:{ownedItems:read,mealPlanning:read,planningAgenda:read,
+      listDomain:(_ctx:unknown,_domain:unknown,input:unknown)=>read(_ctx,input)},
+    developmentAuth:true} as unknown as Parameters<typeof createApp>[0]);
+  const filters={
+    "life.owned_items":{query:"书房 & 100%",deadline:"warranty",offset:100,time_zone:"Asia/Shanghai",limit:5},
+    "life.meal_planning":{stock_offset:200,time_zone:"Asia/Shanghai",limit:1},
+    "life.planning_agenda":{from_on:"2026-12-12",to_on_exclusive:"2026-12-19",time_zone:"Asia/Shanghai",view:"open",offset:20,limit:20},
+    "library.records":{query:"片段",reading_status:"active",item_types:["note","document"],limit:50}
+  } as const;
+  for(const capability of Object.keys(filters) as Array<keyof typeof filters>){
+    const request=buildCapabilityHttpRequest("http://localhost",capability,filters[capability]);
+    const response=await app.request(request.url,{headers:{authorization:"Bearer dev:subject_test"}});
+    assert.equal(response.status,200);
+    assert.deepEqual(inputs.at(-1),filters[capability]);
+  }
+});

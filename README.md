@@ -18,6 +18,10 @@ Home strength training supports themed exercise menus, bodyweight/dumbbell filte
 See the [workout menu guide](docs/guides/workout-menu.md).
 
 Web includes food and item deadline filters, monthly budgets and recurring tasks, paged library search, and offline trip exports.
+The Web dashboard groups upcoming tasks by date. Budgets link to expenses, shopping lists check available
+stock, item search includes storage locations, and the library tracks reading by revision.
+See [planning and library workflows](docs/research/planning-and-library-2026-12-12.md) for examples and limits.
+
 See [daily workspace changes](docs/execution/daily-workspaces-2026-10-22.md) and [related project references](docs/research/daily-workspaces-2026-10-22.md).
 
 Travel shows reservations alongside each day's plan, including overnight stays, checkout and arrival days, with explicit booking states.

@@ -1332,3 +1332,18 @@ html,body {background:#000;}
   .recurring-suggestions button {grid-column:auto;grid-row:auto}
   .fee-evidence a {flex:1 1 120px;padding:10px;font-size:.8rem}
 }
+
+.budget-balance { display:grid; gap:.45rem; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.budget-balance progress { width:100%; height:.6rem; accent-color:#38836a; }
+.budget-balance.over progress { accent-color:#b45639; }
+.budget-balance.over span { color:#ad4628; font-weight:700; }
+.budget-balance a,.agenda-entry a { color:inherit; text-underline-offset:3px; }
+.budget-balance a { justify-self:start; font-size:.9rem; }
+.upcoming-agenda { border-top:1px solid var(--line); padding-top:.8rem; margin-top:.9rem; }
+.upcoming-agenda summary { cursor:pointer; font-weight:650; }
+.agenda-window { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:.4rem; margin:.6rem 0; }
+.agenda-entry { margin:.7rem 0; font-size:.92rem; overflow-wrap:anywhere; }
+.agenda-entry>div { display:grid; grid-template-columns:minmax(4.5rem,25%) minmax(0,1fr); gap:.5rem; margin:.3rem 0; }
+.agenda-entry small { display:block; margin-top:.25rem; }
+.agenda-entry time { font-variant-numeric:tabular-nums; }
+@media(prefers-color-scheme:dark){.budget-balance.over span { color:#ffac90; }}
