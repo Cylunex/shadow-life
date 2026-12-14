@@ -92,6 +92,17 @@ export const datedPaymentSchema = z.object({
   ...datedPaymentFields
 }).strict().refine(factDateMatches, { path:["occurred_at"], message:"occurred_at does not fall on occurred_on in time_zone" });
 
+const positiveStoredAmount=storedAmount.refine(value=>Number(value)>0,"amount must be greater than zero");
+const foreignDatedPaymentSchema = z.object({
+  amount: positiveStoredAmount,
+  currency: currencyCode.refine(value=>value!=="CNY").meta({not:{const:"CNY"}}),
+  source_scale: z.number().int().min(0).max(6),
+  ...datedPaymentFields
+}).strict()
+  .refine(value=>(value.amount.split(".")[1]?.length??0)<=value.source_scale,{path:["source_scale"],message:"source_scale is smaller than the supplied amount precision"})
+  .refine(factDateMatches,{path:["occurred_at"],message:"occurred_at does not fall on occurred_on in time_zone"});
+
+export const purchasePaymentSchema=z.union([datedPaymentSchema, foreignDatedPaymentSchema]);
 export const recordMealInputSchema = z.object({
   occurred_on: localDate,
   occurred_at: instant.optional(),
@@ -99,7 +110,7 @@ export const recordMealInputSchema = z.object({
   meal_type: z.enum(["breakfast", "lunch", "dinner", "snack", "other"]),
   note: z.string().trim().min(1).max(2_000).optional(),
   items: z.array(intakeItemInputSchema).max(100),
-  payment: datedPaymentSchema.optional(),
+  payment: purchasePaymentSchema.optional(),
   existing_consumption: z.object({ record_id: stableId, expected_record_revision: z.number().int().positive() }).strict().optional(),
   source: sourceInputSchema.optional()
 }).strict().superRefine((meal, context) => {
@@ -131,17 +142,6 @@ function factDateMatches(value: { occurred_on: string; occurred_at?: string | un
   return new Intl.DateTimeFormat("en-CA", { timeZone: value.time_zone, year:"numeric", month:"2-digit", day:"2-digit" }).format(new Date(value.occurred_at)) === value.occurred_on;
 }
 
-const positiveStoredAmount=storedAmount.refine(value=>Number(value)>0,"amount must be greater than zero");
-const foreignDatedPaymentSchema = z.object({
-  amount: positiveStoredAmount,
-  currency: currencyCode.refine(value=>value!=="CNY").meta({not:{const:"CNY"}}),
-  source_scale: z.number().int().min(0).max(6),
-  ...datedPaymentFields
-}).strict()
-  .refine(value=>(value.amount.split(".")[1]?.length??0)<=value.source_scale,{path:["source_scale"],message:"source_scale is smaller than the supplied amount precision"})
-  .refine(factDateMatches,{path:["occurred_at"],message:"occurred_at does not fall on occurred_on in time_zone"});
-
-export const purchasePaymentSchema=z.union([datedPaymentSchema, foreignDatedPaymentSchema]);
 export const purchaseItemInputSchema=z.object({raw_name:z.string().trim().min(1).max(200),quantity:positiveDecimal.optional(),unit:z.string().trim().min(1).max(32).optional(),line_amount:nonnegativeCnyAmount.optional(),category_key:z.string().trim().min(1).max(80).optional()}).strict();
 export const purchaseSceneSchema=z.enum(["online_purchase","offline_purchase","delivery","dine_in","takeaway","home_cooked","drink","service","subscription","transport","entertainment","travel","other"]);
 export const purchaseConsumableSchema=z.object({item_position:z.number().int().nonnegative().max(99),initial_quantity:positiveDecimal.optional(),quantity_unit:z.enum(["g","ml","count"]).optional(),quantity_label:z.string().trim().min(1).max(16).optional(),expected_daily_usage:positiveDecimal.optional()}).strict().refine(v=>(!v.initial_quantity&&!v.expected_daily_usage)||v.quantity_unit!==undefined,{message:"quantities need a unit"});
@@ -211,7 +211,7 @@ export const voidMealInputSchema=z.object({
 }).strict().refine(input=>input.retained_meal_id!==input.meal_id,{path:["retained_meal_id"],message:"保留餐次须与作废餐次不同"});
 export const addIntakeInputSchema=z.object({meal_id:stableId,expected_meal_revision:z.number().int().positive(),item:intakeItemInputSchema,reason:z.string().trim().min(1).max(500)}).strict();
 export const removeIntakeInputSchema=z.object({item_id:stableId,expected_revision:z.number().int().positive(),reason:z.string().trim().min(1).max(500)}).strict();
-export const addMealPaymentInputSchema=z.object({meal_id:stableId,expected_meal_revision:z.number().int().positive(),payment:datedPaymentSchema}).strict();
+export const addMealPaymentInputSchema=z.object({meal_id:stableId,expected_meal_revision:z.number().int().positive(),payment:purchasePaymentSchema}).strict();
 export const attachMealSourceInputSchema=z.object({meal_id:stableId,expected_meal_revision:z.number().int().positive(),source:sourceInputSchema,role:z.enum(["evidence","meal_photo","order_screenshot","replacement"]).default("evidence")}).strict();
 export const setPersonalAliasInputSchema=z.object({alias:z.string().trim().min(1).max(100),target_kind:z.enum(["food","merchant","meal_template","payment_method"]),target_value:z.string().trim().min(1).max(300)}).strict();
 
@@ -357,11 +357,11 @@ export const resolveMoneyImportCandidateInputSchema=z.object({candidate_id:stabl
 
 export const recordHealthMeasurementInputSchema = datedFactSchema.extend({
   metric: z.enum(["weight", "body_fat", "heart_rate", "blood_pressure_systolic", "blood_pressure_diastolic", "temperature", "sleep_duration", "steps", "custom"]),
-  value: canonicalDecimal,
+  value: storedAmount,
   unit: z.string().trim().min(1).max(32),
   label: z.string().trim().min(1).max(100).optional()
-}).strict().refine(factDateMatches, { path:["occurred_at"], message:"occurred_at does not fall on occurred_on in time_zone" });
-export const correctHealthMeasurementInputSchema=z.object({measurement_id:stableId,expected_revision:z.number().int().positive(),metric:z.enum(["weight","body_fat","heart_rate","blood_pressure_systolic","blood_pressure_diastolic","temperature","sleep_duration","steps","custom"]),value:canonicalDecimal,unit:z.string().trim().min(1).max(32),label:z.string().trim().min(1).max(100).optional(),occurred_on:localDate,occurred_at:instant.optional(),time_zone:ianaTimeZone,note:z.string().trim().min(1).max(2_000).optional(),reason:z.string().trim().min(1).max(500)}).strict().refine(factDateMatches,{path:["occurred_at"],message:"occurred_at does not fall on occurred_on in time_zone"});
+}).strict().refine(v => v.metric !== "weight" || Number(v.value) > 0, {path:["value"], message:"weight must be positive"}).refine(factDateMatches, { path:["occurred_at"], message:"occurred_at does not fall on occurred_on in time_zone" });
+export const correctHealthMeasurementInputSchema=z.object({measurement_id:stableId,expected_revision:z.number().int().positive(),metric:z.enum(["weight","body_fat","heart_rate","blood_pressure_systolic","blood_pressure_diastolic","temperature","sleep_duration","steps","custom"]),value:storedAmount,unit:z.string().trim().min(1).max(32),label:z.string().trim().min(1).max(100).optional(),occurred_on:localDate,occurred_at:instant.optional(),time_zone:ianaTimeZone,note:z.string().trim().min(1).max(2_000).optional(),reason:z.string().trim().min(1).max(500)}).strict().refine(v => v.metric !== "weight" || Number(v.value) > 0, {path:["value"], message:"weight must be positive"}).refine(factDateMatches,{path:["occurred_at"],message:"occurred_at does not fall on occurred_on in time_zone"});
 const healthRawRecordTypeSchema=z.enum(["body","wellbeing","sleep","workout","daily_activity","steps_interval","habit","lab","fitness_test","archive"]);
 export const ingestHealthRawInputSchema=z.object({source_type:z.enum(["health_connect","scale","samsung","file_import","legacy_health"]),source_instance_key:z.string().trim().min(1).max(200),source_fingerprint:z.string().min(1).max(256),record_type:healthRawRecordTypeSchema,client_record_id:z.string().min(1).max(256),provider_record_id:z.string().min(1).max(256).optional(),record_version:z.number().int().nonnegative(),sync_epoch:z.number().int().positive(),change_kind:z.enum(["upsert","delete"]),payload:z.json().optional(),parse_version:z.string().min(1).max(64)}).strict().superRefine((value,context)=>{if(value.change_kind==="upsert"&&value.payload===undefined)context.addIssue({code:"custom",path:["payload"],message:"upsert needs payload"});if(value.change_kind==="delete"&&value.payload!==undefined)context.addIssue({code:"custom",path:["payload"],message:"delete must not invent payload"});});
 export const ingestHealthBatchInputSchema=z.object({source_type:z.enum(["health_connect","scale","samsung","file_import","legacy_health"]),source_instance_key:z.string().trim().min(1).max(200),source_fingerprint:z.string().min(1).max(256),device_id:z.string().trim().min(1).max(200),record_type:healthRawRecordTypeSchema,permission_fingerprint:z.string().min(1).max(256),sync_epoch:z.number().int().positive(),previous_cursor:z.string().max(4_000).nullable(),next_cursor:z.string().min(1).max(4_000),rescan:z.object({generation:stableId,window_start:instant,window_end:instant,complete:z.literal(true)}).strict().refine(value=>Date.parse(value.window_end)>Date.parse(value.window_start),{message:"rescan window must be nonempty"}).optional(),parse_version:z.string().min(1).max(64),records:z.array(z.object({client_record_id:z.string().min(1).max(256),provider_record_id:z.string().min(1).max(256).optional(),record_version:z.number().int().nonnegative(),change_kind:z.enum(["upsert","delete"]),payload:z.json().optional()}).strict().superRefine((value,context)=>{if(value.change_kind==="upsert"&&value.payload===undefined)context.addIssue({code:"custom",path:["payload"],message:"upsert needs payload"});if(value.change_kind==="delete"&&value.payload!==undefined)context.addIssue({code:"custom",path:["payload"],message:"delete must not invent payload"});})).max(1_000)}).strict().superRefine((value,context)=>{if(value.rescan&&(value.source_type!=="health_connect"||value.records.some(record=>record.change_kind!=="upsert")||new Set(value.records.map(record=>record.client_record_id)).size!==value.records.length))context.addIssue({code:"custom",path:["rescan"],message:"complete rescan requires distinct Health Connect upserts"});});

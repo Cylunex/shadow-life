@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { pgOnly, reviewFixture } from "./review-fixture.js";
+import { mealInput, pgOnly, reviewFixture } from "./review-fixture.js";
 
 const day = { occurred_on: "2026-09-10", time_zone: "Asia/Shanghai" };
 
@@ -30,7 +30,7 @@ test("visit changes preserve coordinates and keep voids out of the current view"
   const record = await run("travel.record_visit", {...day, place_name:"原地点",latitude:30,longitude:110});
   const id = String(record.actual_values.visit_id);
   const input = {record_id:id, expected_revision:1, reason:"改正错字", place_name:"新地点", note:"合成备注"};
-  await run("travel.correct_visit", input);
+  assert.equal((await run("travel.correct_visit", input)).actual_values.trip_id, null);
   const visit = await queries.standaloneVisit(context,id);
   assert.equal(visit.can_edit,true);
   assert.equal(visit.place_name, input.place_name);
@@ -80,10 +80,27 @@ test("sharing a trip never grants another member permission to change a visit", 
   assert.ok(shared && !shared.can_edit && !("note" in shared));
   await assert.rejects(()=>run("travel.void_visit",input,other));
   await assert.rejects(()=>run("travel.correct_visit",{...input,place_name:"新地点"},other));
+  const corrected=await run("travel.correct_visit",{...input,place_name:"新展览馆"});
+  assert.equal(corrected.actual_values.trip_id,tripId);
+  input.expected_revision++;
   const attempts=await Promise.allSettled([run("travel.void_visit",input),run("travel.void_visit",input)]);
   assert.equal(attempts.filter(value=>value.status==="fulfilled").length,1);
   for (const viewer of [context,other]) {
     assert.equal((await queries.travelTrip(viewer,tripId)).visits.length,0);
     assert.equal((await queries.listDomain(viewer,"travel",{})).items.some(row=>row.id===id),false);
   }
+});
+
+test("new and additional meal payments preserve original precision and separate currency totals", pgOnly, async t => {
+  const {run,queries,context,pool}=await reviewFixture(t);
+  const payment={...day,currency:"USD",amount:"12.3401",source_scale:4};
+  await assert.rejects(()=>run("life.record_meal",{...mealInput,payment:{...payment,source_scale:2}}));
+  const meal=await run("life.record_meal",{...mealInput,payment});
+  const mealId=meal.resources.find(row=>row.type==="meal")!.id;
+  await run("life.add_meal_payment",{meal_id:mealId,expected_meal_revision:1,payment:{...payment,amount:"1.000100",source_scale:6}});
+  const rows=await pool.query("select currency,source_scale from meal_money_links l join money_entries e on e.id=l.money_entry_id where meal_id=$1 order by source_scale",[mealId]);
+  assert.deepEqual(rows.rows,[{currency:"USD",source_scale:4},{currency:"USD",source_scale:6}]);
+  const summary=await queries.summarizeMoney(context,{period:"2026-09"});
+  assert.equal(summary.expense_total,"0.00");
+  assert.equal(Number(summary.totals.find(row=>row.currency==="USD")?.net_spending),13.3402);
 });
