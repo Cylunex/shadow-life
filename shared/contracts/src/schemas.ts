@@ -131,7 +131,17 @@ function factDateMatches(value: { occurred_on: string; occurred_at?: string | un
   return new Intl.DateTimeFormat("en-CA", { timeZone: value.time_zone, year:"numeric", month:"2-digit", day:"2-digit" }).format(new Date(value.occurred_at)) === value.occurred_on;
 }
 
-export const purchasePaymentSchema=datedPaymentSchema;
+const positiveStoredAmount=storedAmount.refine(value=>Number(value)>0,"amount must be greater than zero");
+const foreignDatedPaymentSchema = z.object({
+  amount: positiveStoredAmount,
+  currency: currencyCode.refine(value=>value!=="CNY").meta({not:{const:"CNY"}}),
+  source_scale: z.number().int().min(0).max(6),
+  ...datedPaymentFields
+}).strict()
+  .refine(value=>(value.amount.split(".")[1]?.length??0)<=value.source_scale,{path:["source_scale"],message:"source_scale is smaller than the supplied amount precision"})
+  .refine(factDateMatches,{path:["occurred_at"],message:"occurred_at does not fall on occurred_on in time_zone"});
+
+export const purchasePaymentSchema=z.union([datedPaymentSchema, foreignDatedPaymentSchema]);
 export const purchaseItemInputSchema=z.object({raw_name:z.string().trim().min(1).max(200),quantity:positiveDecimal.optional(),unit:z.string().trim().min(1).max(32).optional(),line_amount:nonnegativeCnyAmount.optional(),category_key:z.string().trim().min(1).max(80).optional()}).strict();
 export const purchaseSceneSchema=z.enum(["online_purchase","offline_purchase","delivery","dine_in","takeaway","home_cooked","drink","service","subscription","transport","entertainment","travel","other"]);
 export const purchaseConsumableSchema=z.object({item_position:z.number().int().nonnegative().max(99),initial_quantity:positiveDecimal.optional(),quantity_unit:z.enum(["g","ml","count"]).optional(),quantity_label:z.string().trim().min(1).max(16).optional(),expected_daily_usage:positiveDecimal.optional()}).strict().refine(v=>(!v.initial_quantity&&!v.expected_daily_usage)||v.quantity_unit!==undefined,{message:"quantities need a unit"});
@@ -139,6 +149,8 @@ const purchaseEvidence = sourceInputSchema.safeExtend({
   role: z.enum(["order_screenshot", "receipt", "evidence"]).optional().describe("Defaults to evidence.")
 });
 export const recordPurchaseInputSchema=datedFactSchema.extend({scene:purchaseSceneSchema,merchant_name_raw:z.string().trim().min(1).max(200).optional(),channel_name_raw:z.string().trim().min(1).max(100).optional(),place_ref:z.string().trim().min(1).max(300).optional(),rating:z.number().int().min(1).max(5).optional(),would_repeat:z.boolean().optional(),items:z.array(purchaseItemInputSchema).max(100).default([]),consumables:z.array(purchaseConsumableSchema).max(100).optional(),payment:purchasePaymentSchema.optional(),sources:z.array(purchaseEvidence).min(1).max(20).optional().describe("Distinct purchase originals; use instead of source. Order screenshots and payment receipts may have separate roles.")}).strict().refine(factDateMatches,{path:["occurred_at"],message:"occurred_at does not fall on occurred_on in time_zone"}).refine(value=>value.items.length>0||value.merchant_name_raw!==undefined||value.note!==undefined,{message:"consumption needs an item, merchant, or note"}).refine(value=>!value.consumables||value.consumables.every(c=>c.item_position<value.items.length)&&new Set(value.consumables.map(c=>c.item_position)).size===value.consumables.length,{message:"consumable positions must identify distinct purchase items"}).superRefine((value,ctx) => {
+  if (value.payment && value.payment.currency !== "CNY" && value.items.some(item => item.line_amount !== undefined))
+    ctx.addIssue({code:"custom",path:["items"],message:"foreign purchases do not support CNY line amounts"});
   if (value.source && value.sources) ctx.addIssue({code:"custom",path:["sources"],message:"use source or sources, not both"});
   const seen = new Set<string>();
   for (const [index, { role, ...source }] of (value.sources ?? []).entries()) {
@@ -212,7 +224,6 @@ export const recordMoneyEntryInputSchema = datedFactSchema.extend({
   payment_method: paymentMethodSchema.optional()
 }).strict().refine(factDateMatches, { path:["occurred_at"], message:"occurred_at does not fall on occurred_on in time_zone" });
 
-const positiveStoredAmount=storedAmount.refine(value=>Number(value)>0,"amount must be greater than zero");
 export const recordRefundInputSchema = datedFactSchema.extend({
   original_entry_id: stableId,
   amount: positiveStoredAmount,
@@ -393,15 +404,6 @@ export const createTripInputSchema = z.object({
 }).strict().refine((trip) => trip.ends_on >= trip.starts_on, { path: ["ends_on"], message: "ends_on must not be before starts_on" });
 export const correctTripInputSchema=createTripInputSchema.extend({trip_id:stableId,expected_revision:z.number().int().positive(),reason:z.string().trim().min(1).max(500)}).strict();
 
-const foreignReservationFareSchema = z.object({
-  amount: positiveStoredAmount,
-  currency: currencyCode.refine(value=>value!=="CNY").meta({not:{const:"CNY"}}),
-  source_scale: z.number().int().min(0).max(6),
-  ...datedPaymentFields
-}).strict()
-  .refine(value=>(value.amount.split(".")[1]?.length??0)<=value.source_scale,{path:["source_scale"],message:"source_scale is smaller than the supplied amount precision"})
-  .refine(factDateMatches,{path:["occurred_at"],message:"occurred_at does not fall on occurred_on in time_zone"});
-
 export const addReservationInputSchema = z.object({
   trip_id: stableId,
   reservation_type: z.enum(["flight", "rail", "hotel", "restaurant", "activity", "other"]),
@@ -412,13 +414,17 @@ export const addReservationInputSchema = z.object({
   state:z.enum(["pending","waitlisted","confirmed","changed","cancelled","refunded"]).default("confirmed"),
   visibility:z.enum(["shared","private"]).default("shared"),
   origin:z.string().trim().min(1).max(200).optional(), destination:z.string().trim().min(1).max(200).optional(), service_number:z.string().trim().min(1).max(100).optional(), seat:z.string().trim().min(1).max(100).optional(),
-  fare:z.union([datedPaymentSchema,foreignReservationFareSchema]).optional(),
+  fare:purchasePaymentSchema.optional(),
   source: sourceInputSchema.optional()
 }).strict().refine((value)=>!value.starts_at||!value.ends_at||value.ends_at>=value.starts_at,{path:["ends_at"],message:"ends_at must not be before starts_at"});
 export const correctReservationInputSchema=z.object({reservation_id:stableId,expected_revision:z.number().int().positive(),reservation_type:z.enum(["flight","rail","hotel","restaurant","activity","other"]),title:z.string().trim().min(1).max(200),starts_at:instant.optional(),ends_at:instant.optional(),confirmation_code:z.string().trim().min(1).max(100).optional(),state:z.enum(["pending","waitlisted","confirmed","changed","cancelled","refunded"]),visibility:z.enum(["shared","private"]).default("shared"),origin:z.string().trim().min(1).max(200).optional(),destination:z.string().trim().min(1).max(200).optional(),service_number:z.string().trim().min(1).max(100).optional(),seat:z.string().trim().min(1).max(100).optional(),source:sourceInputSchema.optional(),reason:z.string().trim().min(1).max(500)}).strict().refine(value=>!value.starts_at||!value.ends_at||value.ends_at>=value.starts_at,{path:["ends_at"],message:"ends_at must not be before starts_at"});
 export const voidReservationInputSchema=z.object({reservation_id:stableId,expected_revision:z.number().int().positive(),reason:z.string().trim().min(1).max(500)}).strict();
 export const recordTripSegmentInputSchema=z.object({trip_id:stableId,mode:z.enum(["walk","bike","taxi","car","bus","metro","rail","flight","ferry","other"]),origin:z.string().trim().min(1).max(200),destination:z.string().trim().min(1).max(200),starts_at:instant.optional(),ends_at:instant.optional(),distance_km:canonicalDecimal.optional(),note:z.string().trim().min(1).max(2_000).optional(),visibility:z.enum(["shared","private"]).default("shared"),source:sourceInputSchema.optional()}).strict().refine(value=>!value.starts_at||!value.ends_at||value.ends_at>=value.starts_at,{path:["ends_at"],message:"ends_at must not be before starts_at"});
 
+export const correctVisitInputSchema = voidRecordInputSchema.extend({
+  place_name: z.string().trim().min(1).max(200),
+  note: z.string().trim().max(2000).optional()
+}).strict();
 export const recordVisitInputSchema = datedFactSchema.extend({
   place_name: z.string().trim().min(1).max(200),
   latitude: z.number().min(-90).max(90).optional(),
@@ -717,7 +723,7 @@ const portableMapSchema=z.object({id:stableId,title:z.string().trim().min(1).max
 const portableReservationSchema=z.object({id:stableId,trip_id:stableId,reservation_type:z.enum(["flight","rail","hotel","restaurant","activity","other"]),title:z.string().trim().min(1).max(200),starts_at:instant.nullable(),ends_at:instant.nullable(),state:z.enum(["pending","waitlisted","confirmed","changed","cancelled","refunded"]),visibility:z.enum(["shared","private"]),origin:z.string().nullable(),destination:z.string().nullable(),service_number:z.string().nullable(),revision:z.number().int().positive(),created_at:instant,confirmation_code:z.string().nullable().optional(),seat:z.string().nullable().optional(),fare_entry_id:stableId.nullable().optional(),source_id:stableId.nullable().optional()}).strict();
 const portableSegmentSchema=z.object({id:stableId,trip_id:stableId,mode:z.enum(["walk","bike","taxi","car","bus","metro","rail","flight","ferry","other"]),origin:z.string(),destination:z.string(),starts_at:instant.nullable(),ends_at:instant.nullable(),distance_km:canonicalDecimal.nullable(),visibility:z.enum(["shared","private"]),revision:z.number().int().positive(),voided_at:instant.nullable(),created_at:instant,source_id:stableId.nullable().optional(),note:z.string().nullable().optional()}).strict();
 const portableVisitSchema=z.object({id:stableId,trip_id:stableId,place_name:z.string(),latitude:coordinateDecimal.nullable(),longitude:coordinateDecimal.nullable(),occurred_on:localDate,occurred_at:instant.nullable(),time_zone:ianaTimeZone,visibility:z.enum(["shared","private"]),revision:z.number().int().positive(),created_at:instant,source_id:stableId.nullable().optional(),note:z.string().nullable().optional()}).strict();
-export const standaloneVisitResultSchema = portableVisitSchema.omit({ source_id: true }).extend({ trip_id: z.null(), note: z.string().nullable() }).strict();
+export const standaloneVisitResultSchema = portableVisitSchema.omit({ source_id: true }).extend({ can_edit:z.boolean().optional(), trip_id: z.null(), note: z.string().nullable() }).strict();
 const workspaceVisitSchema=z.object({id:stableId,trip_id:stableId.nullable(),place_name:z.string(),latitude:coordinateDecimal.nullable(),longitude:coordinateDecimal.nullable(),occurred_on:localDate,occurred_at:instant.nullable(),time_zone:ianaTimeZone,visibility:z.enum(["shared","private"]),revision:z.number().int().positive()}).strict().refine(value=>(value.latitude===null)===(value.longitude===null),{message:"workspace visit coordinates must be supplied together"});
 const portableDayPlanSchema=z.object({id:stableId,trip_id:stableId,plan_date:localDate,items:z.array(tripPlanItemSchema.extend({stop_id:stableId})).max(100),revision:z.number().int().positive(),created_at:instant}).strict();
 const portablePlanVersionSchema=z.object({id:stableId,trip_id:stableId,version:z.number().int().positive(),label:z.string().nullable(),note:z.string().nullable(),snapshot:z.unknown(),content_hash:z.string().regex(/^[0-9a-f]{64}$/u),created_at:instant}).strict();
@@ -739,7 +745,7 @@ export const travelTripResultSchema=z.object({
   trip:tripDetailTripSchema,
   reservations:z.array(portableReservationSchema).max(500),
   segments:z.array(portableSegmentSchema).max(1_000),
-  visits:z.array(portableVisitSchema).max(1_000),
+  visits:z.array(portableVisitSchema.extend({can_edit:z.boolean().optional()})).max(1_000),
   day_plans:z.array(portableDayPlanSchema).max(366),
   members:z.array(z.object({member_id:stableId,role:z.enum(["owner","editor","viewer"]),visibility:z.enum(["shared","private"]),created_at:instant}).strict()).max(100),
   plan_versions:z.array(z.object({id:stableId,trip_id:stableId,version:z.number().int().positive(),label:z.string().nullable(),note:z.string().nullable(),snapshot:publishedTripPlanSchema,content_hash:z.string().regex(/^[0-9a-f]{64}$/u),created_at:instant}).strict()).max(100),
@@ -992,6 +998,9 @@ export const writeCommandSchemas = {
   "travel.correct_reservation":correctReservationInputSchema,
   "travel.void_reservation":voidReservationInputSchema,
   "travel.record_segment":recordTripSegmentInputSchema,
+  "travel.correct_visit": correctVisitInputSchema,
+  "travel.void_visit": voidRecordInputSchema,
+  "health.void_measurement": voidRecordInputSchema,
   "travel.record_visit": recordVisitInputSchema,
   "travel.save_place":savePlaceInputSchema,
   "travel.save_destination":destinationCardSchema,
@@ -1316,7 +1325,7 @@ export const workoutProgressionResultSchema=z.object({plans:z.array(z.object({id
 export const healthSleepInsightsInputSchema=z.object({to:localDate,days:z.union([z.literal(7),z.literal(30),z.literal(90)]).default(30)}).strict();
 export const healthSleepInsightsResultSchema=z.object({from:localDate,to:localDate,nights:z.number().int().nonnegative(),bedtime_nights:z.number().int().nonnegative(),average_minutes:z.number().int().nonnegative().nullable(),at_least_seven_hours:z.number().int().nonnegative(),average_efficiency_percent:z.number().int().min(0).max(100).nullable(),efficiency_nights:z.number().int().nonnegative(),deep_percent:z.number().int().nonnegative().nullable(),rem_percent:z.number().int().nonnegative().nullable(),average_bedtime:z.string().regex(/^\d{2}:\d{2}$/u).nullable(),bedtime_variation_minutes:z.number().int().nonnegative().nullable(),source_types:z.array(z.string()),as_of:instant}).strict();
 const healthRecordRawSchema=z.object({id:stableId,record_type:healthRawRecordTypeSchema,client_record_id:z.string(),current_version:z.number().int().nonnegative(),state:z.enum(["pending","normalized","failed","deleted","quarantined"]),parse_version:z.string().nullable(),source_instance_id:stableId,source_type:z.string().nullable(),source_instance_key:z.string().nullable()}).strict();
-const healthRecordMeasurementFactSchema=z.object({id:stableId,metric:z.enum(["weight","body_fat","heart_rate","blood_pressure_systolic","blood_pressure_diastolic","temperature","sleep_duration","steps","custom"]),value:canonicalDecimal,unit:z.string(),label:z.string().nullable(),occurred_on:localDate,occurred_at:instant.nullable(),time_zone:ianaTimeZone,note:z.string().nullable(),source_id:stableId.nullable(),raw_id:stableId.nullable(),group_id:stableId.nullable(),autofilled:z.boolean(),effective:z.boolean(),revision:z.number().int().positive(),created_at:instant}).strict();
+const healthRecordMeasurementFactSchema=z.object({can_void:z.boolean().optional(),id:stableId,metric:z.enum(["weight","body_fat","heart_rate","blood_pressure_systolic","blood_pressure_diastolic","temperature","sleep_duration","steps","custom"]),value:canonicalDecimal,unit:z.string(),label:z.string().nullable(),occurred_on:localDate,occurred_at:instant.nullable(),time_zone:ianaTimeZone,note:z.string().nullable(),source_id:stableId.nullable(),raw_id:stableId.nullable(),group_id:stableId.nullable(),autofilled:z.boolean(),effective:z.boolean(),revision:z.number().int().positive(),created_at:instant}).strict();
 const healthRecordRelatedObservationSchema=z.object({id:stableId,metric_key:healthObservationMetricSchema,value:canonicalDecimal,unit:z.string(),original_field:z.string().nullable(),autofilled:z.boolean()}).strict();
 const healthRecordObservationFactSchema=z.object({id:stableId,raw_id:stableId,raw_version:z.number().int().nonnegative(),metric_key:healthObservationMetricSchema,position:z.number().int().nonnegative(),value:canonicalDecimal,unit:z.string(),occurred_on:localDate,occurred_at:instant.nullable(),time_zone:ianaTimeZone,group_id:stableId,group_kind:z.enum(["measurement","legacy_daily_form","lab_report","fitness_test"]),original_field:z.string().nullable(),autofilled:z.boolean(),effective:z.boolean(),revision:z.number().int().positive(),created_at:instant,related_observations:z.array(healthRecordRelatedObservationSchema).max(100)}).strict();
 const healthRecordWellbeingFactSchema=z.object({id:stableId,raw_id:stableId,raw_version:z.number().int().nonnegative(),occurred_on:localDate,time_zone:ianaTimeZone,mood_score:z.number().int().min(0).max(10).nullable(),energy_level:z.number().int().min(0).max(10).nullable(),sleep_quality:z.number().int().min(0).max(10).nullable(),morning_erection:z.boolean().nullable(),notes:z.string().nullable(),effective:z.boolean(),revision:z.number().int().positive(),created_at:instant}).strict();

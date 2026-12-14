@@ -1,0 +1,89 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { pgOnly, reviewFixture } from "./review-fixture.js";
+
+const day = { occurred_on: "2026-09-10", time_zone: "Asia/Shanghai" };
+
+test("manual measurement void preserves history and excludes device readings", pgOnly, async t => {
+  const {run, pool, queries, context} = await reviewFixture(t);
+  const measure = () => run("health.record_measurement", {...day, metric:"weight", unit:"kg", value:"60"});
+  const id = (await measure()).actual_values.measurement_id;
+  const input = {record_id:id, expected_revision:1, reason:"重复录入"};
+  const before = await queries.healthRecord(context,String(id));
+  assert.ok(before.kind === "measurement" && before.fact.can_void);
+  await run("health.void_measurement", input);
+  await assert.rejects(() => queries.healthRecord(context,String(id)));
+  await assert.rejects(() => run("health.void_measurement", {...input,expected_revision:2}));
+  assert.deepEqual((await pool.query("select revision,effective from health_measurements where id=$1",[id])).rows,
+    [{revision:2,effective:false}]);
+  assert.equal((await pool.query("select reason from health_measurement_revisions where measurement_id=$1",[id])).rows[0].reason,input.reason);
+  const other = (await measure()).actual_values.measurement_id;
+  const raw = await run("health.ingest_raw", {source_type:"scale",source_instance_key:"test-scale",source_fingerprint:"preview",
+    record_type:"body",client_record_id:"sample",record_version:1,sync_epoch:1,change_kind:"upsert",parse_version:"health-normalizer",
+    payload:{...day,observations:[{metric_key:"weight",value:"61",unit:"kg"}]}});
+  await pool.query("update health_measurements set raw_id=$2 where id=$1",[other,raw.actual_values.raw_id]);
+  await assert.rejects(() => run("health.void_measurement", {...input,record_id:other}));
+});
+
+test("visit changes preserve coordinates and keep voids out of the current view", pgOnly, async t => {
+  const {run, pool, queries, context} = await reviewFixture(t);
+  const record = await run("travel.record_visit", {...day, place_name:"原地点",latitude:30,longitude:110});
+  const id = String(record.actual_values.visit_id);
+  const input = {record_id:id, expected_revision:1, reason:"改正错字", place_name:"新地点", note:"合成备注"};
+  await run("travel.correct_visit", input);
+  const visit = await queries.standaloneVisit(context,id);
+  assert.equal(visit.can_edit,true);
+  assert.equal(visit.place_name, input.place_name);
+  assert.equal(Number(visit.latitude),30);
+  assert.equal(visit.revision,2);
+  await assert.rejects(() => run("travel.correct_visit",input));
+  await run("travel.void_visit",{record_id:id,expected_revision:2,reason:"同日重复"});
+  await assert.rejects(() => queries.standaloneVisit(context,id));
+  await assert.rejects(() => run("travel.correct_visit",{...input,expected_revision:3}));
+  const history = await pool.query("select snapshot->>'place_name' as name from visit_revisions where visit_id=$1 order by revision",[id]);
+  assert.deepEqual(history.rows,[{name:"原地点"},{name:"新地点"}]);
+});
+
+test("foreign purchase retains original precision, refunds and totals without converting to CNY",pgOnly,async t=>{
+  const {run,queries,context}=await reviewFixture(t);
+  const payment={...day,currency:"USD",amount:"15.1234",source_scale:4};
+  const purchase={...day,scene:"online_purchase",merchant_name_raw:"示例商店",items:[{raw_name:"画册"}],payment};
+  await assert.rejects(()=>run("life.record_purchase",{...purchase,payment:{...payment,source_scale:2}}));
+  await assert.rejects(()=>run("life.record_purchase",{...purchase,items:[{raw_name:"画册",line_amount:"12.00"}]}));
+  const saved=await run("life.record_purchase",purchase);
+  const item=await queries.lifeRecord(context,String(saved.actual_values.record_id));
+  assert.ok(item.kind==="record" && item.money_entry?.currency==="USD" && item.money_entry.source_scale===4);
+  await assert.rejects(()=>run("life.update_purchase_items",{record_id:saved.actual_values.record_id,expected_revision:1,
+    detail_state:"complete",reason:"补价",changes:[{action:"append",item:{raw_name:"笔",line_amount:"1.00"}}]}));
+  const refund={...day,original_entry_id:saved.actual_values.money_entry_id,amount:"2.00",currency:"USD"};
+  await assert.rejects(()=>run("money.record_refund",{...refund,currency:"CNY"}));
+  await run("money.record_refund",refund);
+  const summary=await queries.summarizeMoney(context,{period:"2026-09"});
+  assert.equal(summary.expense_total,"0.00");
+  assert.equal(Number(summary.totals.find(row=>row.currency==="USD")?.net_spending),13.1234);
+  const stats=await queries.consumptionStats(context,{from_on:"2026-09-01",to_on_exclusive:"2026-10-01",time_zone:day.time_zone,currency:"USD",limit:20});
+  assert.deepEqual(stats.monthly[0]?.spend,[{currency:"USD",gross:"15.1234",refund:"2",net:"13.1234"}]);
+});
+
+test("sharing a trip never grants another member permission to change a visit", pgOnly, async t => {
+  const {run, queries, context, unitOfWork, pool} = await reviewFixture(t);
+  const other={...context, actorId:"subject_other_editor", subjectId:"subject_other_editor"};
+  await unitOfWork.ensurePrincipal(other.subjectId);
+  const trip=await run("travel.create_trip",{title:"同行",starts_on:day.occurred_on,ends_on:day.occurred_on,time_zone:day.time_zone});
+  const tripId=String(trip.actual_values.trip_id);
+  await pool.query("insert into trip_members(trip_id,subject_id,role,visibility) values($1,$2,'editor','shared')",[tripId,other.subjectId]);
+  const visit=await run("travel.record_visit",{...day,trip_id:tripId,place_name:"展览馆",visibility:"shared",note:"个人感想"});
+  const id=String(visit.actual_values.visit_id);
+  const input={record_id:id,expected_revision:1,reason:"重复"};
+  assert.equal((await queries.travelTrip(context,tripId)).visits[0]?.can_edit,true);
+  const shared=(await queries.travelTrip(other,tripId)).visits[0];
+  assert.ok(shared && !shared.can_edit && !("note" in shared));
+  await assert.rejects(()=>run("travel.void_visit",input,other));
+  await assert.rejects(()=>run("travel.correct_visit",{...input,place_name:"新地点"},other));
+  const attempts=await Promise.allSettled([run("travel.void_visit",input),run("travel.void_visit",input)]);
+  assert.equal(attempts.filter(value=>value.status==="fulfilled").length,1);
+  for (const viewer of [context,other]) {
+    assert.equal((await queries.travelTrip(viewer,tripId)).visits.length,0);
+    assert.equal((await queries.listDomain(viewer,"travel",{})).items.some(row=>row.id===id),false);
+  }
+});

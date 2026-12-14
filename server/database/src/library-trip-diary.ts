@@ -24,7 +24,7 @@ async function diaryRefs(db:Database,subject:string,trip:string,date:string,refs
   const present=new Map<string,{kind:Ref["kind"];id:string;title:string;asset_version_id:string|null}>();
   const visits=ids("visit");
   if(visits.length){
-    const r=await db.execute<{id:string;place_name:string}>(sql`select v.id,v.place_name from visits v join trips t on t.id=v.trip_id
+    const r=await db.execute<{id:string;place_name:string}>(sql`select v.id,v.place_name from active_visits v join trips t on t.id=v.trip_id
       where v.trip_id=${trip} and (v.subject_id=${subject} or v.visibility='shared') and coalesce((v.occurred_at at time zone t.time_zone)::date,v.occurred_on)=${date}::date
       and v.id in (${sql.join(visits.map(id=>sql`${id}`),sql`,`)})`);
     for(const v of r.rows)present.set("visit:"+v.id,{kind:"visit",id:v.id,title:v.place_name,asset_version_id:null});
