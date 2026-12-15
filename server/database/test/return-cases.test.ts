@@ -58,3 +58,15 @@ test("exact return cases preserve inactive allocations, edit selected refunds an
   assert.deepEqual((await queries.returnCases(context,{case_id:id,purchase_item_id:"item_other_case"})).items,[]);
   await assert.rejects(()=>queries.returnCases({...context,effects:new Set()},{case_id:id}),/money.entry.read/);
 });
+
+test("a purchase with a return case keeps its currency even without line amounts",pgOnly,async t=>{
+  const {run,pool}=await reviewFixture(t);
+  const date={occurred_on:"2026-11-01",time_zone:"Asia/Shanghai"};
+  await run("life.record_purchase",{...date,scene:"offline_purchase",items:[{raw_name:"甲"}],payment:{...date,amount:"50.00",currency:"CNY"}});
+  const {record_id}= (await pool.query("select record_id from money_entries")).rows[0];
+  const correction={...date,record_id,reason:"核对",amount:"100",currency:"CNY"};
+  await run("money.correct_entry",{...correction,expected_revision:1});
+  assert.equal((await pool.query("select source_scale from money_entries")).rows[0].source_scale,2);
+  await run("money.save_return_case",{purchase_item_id:(await pool.query("select id from purchase_items")).rows[0].id,expected_amount:"20",currency:"CNY"});
+  await assert.rejects(()=>run("money.correct_entry",{...correction,expected_revision:2,currency:"USD"}),/售后单/);
+});

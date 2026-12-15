@@ -98,3 +98,18 @@ test("linked purchase and trip fare navigation retain subject and current effect
   const noMoney={...context,effects:new Set(["travel.trip.read"])};
   assert.equal("fare_entry_id" in (await queries.travelTrip(noMoney,tripId)).reservations[0]!,false);
 });
+
+test("template and dining payments retain original currency and scale on disk", pgOnly, async t => {
+  const { run, pool } = await reviewFixture(t);
+  const date = { occurred_on: "2026-11-01", time_zone: "Asia/Shanghai" };
+  const payment = { ...date, amount: "3.125", currency: "KWD", source_scale: 3 };
+  const items = [{ name: "燕麦" }];
+  const template = await run("life.save_meal_template", { name: "早餐", items });
+  await run("life.record_meal_from_template", {
+    ...date, template_id: template.actual_values.template_id, expected_template_revision: 1, meal_type: "breakfast", payment
+  });
+  await run("life.record_dining", { ...date, meal_type: "lunch", items, payment });
+  const rows = await pool.query("select currency, amount, source_scale from money_entries");
+  assert.equal(rows.rowCount, 2);
+  for (const row of rows.rows) assert.deepEqual(row, { currency: "KWD", amount: "3.125000", source_scale: 3 });
+});

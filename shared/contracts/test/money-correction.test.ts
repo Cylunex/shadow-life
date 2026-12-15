@@ -13,3 +13,13 @@ test("money correction preserves the old normalized payload and validates explic
     assert.equal(correctMoneyEntryInputSchema.safeParse({...input,[field]:null}).success,false);
   }
 });
+
+test("template and dining payments accept original currency without mixing CNY line amounts",async()=>{
+  const {recordDiningInputSchema,recordMealFromTemplateInputSchema}=await import("../src/index.js");
+  const date={occurred_on:input.occurred_on,time_zone:input.time_zone};
+  const base={...date,meal_type:"lunch",payment:{...date,amount:"3.125",currency:"KWD",source_scale:3}};
+  assert.ok(recordMealFromTemplateInputSchema.safeParse({...base,template_id:"template_example"}).success);
+  const dining={...base,items:[{name:"甲"}]};
+  assert.ok(recordDiningInputSchema.safeParse(dining).success);
+  assert.equal(recordDiningInputSchema.safeParse({...dining,purchased_items:[{raw_name:"甲",line_amount:"3.00"}]}).success,false);
+});

@@ -19,6 +19,20 @@ import { agentCatalogRevision, CommandExecutor, KernelError, QueryService, permi
 import { authMiddleware } from "./auth.js";
 import { installWebSessionRoutes, type WebSessionOptions } from "./web-session.js";
 
+// Never echo rejected values or raw Zod messages supplied by a parser.
+export function commandValidationError(error:z.ZodError) {
+  const fields = error.issues.map(issue=>issue.path.join("."));
+  const issue = error.issues[0];
+  const field = issue?.path.at(-1);
+  const message = field === "occurred_at" ? "请检查时间是否与日期、时区一致。" :
+    field === "amount" ? "请检查金额和币种精度，人民币金额需保留两位小数。" :
+    field === "source_scale" ? "原币精度不能小于金额的小数位数。" :
+    field === "payment" ? "请检查实付金额、币种、精度和付款日期。" :
+    field === "value" ? "请检查测量数值和精度。" :
+    issue?.code === "too_big" ? "填写内容超出允许范围。" : "请检查必填项和填写格式。";
+  return {protocol:"shadow.error",code:"validation",message,fields} as const;
+}
+
 export function createApp(dependencies: { unitOfWork: PostgresUnitOfWork; executor: CommandExecutor; queries: QueryService; developmentAuth: boolean; projectLinks?:ProjectDirectoryResult; auth?:{issuer?:string;audience?:string;jwksUrl?:string;webOrigin?:string;proxyAuth?:{secret:string;subjectId:string;clientIds?:readonly string[]}}; webSession?:WebSessionOptions; agent?: { repository: AgentRepository; runtime: AgentRuntimeAdapter; nextId(type: "thread"|"message"|"run"): string } }) {
   const app = new Hono();
   const changePolls = new WeakMap<Context, { consumer_group: string; returned: number; has_more: boolean }>();
@@ -124,7 +138,7 @@ export function createApp(dependencies: { unitOfWork: PostgresUnitOfWork; execut
         items.push({command_id:commandId,http_status:result.replayed?200:201,result});
       }catch(error){
         if(error instanceof KernelError){items.push({command_id:commandId,http_status:error.status,error:error.detail});continue;}
-        if(error instanceof z.ZodError){items.push({command_id:commandId,http_status:422,error:{protocol:"shadow.error",code:"validation",message:"Command validation failed.",fields:error.issues.map(issue=>issue.path.join("."))}});continue;}
+        if(error instanceof z.ZodError){items.push({command_id:commandId,http_status:422,error:commandValidationError(error)});continue;}
         throw error;
       }
     }
@@ -630,7 +644,7 @@ export function createApp(dependencies: { unitOfWork: PostgresUnitOfWork; execut
 
   app.onError((error, context) => {
     if (error instanceof KernelError) return context.json(error.detail, error.status as 400);
-    if (error instanceof z.ZodError) return context.json({ protocol: "shadow.error", code: "validation", message: "Command validation failed.", fields: error.issues.map((issue) => issue.path.join(".")) }, 422);
+    if (error instanceof z.ZodError) return context.json(commandValidationError(error), 422);
     if (error instanceof SyntaxError) return context.json({ protocol: "shadow.error", code: "validation", message: "Command body must be valid JSON." }, 400);
     if(context.req.path==="/api/agent/context")return context.json({protocol:"shadow.error",code:"temporarily_unavailable",message:"Task context query is unavailable; no empty success or write is claimed."},500);
     const cause=error.cause??error;
