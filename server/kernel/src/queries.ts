@@ -566,9 +566,9 @@ export class QueryService {
     if(!context.effects.has("health.measurement.read"))throw permissionDenied("health.measurement.read");
     const parsed=healthWeekInputSchema.safeParse(input);
     if(!parsed.success)throw invalidInput("health week is invalid",["to"]);
-    const {to}=parsed.data;
-    const days=await this.unitOfWork.read(store=>store.healthWeek(context.subjectId,to));
-    return healthWeekResultSchema.parse({to,days});
+    const {to, days:period}=parsed.data;
+    const days=await this.unitOfWork.read(store=>store.healthWeek(context.subjectId,to,period));
+    return healthWeekResultSchema.parse({to,days,...(period===7?{}:{period_days:period})});
   }
   async healthDaily(context:RequestContext,date:string){if(!context.effects.has("health.measurement.read"))throw permissionDenied("health.measurement.read");const value=await this.unitOfWork.read(store=>store.healthDaily(context.subjectId,date));if(value===undefined)throw notFound("health day was not found");return healthDailyResultSchema.parse(healthDailyWire(value));}
   async healthSleepInsights(context:RequestContext,input:unknown){if(!context.effects.has("health.measurement.read"))throw permissionDenied("health.measurement.read");const parsed=healthSleepInsightsInputSchema.parse(input);const end=new Date(`${parsed.to}T00:00:00.000Z`);const from=new Date(end.getTime()-(parsed.days-1)*86_400_000).toISOString().slice(0,10);const rows=await this.unitOfWork.read(store=>store.healthSleepNights(context.subjectId,from,parsed.to));return healthSleepInsightsResultSchema.parse(buildSleepInsights(rows,from,parsed.to));}

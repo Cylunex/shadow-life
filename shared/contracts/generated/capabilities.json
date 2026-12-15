@@ -100658,20 +100658,9 @@
           },
           "days": {
             "default": 7,
-            "anyOf": [
-              {
-                "type": "number",
-                "const": 1
-              },
-              {
-                "type": "number",
-                "const": 7
-              },
-              {
-                "type": "number",
-                "const": 30
-              }
-            ]
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1096
           },
           "time_zone": {
             "default": "Asia/Shanghai",
@@ -100698,20 +100687,9 @@
           },
           "days": {
             "default": 7,
-            "anyOf": [
-              {
-                "type": "number",
-                "const": 1
-              },
-              {
-                "type": "number",
-                "const": 7
-              },
-              {
-                "type": "number",
-                "const": 30
-              }
-            ]
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1096
           },
           "time_zone": {
             "default": "Asia/Shanghai",
@@ -101621,7 +101599,7 @@
                 "additionalProperties": false
               },
               "days": {
-                "maxItems": 90,
+                "maxItems": 1096,
                 "type": "array",
                 "items": {
                   "type": "object",
@@ -103193,7 +103171,7 @@
     },
     "life.wellness_review": {
       "name": "life.wellness_review",
-      "description": "联合复盘 7/30/90 天饮食营养、体重、睡眠和实际训练，对照前期并提供逐项覆盖、估算数量与来源；不推断因果或热量缺口。",
+      "description": "联合复盘 1 至 1096 天饮食营养、体重、睡眠和实际训练，对照前期并提供逐项覆盖、估算数量与来源；不推断因果或热量缺口。",
       "possible_effects": [
         "life.meal.read",
         "health.measurement.read"
@@ -103211,20 +103189,9 @@
           },
           "days": {
             "default": 7,
-            "anyOf": [
-              {
-                "type": "number",
-                "const": 7
-              },
-              {
-                "type": "number",
-                "const": 30
-              },
-              {
-                "type": "number",
-                "const": 90
-              }
-            ]
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1096
           }
         },
         "required": [
@@ -103244,20 +103211,9 @@
           },
           "days": {
             "default": 7,
-            "anyOf": [
-              {
-                "type": "number",
-                "const": 7
-              },
-              {
-                "type": "number",
-                "const": 30
-              },
-              {
-                "type": "number",
-                "const": 90
-              }
-            ]
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1096
           }
         },
         "required": [
@@ -104157,7 +104113,7 @@
             "additionalProperties": false
           },
           "days": {
-            "maxItems": 90,
+            "maxItems": 1096,
             "type": "array",
             "items": {
               "type": "object",
@@ -105361,20 +105317,9 @@
           },
           "days": {
             "default": 30,
-            "anyOf": [
-              {
-                "type": "number",
-                "const": 7
-              },
-              {
-                "type": "number",
-                "const": 30
-              },
-              {
-                "type": "number",
-                "const": 90
-              }
-            ]
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1096
           }
         },
         "required": [
@@ -105394,20 +105339,9 @@
           },
           "days": {
             "default": 30,
-            "anyOf": [
-              {
-                "type": "number",
-                "const": 7
-              },
-              {
-                "type": "number",
-                "const": 30
-              },
-              {
-                "type": "number",
-                "const": 90
-              }
-            ]
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1096
           }
         },
         "required": [

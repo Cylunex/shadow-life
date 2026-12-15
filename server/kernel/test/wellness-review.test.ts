@@ -1,13 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { dietDiaryKey, dietDiaryStatements, wellnessNutrients, wellnessReviewInputSchema, type WellnessDay } from "@shadow/contracts";
-import { buildDietReview, type DietEvidence } from "../src/diet-review.js";
+import { buildDietReview, dietWindow, type DietEvidence } from "../src/diet-review.js";
 import { buildWellnessReview, shiftWellnessDate, wellnessWindow } from "../src/wellness-review.js";
 const empty=(date:string):WellnessDay=>({date,meals:0,items:0,empty_meals:0,nutrients:Object.fromEntries(wellnessNutrients.map(key=>[key,{known_total:null,known_items:0,estimated_items:0}])) as WellnessDay["nutrients"],sleep:null,weight:null,workouts:{sessions:0,known_duration_sessions:0,minutes:null}});
 test("bounded windows cross leap days and years without DST arithmetic",()=>{
   assert.deepEqual(wellnessWindow({to:"2024-03-01",days:7}),{from:"2024-02-24",previousFrom:"2024-02-17",previousTo:"2024-02-23"});
   assert.equal(shiftWellnessDate("2026-01-01",-1),"2025-12-31");
-  for(const days of [0,8,365])assert.equal(wellnessReviewInputSchema.safeParse({to:"2026-10-23",days}).success,false);
+  const period={to:"2026-12-15",time_zone:"Asia/Shanghai"};
+  assert.equal(dietWindow({...period,days:1096}).weightFrom,"2023-12-16");
+  assert.equal(dietWindow({...period,days:7}).weightFrom,"2026-11-16");
+  for(const days of [1,8,365,1096])assert.equal(wellnessReviewInputSchema.safeParse({to:"2026-10-23",days}).success,true);
+  assert.equal(wellnessReviewInputSchema.safeParse({to:"0002-01-01",days:1096}).success,false);
+  for(const days of [0,1.5,1097])assert.equal(wellnessReviewInputSchema.safeParse({to:"2026-10-23",days}).success,false);
   assert.equal(wellnessReviewInputSchema.safeParse({to:"0001-01-01"}).success,false);
 });
 test("means use only field-complete recorded days and preserve decimal precision",()=>{

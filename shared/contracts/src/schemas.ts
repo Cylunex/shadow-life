@@ -1,3 +1,4 @@
+import { trendDays, supportsTrendWindow, maxTrendDays } from "./trend-window.js";
 import { captureCompletionWrites } from "./capture-completion-schemas.js";
 import { captureScreenshotSchema, recordingSegmentSchema, recordingJobSchema, completeRecordingSchema, failRecordingSchema, recordingActionSchema, reviseTranscriptSchema, orderCaptureRuleSchema, activityReviewInputSchema, orderScreenshotProgressSchema } from "./capture-suite-schemas.js";
 import { activityActionInputSchema, recordCapturedExpensesInputSchema, ingestActivityInputSchema } from "./activity-schemas.js";
@@ -1324,7 +1325,9 @@ export const moneyImportReviewResultSchema=z.object({batch:z.object({id:stableId
 export const healthDailyInputSchema=z.object({date:localDate}).strict();
 export const workoutProgressionInputSchema=z.object({plan_id:stableId.optional()}).strict();
 export const workoutProgressionResultSchema=z.object({plans:z.array(z.object({id:stableId,title:z.string(),revision:z.number().int().positive(),status:z.enum(["no_execution","missing_data","hold","increase_duration"]),reason:z.string(),next_duration_minutes:z.number().int().nonnegative().nullable(),evidence:z.array(z.object({id:stableId,occurred_on:localDate,session_type:z.string(),duration_minutes:z.number().int().nonnegative().nullable(),rpe:z.number().int().min(0).max(10).nullable(),revision:z.number().int().positive()}).strict())}).strict()),as_of:instant}).strict();
-export const healthSleepInsightsInputSchema=z.object({to:localDate,days:z.union([z.literal(7),z.literal(30),z.literal(90)]).default(30)}).strict();
+// Three calendar years can include a leap day.
+export const healthSleepInsightsInputSchema=z.object({to:localDate,days:trendDays.default(30)}).strict()
+  .refine(input=>supportsTrendWindow(input),{path:["to"],message:"date must allow the requested window"});
 export const healthSleepInsightsResultSchema=z.object({from:localDate,to:localDate,nights:z.number().int().nonnegative(),bedtime_nights:z.number().int().nonnegative(),average_minutes:z.number().int().nonnegative().nullable(),at_least_seven_hours:z.number().int().nonnegative(),average_efficiency_percent:z.number().int().min(0).max(100).nullable(),efficiency_nights:z.number().int().nonnegative(),deep_percent:z.number().int().nonnegative().nullable(),rem_percent:z.number().int().nonnegative().nullable(),average_bedtime:z.string().regex(/^\d{2}:\d{2}$/u).nullable(),bedtime_variation_minutes:z.number().int().nonnegative().nullable(),source_types:z.array(z.string()),as_of:instant}).strict();
 const healthRecordRawSchema=z.object({id:stableId,record_type:healthRawRecordTypeSchema,client_record_id:z.string(),current_version:z.number().int().nonnegative(),state:z.enum(["pending","normalized","failed","deleted","quarantined"]),parse_version:z.string().nullable(),source_instance_id:stableId,source_type:z.string().nullable(),source_instance_key:z.string().nullable()}).strict();
 const healthRecordMeasurementFactSchema=z.object({can_void:z.boolean().optional(),id:stableId,metric:z.enum(["weight","body_fat","heart_rate","blood_pressure_systolic","blood_pressure_diastolic","temperature","sleep_duration","steps","custom"]),value:canonicalDecimal,unit:z.string(),label:z.string().nullable(),occurred_on:localDate,occurred_at:instant.nullable(),time_zone:ianaTimeZone,note:z.string().nullable(),source_id:stableId.nullable(),raw_id:stableId.nullable(),group_id:stableId.nullable(),autofilled:z.boolean(),effective:z.boolean(),revision:z.number().int().positive(),created_at:instant}).strict();
@@ -1353,15 +1356,16 @@ export const healthDailyResultSchema=z.object({occurred_on:localDate,algorithm_v
   workouts:z.array(z.object({id:stableId,session_type:z.string(),time_zone:ianaTimeZone.optional(),started_at:instant.nullable(),duration_minutes:z.number().int().nonnegative().nullable(),distance_km:canonicalDecimal.nullable(),calories_kcal:canonicalDecimal.nullable(),rpe:z.number().int().min(0).max(10).nullable(),heart_rate_avg:z.number().int().positive().nullable(),detail:z.json().nullable()}).strict()).max(1_000),
   habits:z.array(z.object({id:stableId,habit_key:z.string(),done_count:z.number().int().nonnegative(),explicit_denial:z.boolean(),note:z.string().nullable()}).strict()).max(1_000)
 }).strict(),source_set_hash:z.string().regex(/^[0-9a-f]{64}$/u),revision:z.number().int().positive(),updated_at:instant}).strict();
-export const healthWeekInputSchema=z.object({to:localDate.min(10).refine(day=>day>="0002-01-01")}).strict();
-export const healthWeekResultSchema=z.object({to:localDate,days:z.array(z.object({
+export const healthWeekInputSchema=z.object({to:localDate.min(10).refine(day=>day>="0002-01-01"),days:trendDays.default(7)}).strict()
+  .refine(input=>supportsTrendWindow(input),{path:["to"],message:"date must allow the requested window"});
+export const healthWeekResultSchema=z.object({to:localDate,period_days:trendDays.optional(),days:z.array(z.object({
   occurred_on:localDate,result:healthDailyResultSchema.shape.result.pick({sleep:true,activity:true}).extend({
     facts:healthDailyResultSchema.shape.result.shape.facts.optional(),
     workouts:z.array(healthDailyResultSchema.shape.result.shape.workouts.element.pick({
       id:true,session_type:true,duration_minutes:true,distance_km:true,calories_kcal:true
     })).max(1000).optional()
   })
-}).strict()).max(7)}).strict();
+}).strict()).max(maxTrendDays)}).strict();
 
 export const healthReleaseHistoryInputSchema=z.object({from:localDate,to:localDate,limit:z.number().int().min(1).max(1000).default(1000)}).strict().refine(value=>value.to>=value.from&&Date.parse(value.to)-Date.parse(value.from)<=365*86400000,{path:["to"],message:"choose an ordered window of at most 366 days"});
 export const healthReleaseHistoryResultSchema=z.object({from:localDate,to:localDate,items:z.array(z.object({id:stableId,occurred_on:localDate,time_zone:ianaTimeZone,started_at:instant.nullable(),duration_minutes:z.number().nonnegative().nullable(),done_count:z.number().int().nonnegative(),explicit_denial:z.boolean(),note:z.string().nullable(),source_type:z.string(),revision:z.number().int().positive()}).strict()),total_count:z.number().int().nonnegative(),recorded_days:z.number().int().nonnegative(),latest_on:localDate.nullable(),truncated:z.boolean(),as_of:instant}).strict();

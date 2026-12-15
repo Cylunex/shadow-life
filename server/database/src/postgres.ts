@@ -1662,7 +1662,7 @@ function storeFor(database: Database | Transaction): TransactionStore {
     mealDietEvidence(subjectId,mealId){return readMealDietEvidence(database,subjectId,mealId);},
     dietReviewEvidence(subjectId,input,window,effects){return readDietEvidence(database,subjectId,input,window,effects);},
     async wellnessReviewDays(subjectId,from,to){return readWellnessDays(database,subjectId,from,to);},
-    async healthWeek(subjectId,to){
+    async healthWeek(subjectId,to,period){
       const result=await database.execute(sql`
         select distinct on (day.occurred_on) day.occurred_on::text as occurred_on,
           jsonb_build_object('activity',day.result->'activity','sleep',
@@ -1678,7 +1678,7 @@ function storeFor(database: Database | Transaction): TransactionStore {
         from health_daily_summaries day
         left join health_sleep_sessions session on session.id=day.result#>>'{sleep,id}'
           and session.subject_id=day.subject_id and session.wake_date=day.occurred_on and session.effective
-        where day.subject_id=${subjectId} and day.occurred_on between ${to}::date-6 and ${to}::date
+        where day.subject_id=${subjectId} and day.occurred_on between ${to}::date-(${period}::int-1) and ${to}::date
         order by day.occurred_on,day.updated_at desc,day.revision desc,day.algorithm_version`);
       return result.rows;
     },

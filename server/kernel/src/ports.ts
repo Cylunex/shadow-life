@@ -106,7 +106,7 @@ export interface TransactionStore {
   mealDietEvidence(subjectId:string,mealId:string):Promise<MealDietEvidence|undefined>;
   dietReviewEvidence(subjectId:string,input:import("@shadow/contracts").DietReviewInput,window:{from:string;previousFrom:string;weightFrom:string},effects:ReadonlySet<string>):Promise<DietEvidence>;
   wellnessReviewDays(subjectId:string,from:string,to:string):Promise<{days:import("@shadow/contracts").WellnessDay[];as_of:string}>;
-  healthWeek(subjectId:string,to:string):Promise<unknown[]>;
+  healthWeek(subjectId:string,to:string,period:number):Promise<unknown[]>;
   healthDaily(subjectId:string,date:string):Promise<unknown|undefined>;
   healthSleepNights(subjectId:string,from:string,to:string):Promise<import("./sleep-insights.js").SleepInsightNight[]>;
   healthRecord(subjectId:string,id:string):Promise<unknown|undefined>;

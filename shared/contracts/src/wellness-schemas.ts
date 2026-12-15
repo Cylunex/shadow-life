@@ -1,10 +1,11 @@
+import { trendDays, supportsTrendWindow, maxTrendDays } from "./trend-window.js";
 import { z } from "zod";
 import { canonicalDecimal, instant, localDate, stableId } from "./schemas.js";
 
 export const wellnessReviewInputSchema = z.object({
   to: localDate,
-  days: z.union([z.literal(7), z.literal(30), z.literal(90)]).default(7)
-}).strict().refine(input => input.to >= "0002-01-01", {path:["to"],message:"date must allow a preceding comparison window"});
+  days: trendDays.default(7)
+}).strict().refine(input => input.to >= "0002-01-01" && supportsTrendWindow(input,2), {path:["to"],message:"date must allow a preceding comparison window"});
 export const wellnessNutrients = ["energy_kcal", "protein_g", "fat_g", "carb_g", "fiber_g", "sodium_mg"] as const;
 const count = z.number().int().nonnegative();
 export const nutrientCoverageSchema = z.object({
@@ -28,7 +29,7 @@ const summary = z.object({
 }).strict();
 export const wellnessReviewResultSchema = z.object({
   algorithm_version:z.literal("wellness-review-v1"), date_policy:z.literal("recorded_local_date_sleep_wake_date"),
-  current:summary, previous:summary, days:z.array(wellnessDaySchema).max(90),
+  current:summary, previous:summary, days:z.array(wellnessDaySchema).max(maxTrendDays),
   limitations:z.array(z.string()).max(12), as_of:instant
 }).strict();
 export type WellnessReviewInput = z.infer<typeof wellnessReviewInputSchema>;

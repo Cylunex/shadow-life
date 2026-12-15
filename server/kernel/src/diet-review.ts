@@ -59,7 +59,7 @@ const bodyUnits:Record<BodyMetric,string> = {body_fat:"%",muscle_mass:"kg",body_
 
 export function dietWindow(input:DietReviewInput) {
   const from=shiftWellnessDate(input.to,1-input.days);
-  return {from,previousFrom:shiftWellnessDate(from,-input.days),weightFrom:shiftWellnessDate(input.to,-29)};
+  return {from,previousFrom:shiftWellnessDate(from,-input.days),weightFrom:shiftWellnessDate(input.to,1-Math.max(30,input.days))};
 }
 
 function measurements(evidence:DietEvidence,input:DietReviewInput,allowed:boolean):DietReviewResult["weight"] {

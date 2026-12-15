@@ -276,7 +276,7 @@ export function createApp(dependencies: { unitOfWork: PostgresUnitOfWork; execut
   app.get("/api/money/imports",async context=>context.json(await dependencies.queries.moneyImportHistory(context.get("requestContext"),{...context.req.query(),...(context.req.query("limit")?{limit:Number(context.req.query("limit"))}:{})})));
   app.get("/api/money/imports/:batchId",async context=>context.json(await dependencies.queries.moneyImportReview(context.get("requestContext"),context.req.param("batchId"))));
   app.get("/api/money/import-month",async context=>context.json(await dependencies.queries.moneyImportMonth(context.get("requestContext"),{period:context.req.query("period")})));
-  app.get("/api/health/week",async context=>context.json(await dependencies.queries.healthWeek(context.get("requestContext"),{to:context.req.query("to")})));
+  app.get("/api/health/week",async context=>context.json(await dependencies.queries.healthWeek(context.get("requestContext"),{to:context.req.query("to"),days:Number(context.req.query("days")??"7")})));
   app.get("/api/health/daily/:date",async context=>context.json(await dependencies.queries.healthDaily(context.get("requestContext"),context.req.param("date"))));
   app.get("/api/life/meals/:id/diet-review",async context=>context.json(await dependencies.queries.mealDietReview(context.get("requestContext"),{meal_id:context.req.param("id")})));
   app.get("/api/life/diet-review",async context=>context.json(await dependencies.queries.dietReview(context.get("requestContext"),context.req.query())));

@@ -78,6 +78,10 @@ test("diet review follows diary evidence, meal portions and one scale across mid
   await scale("evening","scale","test-scale",date,"2026-10-23T15:55:00Z","79");
   await scale("overnight","scale","test-scale","2026-10-24","2026-10-23T16:10:00Z","79.2");
   const query=(days:number)=>queries.dietReview(context,{to:date,days,time_zone});
+  const extended=await query(1096);
+  assert.equal(extended.wellness.current.days,1096);
+  assert.equal(extended.wellness.previous.days,1096);
+  assert.equal(extended.wellness.days.length,1096);
   const partial=await query(7);
   assert.equal(partial.energy.status,"unknown");
   assert.equal(partial.energy.reliable_kcal,610);

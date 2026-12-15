@@ -1,3 +1,4 @@
+import { trendDays, supportsTrendWindow } from "./trend-window.js";
 import { z } from "zod";
 import { dietFoodGroups, ianaTimeZone, instant, localDate, stableId } from "./schemas.js";
 import { wellnessReviewResultSchema } from "./wellness-schemas.js";
@@ -8,9 +9,9 @@ export const dietDiaryStatements = {complete:"当天进食已结束，饮食已�
 export const dietDiaryKey = (date:string,timeZone:string) => `wellness.diary.${date}.${timeZone}`;
 export const dietReviewInputSchema = z.object({
   to:localDate,
-  days:z.coerce.number().pipe(z.union([z.literal(1),z.literal(7),z.literal(30)])).default(7),
+  days:z.coerce.number().pipe(trendDays).default(7),
   time_zone:ianaTimeZone.default("Asia/Shanghai")
-}).strict().refine(value=>value.to>="0002-01-01" && value.to<"9999-12-31","Date must allow comparison and overnight measurements");
+}).strict().refine(value=>value.to>="0002-01-01" && value.to<"9999-12-31" && supportsTrendWindow(value,2),"Date must allow comparison and overnight measurements");
 
 const ref = z.object({id:stableId,revision:z.number().int().positive()}).strict();
 const count = z.number().int().nonnegative();

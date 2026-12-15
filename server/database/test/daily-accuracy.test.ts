@@ -19,6 +19,15 @@ test("weekly chart reads seven dates, picks the latest projection, keeps end-day
   const input={to:"2026-12-07"};
   const week=await queries.healthWeek(context,input);
   assert.deepEqual(week.days.map(d=>d.occurred_on),["2026-12-01","2026-12-07"]);
+  const long=await queries.healthWeek(context,{...input,days:1096});
+  assert.equal(long.period_days,1096);
+  assert.deepEqual(long.days.map(d=>d.occurred_on),["2026-11-30","2026-12-01","2026-12-07"]);
+  assert.deepEqual((await queries.healthWeek(context,{...input,days:1})).days,week.days.slice(-1));
+  await assert.rejects(queries.healthWeek(context,{...input,days:1097}));
+  const nights=await queries.healthSleepInsights(context,{...input,days:1096});
+  assert.equal(nights.from,"2023-12-08");
+  assert.equal(nights.to,input.to);
+  await assert.rejects(queries.healthSleepInsights(context,{...input,days:1097}));
   assert.deepEqual(week.days[0]?.result,{activity:null,sleep:null});
   assert.deepEqual(week.days[1]?.result,{activity,sleep:null,facts:[weight],workouts:[workout]});
   assert.deepEqual((await queries.healthWeek({...context,subjectId:"subject_other"},input)).days,[]);
