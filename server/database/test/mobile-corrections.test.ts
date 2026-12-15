@@ -34,6 +34,7 @@ test("visit changes preserve coordinates and keep voids out of the current view"
   const visit = await queries.standaloneVisit(context,id);
   assert.equal(visit.can_edit,true);
   assert.equal(visit.place_name, input.place_name);
+  assert.equal((await queries.travelWorkspace(context)).visits.find(row=>row.id===id)?.can_edit,true);
   assert.equal(Number(visit.latitude),30);
   assert.equal(visit.revision,2);
   await assert.rejects(() => run("travel.correct_visit",input));
@@ -77,11 +78,17 @@ test("sharing a trip never grants another member permission to change a visit", 
   const input={record_id:id,expected_revision:1,reason:"重复"};
   assert.equal((await queries.travelTrip(context,tripId)).visits[0]?.can_edit,true);
   const shared=(await queries.travelTrip(other,tripId)).visits[0];
-  assert.ok(shared && !shared.can_edit && !("note" in shared));
+  assert.ok(shared && shared.can_edit === false && !("note" in shared));
+  for (const [viewer, canEdit] of [[context, true], [other, false]] as const) {
+    const entry = (await queries.travelWorkspace(viewer,{trip_id:tripId})).visits.find(row=>row.id===id);
+    assert.equal(entry?.can_edit,canEdit);
+    assert.ok(entry && !("note" in entry));
+  }
   await assert.rejects(()=>run("travel.void_visit",input,other));
   await assert.rejects(()=>run("travel.correct_visit",{...input,place_name:"新地点"},other));
   const corrected=await run("travel.correct_visit",{...input,place_name:"新展览馆"});
   assert.equal(corrected.actual_values.trip_id,tripId);
+  assert.equal((await queries.travelTrip(context,tripId)).visits[0]?.note,"个人感想");
   input.expected_revision++;
   const attempts=await Promise.allSettled([run("travel.void_visit",input),run("travel.void_visit",input)]);
   assert.equal(attempts.filter(value=>value.status==="fulfilled").length,1);
@@ -103,4 +110,34 @@ test("new and additional meal payments preserve original precision and separate 
   const summary=await queries.summarizeMoney(context,{period:"2026-09"});
   assert.equal(summary.expense_total,"0.00");
   assert.equal(Number(summary.totals.find(row=>row.currency==="USD")?.net_spending),13.3402);
+});
+
+test("omitted visit notes survive corrections and an explicit empty note clears them", pgOnly, async t => {
+  const {run, queries, context} = await reviewFixture(t);
+  const record = await run("travel.record_visit", {...day, place_name:"原地点", note:"保留备注"});
+  const id = String(record.actual_values.visit_id);
+  const input = {record_id:id, reason:"核对地点", place_name:"新地点"};
+  await run("travel.correct_visit", {...input, expected_revision:1});
+  assert.equal((await queries.standaloneVisit(context,id)).note,"保留备注");
+  await run("travel.correct_visit", {...input, expected_revision:2, note:""});
+  assert.equal((await queries.standaloneVisit(context,id)).note,null);
+});
+
+test("trip owner can see an editor's shared visit and edit rights reflect a role change", pgOnly, async t => {
+  const {run, queries, context, unitOfWork, pool} = await reviewFixture(t);
+  const other = {...context, actorId:"subject_trip_guest", subjectId:"subject_trip_guest"};
+  await unitOfWork.ensurePrincipal(other.subjectId);
+  const trip = await run("travel.create_trip", {title:"出行", starts_on:day.occurred_on, ends_on:day.occurred_on, time_zone:day.time_zone});
+  const tripId = String(trip.actual_values.trip_id);
+  await pool.query("insert into trip_members(trip_id,subject_id,role,visibility) values($1,$2,'editor','shared')",[tripId,other.subjectId]);
+  const recorded = await run("travel.record_visit", {...day, trip_id:tripId, place_name:"观景台", visibility:"shared", note:"私人备注"}, other);
+  const id = String(recorded.actual_values.visit_id);
+  const workspaceVisit = async (viewer: typeof context) =>
+    (await queries.travelWorkspace(viewer,{trip_id:tripId})).visits.find(row => row.id === id);
+  assert.equal((await workspaceVisit(context))?.can_edit,false);
+  assert.equal((await workspaceVisit(other))?.can_edit,true);
+  await pool.query("update trip_members set role='viewer' where trip_id=$1 and subject_id=$2",[tripId,other.subjectId]);
+  assert.equal((await workspaceVisit(other))?.can_edit,false);
+  assert.equal((await queries.travelTrip(other,tripId)).visits[0]?.can_edit,false);
+  await assert.rejects(() => run("travel.correct_visit", {record_id:id, expected_revision:1, reason:"更名", place_name:"北观景台"}, other));
 });

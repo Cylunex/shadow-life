@@ -54486,6 +54486,7 @@
             "maxLength": 200
           },
           "note": {
+            "description": "Omit to keep the current note. Send an empty string to clear it.",
             "type": "string",
             "maxLength": 2000
           }
@@ -54538,6 +54539,7 @@
                 "maxLength": 200
               },
               "note": {
+                "description": "Omit to keep the current note. Send an empty string to clear it.",
                 "type": "string",
                 "maxLength": 2000
               }
@@ -108851,6 +108853,9 @@
                 "id": {
                   "type": "string",
                   "pattern": "^[a-z][a-z0-9_]{7,127}$"
+                },
+                "can_edit": {
+                  "type": "boolean"
                 },
                 "trip_id": {
                   "anyOf": [

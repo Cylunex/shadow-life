@@ -1,5 +1,5 @@
 {
-  "catalog_revision": "2eaa5173490ec7a3e2008e17da3dd990f51ccf477a95e9738a5c23ccbf79e617",
+  "catalog_revision": "9f77c3f11070dcee357a3e4566f61ba2be2830a314869b7194c24b9c620b72f7",
   "terms": [
     {
       "id": "activity_capture",
@@ -89838,6 +89838,7 @@
             "maxLength": 200
           },
           "note": {
+            "description": "Omit to keep the current note. Send an empty string to clear it.",
             "type": "string",
             "maxLength": 2000
           }
@@ -100755,6 +100756,9 @@
                 "id": {
                   "type": "string",
                   "pattern": "^[a-z][a-z0-9_]{7,127}$"
+                },
+                "can_edit": {
+                  "type": "boolean"
                 },
                 "trip_id": {
                   "anyOf": [

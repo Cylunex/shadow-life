@@ -892,7 +892,8 @@ function storeFor(database: Database | Transaction): TransactionStore {
           ) insert into visit_revisions(visit_id, revision, snapshot, action, reason)
             select id, revision, to_jsonb(original), ${change ? "correct" : "void"}, ${input.reason} from original`);
           if (!archived.rowCount) throw conflict("visit changed while editing");
-          const update = change ? sql`place_name=${change.place_name}, note=${change.note || null},` : sql``;
+          const noteUpdate = change?.note === undefined ? sql`` : sql`note=${change.note || null},`;
+          const update = change ? sql`place_name=${change.place_name}, ${noteUpdate}` : sql``;
           await database.execute(sql`update visits set ${update} revision=revision+1 where id=${input.record_id} and subject_id=${subjectId}`);
           const revision = input.expected_revision + 1;
           return {resources:[{type:"visit", id:input.record_id, revision}],
