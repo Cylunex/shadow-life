@@ -29,6 +29,9 @@ test("F04: generic correction preserves FX, allocation and source-scale invarian
   assert.equal(((await queries.foreignEntries(context)) as {items:unknown[]}).items.length,0);
   const history=(await pool.query("select snapshot from consumption_record_revisions where record_id=$1 order by revision",[recordId])).rows;
   assert.equal(history[0].snapshot.money_entry.amount,"100.000000");assert.equal(history[1].snapshot.allocations[0].original_amount,"80.000000");assert.equal(history[1].snapshot.fx.rate,"7.000000000000");
+  const original=await run("money.record_entry",{entry_type:"expense",amount:"10.00",currency:"CNY",occurred_on:"2026-09-10",time_zone:"Asia/Shanghai"});
+  await run("money.correct_entry",{...correction,record_id:original.actual_values.record_id,amount:"10.000000",currency:"CNY",note:"仅更正备注"});
+  assert.equal((await pool.query("select source_scale from money_entries where id=$1",[original.actual_values.money_entry_id])).rows[0].source_scale,2);
   const plain=await run("money.record_entry",{entry_type:"expense",amount:"100.00",currency:"CNY",occurred_on:"2026-09-10",time_zone:"Asia/Shanghai"});
   await run("money.correct_entry",{...correction,record_id:plain.actual_values.record_id,amount:"50.123456",currency:"EUR"});
   assert.equal((await pool.query("select source_scale from money_entries where id=$1",[plain.actual_values.money_entry_id])).rows[0].source_scale,6);

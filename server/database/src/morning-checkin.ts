@@ -1,3 +1,4 @@
+import { sleepDurationSql, sleepSourcesSql } from "./sleep-duration.js";
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
@@ -57,9 +58,10 @@ export async function readMorningWindow(database:Database,subjectId:string,to:st
     select (${to}::date - day_offset)::text as wake_date, night.value as sleep, morning.value as checkin
     from generate_series(0,13) as day_offset
     left join lateral (
-      select jsonb_build_object('id',id,'minutes',total_minutes) as value from health_sleep_sessions
-      where subject_id=${subjectId} and effective and wake_date=${to}::date-day_offset and time_zone=${timeZone}
-      order by total_minutes desc,revision desc,id limit 1
+      select jsonb_build_object('id',session.id,'minutes',${sql.raw(sleepDurationSql)}) as value from ${sql.raw(sleepSourcesSql)}
+      where session.subject_id=${subjectId} and session.effective and session.wake_date=${to}::date-day_offset and session.time_zone=${timeZone}
+        and (${sql.raw(sleepDurationSql)}) is not null
+      order by ${sql.raw(sleepDurationSql)} desc,session.revision desc,session.id limit 1
     ) night on true
     left join lateral (
       select jsonb_build_object('id',fact.id,'revision',raw.current_version,'filled_at',raw.received_at,

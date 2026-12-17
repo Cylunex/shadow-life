@@ -47469,6 +47469,18 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 500
+          },
+          "clear_fields": {
+            "maxItems": 3,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "label",
+                "occurred_at",
+                "note"
+              ]
+            }
           }
         },
         "required": [
@@ -47564,6 +47576,18 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 500
+              },
+              "clear_fields": {
+                "maxItems": 3,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "label",
+                    "occurred_at",
+                    "note"
+                  ]
+                }
               }
             },
             "required": [
@@ -54482,9 +54506,17 @@
             "maxLength": 200
           },
           "note": {
-            "description": "Omit to keep the current note. Send an empty string to clear it.",
+            "description": "Omit to keep the current note. Empty text also clears older clients' notes.",
             "type": "string",
             "maxLength": 2000
+          },
+          "clear_fields": {
+            "maxItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "const": "note"
+            }
           }
         },
         "required": [
@@ -54535,9 +54567,17 @@
                 "maxLength": 200
               },
               "note": {
-                "description": "Omit to keep the current note. Send an empty string to clear it.",
+                "description": "Omit to keep the current note. Empty text also clears older clients' notes.",
                 "type": "string",
                 "maxLength": 2000
+              },
+              "clear_fields": {
+                "maxItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "const": "note"
+                }
               }
             },
             "required": [
@@ -106286,6 +106326,9 @@
                       "type": "null"
                     }
                   ]
+                },
+                "can_edit": {
+                  "type": "boolean"
                 }
               },
               "required": [

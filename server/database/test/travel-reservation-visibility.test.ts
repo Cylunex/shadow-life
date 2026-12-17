@@ -27,6 +27,7 @@ test("trip detail and portable export omit voided reservations while preserving 
     await run("travel.void_reservation", { reservation_id: wrong.actual_values.reservation_id, expected_revision: 1, reason: "测试误录作废" });
     const cancelledReservation=await run("travel.add_reservation", { ...base, title: "取消记录", state: "cancelled" });
     await run("travel.add_reservation", { ...base, title: "私人预订", visibility: "private" });
+    await unitOfWork.pool.query("insert into trip_segments(id,subject_id,trip_id,mode,origin,destination,note) values('segment_shared','subject_owner',$1,'walk','甲','乙','仅本人可见')",[tripId]);
     for (const subject of ["subject_owner", "subject_viewer"]) {
       const ctx = { ...context, subjectId: subject, actorId: subject };
       for(const rows of [(await queries.listDomain(ctx,"travel",{})).items,(await queries.lifeTimeline(ctx,{domains:["travel"]})).items]){
@@ -34,6 +35,9 @@ test("trip detail and portable export omit voided reservations while preserving 
         assert.ok(!rows.some(row=>row.id===wrong.actual_values.reservation_id));
       }
       const detail = await queries.travelTrip(ctx, tripId);
+      assert.equal(detail.reservations[0]?.can_edit, subject === "subject_owner");
+      const workspace = await queries.travelWorkspace(ctx,{trip_id:tripId});
+      assert.equal(workspace.segments[0]?.note, subject === "subject_owner" ? "仅本人可见" : null);
       const bundle = JSON.parse((await queries.travelExport(ctx, { trip_id: tripId, format: "bundle" })).content).exported_trip;
       for (const reservations of [detail.reservations, bundle.reservations]) {
         assert.equal(reservations.some((item: { title: string }) => item.title === "误录预订"), false);

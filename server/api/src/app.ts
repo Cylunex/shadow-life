@@ -448,7 +448,7 @@ export function createApp(dependencies: { unitOfWork: PostgresUnitOfWork; execut
         if(capabilityName==="health.morning_window")return dependencies.queries.morningWindow(requestContext,parsed);
         if(capabilityName==="health.exercise_history")return dependencies.queries.exerciseHistory(requestContext,parsed);
         if(capabilityName==="health.workout_progression")return dependencies.queries.workoutProgression(requestContext,parsed);
-        if(capabilityName==="health.trend")return dependencies.queries.healthTrend(requestContext,parsed as {metric_key:string;from?:string|undefined;to?:string|undefined;limit:number});
+        if(capabilityName==="health.trend")return dependencies.queries.healthTrend(requestContext,parsed as ReturnType<typeof healthTrendInputSchema.parse>);
         if(capabilityName==="health.sources")return dependencies.queries.healthSources(requestContext);
         if(capabilityName==="life.get_record"){const value=parsed as {id:string;sections?:readonly ("meal"|"purchase"|"money"|"sources")[]};return dependencies.queries.lifeRecord(requestContext,value.id,value.sections);}
         if(capabilityName==="money.service_cards")return dependencies.queries.serviceCards(requestContext,parsed);

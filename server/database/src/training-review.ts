@@ -1,3 +1,4 @@
+import { sleepDurationSql, sleepSourcesSql } from "./sleep-duration.js";
 import {sql} from "drizzle-orm";
 import type {NodePgDatabase} from "drizzle-orm/node-postgres";
 import {saveWorkoutRouteSchema,saveRestDaySchema,type routeComparisonInputSchema,type eveningSleepInputSchema} from "@shadow/contracts";
@@ -45,8 +46,9 @@ export async function eveningSleep(database:Database,subject:string,v:ReturnType
     case when w.evening then 'evening' when w.n>0 and w.unknown then 'unknown' when w.n>0 then 'other' when rest.is_rest then 'rest' else 'unknown' end "group",
     s.id sleep_id,s.total_minutes sleep_minutes,w.items workouts
     from calendar d left join workout_rest_days rest on rest.subject_id=${subject} and rest.time_zone=${v.time_zone} and rest.occurred_on=d.local_day
-    left join lateral(select id,total_minutes,started_at from health_sleep_sessions where subject_id=${subject}
-      and effective and wake_date=d.local_day+1 and time_zone=${v.time_zone} order by total_minutes desc,revision desc,id limit 1)s on true
+    left join lateral(select session.id,${sql.raw(sleepDurationSql)} total_minutes,session.started_at from ${sql.raw(sleepSourcesSql)}
+      where session.subject_id=${subject} and session.effective and session.wake_date=d.local_day+1 and session.time_zone=${v.time_zone}
+      and (${sql.raw(sleepDurationSql)}) is not null order by total_minutes desc,session.revision desc,session.id limit 1)s on true
     cross join lateral(select count(*) n,bool_or(w.started_at is null) unknown,
       bool_or((w.started_at at time zone ${v.time_zone})::time>=time '18:00' and (s.started_at is null or w.started_at<s.started_at)) evening,
       coalesce(jsonb_agg(jsonb_build_object('id',w.id,'started_at',w.started_at) order by w.started_at,w.id),'[]'::jsonb) items

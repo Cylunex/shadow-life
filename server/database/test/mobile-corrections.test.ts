@@ -4,6 +4,18 @@ import { mealInput, pgOnly, reviewFixture } from "./review-fixture.js";
 
 const day = { occurred_on: "2026-09-10", time_zone: "Asia/Shanghai" };
 
+test("omitted measurement fields survive correction, explicit clears remove them", pgOnly, async t => {
+  const {run,pool} = await reviewFixture(t);
+  const fact = {...day,metric:"weight",unit:"kg",value:"60"};
+  const id = (await run("health.record_measurement",{...fact,note:"original",occurred_at:"2026-09-10T10:00:00+08:00"})).actual_values.measurement_id;
+  const fields = async () => (await pool.query("select note,occurred_at is not null timed from health_measurements where id=$1",[id])).rows[0];
+  const input = {...fact,measurement_id:id,expected_revision:1,value:"61",reason:"修正体重"};
+  await run("health.correct_measurement",input);
+  assert.deepEqual(await fields(),{note:"original",timed:true});
+  await run("health.correct_measurement",{...input,expected_revision:2,clear_fields:["note","occurred_at"]});
+  assert.deepEqual(await fields(),{note:null,timed:false});
+});
+
 test("manual measurement void preserves history and excludes device readings", pgOnly, async t => {
   const {run, pool, queries, context} = await reviewFixture(t);
   const measure = () => run("health.record_measurement", {...day, metric:"weight", unit:"kg", value:"60"});
