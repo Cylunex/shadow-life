@@ -1,5 +1,5 @@
 {
-  "catalog_revision": "bf240c2b3c7024f9615feb016c2ad7c37f460b650e1a0d5aef0dc4bbbbf0839e",
+  "catalog_revision": "b1aea8d01e66437d56436cc172e4f5485b0534101e86a10b9aa67d55e6dab829",
   "terms": [
     {
       "id": "activity_capture",
@@ -19358,6 +19358,11 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
+          "original_field": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
           "metric_key": {
             "type": "string",
             "minLength": 1,

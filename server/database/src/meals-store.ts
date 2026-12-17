@@ -82,7 +82,7 @@ export function mealsStore(database: Database): Pick<TransactionStore, "listMeal
       const [itemRows,paymentRows,sourceRows]=await Promise.all([
         database.select({mealId:schema.intakeItems.mealId,item:schema.intakeItems}).from(schema.intakeItems).where(and(inArray(schema.intakeItems.mealId,mealIds),eq(schema.intakeItems.effective,true))).orderBy(schema.intakeItems.mealId,schema.intakeItems.position),
         options.includeMoney ? database.select({
-          mealId:schema.mealMoneyLinks.mealId, id:schema.moneyEntries.id, amount:schema.moneyEntries.amount,
+          mealId:schema.mealMoneyLinks.mealId, id:schema.moneyEntries.id, amount:schema.moneyEntries.amount, sourceScale:schema.moneyEntries.sourceScale,
           currency:schema.moneyEntries.currency, paymentMethod:schema.moneyEntries.paymentMethod
         }).from(schema.mealMoneyLinks)
           .innerJoin(schema.moneyEntries,eq(schema.mealMoneyLinks.moneyEntryId,schema.moneyEntries.id))
@@ -101,8 +101,8 @@ export function mealsStore(database: Database): Pick<TransactionStore, "listMeal
           items: items.map((item) => ({ id: item.id, name: item.name,food_ref_id:item.foodRefId,free_text:item.freeText, quantity: trimNumeric(item.quantity), unit: item.unit,weight_basis:item.weightBasis as "measured_net"|"payment_derived"|null,amount_g:trimNumeric(item.amountG), energy_kcal: trimNumeric(item.energyKcal),protein_g:trimNumeric(item.proteinG),fat_g:trimNumeric(item.fatG),carb_g:trimNumeric(item.carbG),fiber_g:trimNumeric(item.fiberG),sodium_mg:trimNumeric(item.sodiumMg),calcium_mg:trimNumeric(item.calciumMg),iron_mg:trimNumeric(item.ironMg),consumed_fraction:trimNumeric(item.consumedFraction),provenance:item.provenance,grouping_origin:item.groupingOrigin, estimate: item.estimate, revision: item.revision, ...(options.includeEvidence?{evidence_note:item.evidenceNote}:{}) })),
           payments: payments.map(payment => ({
             id: payment.id, currency: payment.currency,
-            // Preserve at least two decimals and every significant digit from NUMERIC(24,6).
-            amount: payment.amount.replace(/(\.\d{2}\d*?)0+$/u,"$1"),
+            // Never truncate a significant digit, even on older imports with incomplete scale metadata.
+            amount: formatMealAmount(payment.amount, payment.sourceScale),
             payment_method: payment.paymentMethod as ReturnType<typeof paymentMethodSchema.parse> | null
           })),
           source_ids: sourceLinks.map((source) => source.id),
@@ -112,4 +112,10 @@ export function mealsStore(database: Database): Pick<TransactionStore, "listMeal
       }),hasMore,asOf};
     },
   };
+}
+
+function formatMealAmount(amount:string,sourceScale:number):string {
+  const [whole,fraction=""]=amount.split(".");
+  const scale=Math.max(sourceScale,fraction.replace(/0+$/u,"").length);
+  return scale ? whole+"."+fraction.padEnd(scale,"0").slice(0,scale) : whole!;
 }

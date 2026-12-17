@@ -356,7 +356,7 @@ export class QueryService {
     if(!parsed.success)throw invalidInput("health trend batch is invalid",parsed.error.issues.map(issue=>issue.path.join(".")));
     return healthTrendBatchResultSchema.parse(await this.unitOfWork.read(store=>store.healthTrendBatch(context.subjectId,parsed.data)));
   }
-  async healthTrend(context:RequestContext,input:{metric_key:string;from?:string|undefined;to?:string|undefined;limit:number}){if(!context.effects.has("health.measurement.read"))throw permissionDenied("health.measurement.read");return healthTrendResultSchema.parse(await this.unitOfWork.read(store=>store.healthTrend(context.subjectId,input)));}
+  async healthTrend(context:RequestContext,input:{metric_key:string;original_field?:string|undefined;from?:string|undefined;to?:string|undefined;limit:number}){if(!context.effects.has("health.measurement.read"))throw permissionDenied("health.measurement.read");return healthTrendResultSchema.parse(await this.unitOfWork.read(store=>store.healthTrend(context.subjectId,input)));}
   async healthSources(context:RequestContext){if(!context.effects.has("health.measurement.read"))throw permissionDenied("health.measurement.read");return healthSourcesResultSchema.parse(await this.unitOfWork.read(store=>store.healthSources(context.subjectId)));}
   async lifeToday(context:RequestContext,input:unknown){const parsed=lifeTodayInputSchema.safeParse(input);if(!parsed.success)throw invalidInput("today query is invalid",parsed.error.issues.map(issue=>issue.path.join(".")));const domains=this.overviewDomains(context,parsed.data.domains);return lifeTodayResultSchema.parse(await this.unitOfWork.read(store=>store.lifeToday(context.subjectId,parsed.data.date,parsed.data.time_zone,domains,parsed.data.due_offset)));}
   async dailyRecordCheck(context:RequestContext,input:unknown){for(const effect of ["life.meal.read","money.entry.read","health.measurement.read"])if(!context.effects.has(effect))throw permissionDenied(effect);const parsed=dailyRecordCheckInputSchema.safeParse(input);if(!parsed.success)throw invalidInput("daily record check is invalid",parsed.error.issues.map(issue=>issue.path.join(".")));const raw=await this.unitOfWork.read(store=>store.dailyRecordCheck(context.subjectId,parsed.data.date,parsed.data.time_zone,context.effects.has("agent.run")));return buildDailyRecordCheck(raw,parsed.data);}
@@ -565,7 +565,7 @@ export class QueryService {
   async healthWeek(context:RequestContext,input:unknown){
     if(!context.effects.has("health.measurement.read"))throw permissionDenied("health.measurement.read");
     const parsed=healthWeekInputSchema.safeParse(input);
-    if(!parsed.success)throw invalidInput("health week is invalid",["to"]);
+    if(!parsed.success)throw invalidInput("health week is invalid",[...new Set(parsed.error.issues.map(issue=>String(issue.path[0]??"query")))]);
     const {to, days:period}=parsed.data;
     const days=await this.unitOfWork.read(store=>store.healthWeek(context.subjectId,to,period));
     return healthWeekResultSchema.parse({to,days,...(period===7?{}:{period_days:period})});

@@ -95590,6 +95590,11 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
+          "original_field": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
           "metric_key": {
             "type": "string",
             "minLength": 1,
@@ -95622,6 +95627,11 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
+          "original_field": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
           "metric_key": {
             "type": "string",
             "minLength": 1,

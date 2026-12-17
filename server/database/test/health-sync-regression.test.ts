@@ -226,6 +226,8 @@ test("health trends preserve Samsung extrema and temperature measurement context
   const heart=await queries.healthTrend(context,{metric_key:"heart_rate",limit:100});
   assert.deepEqual(heart.points.map(point=>point.original_field).sort(),["samsung:daily_max","samsung:daily_min"]);
   const skin=await queries.healthTrend(context,{metric_key:"temperature",limit:100});assert.equal(skin.points[0]?.original_field,"samsung:skin_temperature");
+  assert.deepEqual((await queries.healthTrend(context,{metric_key:"temperature",original_field:"samsung:skin_temperature",limit:100})).points,skin.points.filter(p=>p.original_field==="samsung:skin_temperature"));
+  assert.deepEqual((await queries.healthTrend(context,{metric_key:"temperature",original_field:"not-this-source",limit:100})).points,[]);
 });
 
 test("event view groups scale constituents before paging and searches child metrics",pgOnly,async t=>{

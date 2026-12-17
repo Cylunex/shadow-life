@@ -86,7 +86,7 @@ export interface TransactionStore {
   exerciseHistory(subjectId:string, input:import("@shadow/contracts").ExerciseHistoryInput):Promise<unknown>;
   workoutProgressionPlans(subjectId:string,planId?:string):Promise<import("./workout-progression.js").WorkoutProgressionPlan[]>;
   healthTrendBatch(subjectId:string,input:{metric_keys:string[];from?:string|undefined;to?:string|undefined;limit:number}):Promise<unknown>;
-  healthTrend(subjectId:string,input:{metric_key:string;from?:string|undefined;to?:string|undefined;limit:number}):Promise<unknown>;
+  healthTrend(subjectId:string,input:{metric_key:string;original_field?:string|undefined;from?:string|undefined;to?:string|undefined;limit:number}):Promise<unknown>;
   healthSources(subjectId:string):Promise<unknown>;
   lifeToday(subjectId:string,date:string,timeZone:string,domains:readonly LifeOverviewDomain[],dueOffset?:number):Promise<unknown>;
   dailyRecordCheck(subjectId:string,date:string,timeZone:string,includeDiary?:boolean):Promise<DailyRecordCheckRawData>;
