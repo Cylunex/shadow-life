@@ -16,13 +16,13 @@
             },
             "amount": {
               "type": "string",
-              "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+              "pattern": "^(?:0|[1-9]\\d{0,17})\\.\\d{2}$"
             },
             "previous_amount": {
               "anyOf": [
                 {
                   "type": "string",
-                  "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+                  "pattern": "^(?:0|[1-9]\\d{0,17})\\.\\d{2}$"
                 },
                 {
                   "type": "null"
@@ -57,7 +57,7 @@
                   },
                   "amount": {
                     "type": "string",
-                    "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+                    "pattern": "^(?:0|[1-9]\\d{0,17})\\.\\d{2}$"
                   }
                 },
                 "required": [

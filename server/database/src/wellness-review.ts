@@ -1,3 +1,4 @@
+import { sleepDurationSql, sleepSourcesSql } from "./sleep-duration.js";
 import { sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { wellnessDaySchema, wellnessNutrients } from "@shadow/contracts";
@@ -25,9 +26,10 @@ export async function readWellnessDays(database:NodePgDatabase<typeof schema>,su
     cross join lateral (select count(*)::int items,jsonb_build_object(${sql.join(nutrientFields,sql`,`)}) nutrients
       from intake_items item join meals meal on meal.id=item.meal_id and meal.subject_id=${subjectId} and meal.state='active'
       where item.subject_id=${subjectId} and item.effective ${consumed} and meal.occurred_on=calendar.date) nutrition
-    left join lateral (select jsonb_build_object('id',id,'revision',revision,'minutes',total_minutes) value
-      from health_sleep_sessions where subject_id=${subjectId} and ${options.health} and effective and wake_date=calendar.date
-      order by total_minutes desc,revision desc,id limit 1) sleep on true
+    left join lateral (select jsonb_build_object('id',session.id,'revision',session.revision,'minutes',${sql.raw(sleepDurationSql)}) value
+      from ${sql.raw(sleepSourcesSql)} where session.subject_id=${subjectId} and ${options.health} and session.effective and session.wake_date=calendar.date
+      and (${sql.raw(sleepDurationSql)}) is not null
+      order by ${sql.raw(sleepDurationSql)} desc,session.revision desc,session.id limit 1) sleep on true
     left join lateral (select jsonb_build_object('id',id,'revision',revision,'value',value::text,'unit',unit,'kind',kind) value
       from (select id,revision,value,unit,'measurement' kind,occurred_at,created_at from health_measurements
         where subject_id=${subjectId} and ${options.health} and effective and not autofilled and metric='weight' and unit='kg' and occurred_on=calendar.date

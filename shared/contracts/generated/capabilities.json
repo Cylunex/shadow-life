@@ -6258,7 +6258,7 @@
                 "properties": {
                   "amount": {
                     "type": "string",
-                    "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+                    "pattern": "^(?:0|[1-9]\\d{0,17})\\.\\d{2}$"
                   },
                   "currency": {
                     "type": "string",
@@ -6621,7 +6621,7 @@
                     "properties": {
                       "amount": {
                         "type": "string",
-                        "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+                        "pattern": "^(?:0|[1-9]\\d{0,17})\\.\\d{2}$"
                       },
                       "currency": {
                         "type": "string",
@@ -21434,7 +21434,7 @@
                 },
                 "line_amount": {
                   "type": "string",
-                  "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+                  "pattern": "^(?:0|[1-9]\\d{0,17})\\.\\d{2}$"
                 },
                 "category_key": {
                   "type": "string",
@@ -21494,7 +21494,7 @@
                 "properties": {
                   "amount": {
                     "type": "string",
-                    "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+                    "pattern": "^(?:0|[1-9]\\d{0,17})\\.\\d{2}$"
                   },
                   "currency": {
                     "type": "string",
@@ -21839,7 +21839,7 @@
                     },
                     "line_amount": {
                       "type": "string",
-                      "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+                      "pattern": "^(?:0|[1-9]\\d{0,17})\\.\\d{2}$"
                     },
                     "category_key": {
                       "type": "string",
@@ -21899,7 +21899,7 @@
                     "properties": {
                       "amount": {
                         "type": "string",
-                        "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+                        "pattern": "^(?:0|[1-9]\\d{0,17})\\.\\d{2}$"
                       },
                       "currency": {
                         "type": "string",
@@ -22512,7 +22512,7 @@
                 },
                 "line_amount": {
                   "type": "string",
-                  "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+                  "pattern": "^(?:0|[1-9]\\d{0,17})\\.\\d{2}$"
                 },
                 "category_key": {
                   "type": "string",
@@ -22698,7 +22698,7 @@
                     },
                     "line_amount": {
                       "type": "string",
-                      "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+                      "pattern": "^(?:0|[1-9]\\d{0,17})\\.\\d{2}$"
                     },
                     "category_key": {
                       "type": "string",
@@ -23443,7 +23443,7 @@
                 },
                 "line_amount": {
                   "type": "string",
-                  "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+                  "pattern": "^(?:0|[1-9]\\d{0,17})\\.\\d{2}$"
                 },
                 "category_key": {
                   "type": "string",
@@ -23497,7 +23497,7 @@
                 "properties": {
                   "amount": {
                     "type": "string",
-                    "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+                    "pattern": "^(?:0|[1-9]\\d{0,17})\\.\\d{2}$"
                   },
                   "currency": {
                     "type": "string",
@@ -24009,7 +24009,7 @@
                     },
                     "line_amount": {
                       "type": "string",
-                      "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+                      "pattern": "^(?:0|[1-9]\\d{0,17})\\.\\d{2}$"
                     },
                     "category_key": {
                       "type": "string",
@@ -24063,7 +24063,7 @@
                     "properties": {
                       "amount": {
                         "type": "string",
-                        "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+                        "pattern": "^(?:0|[1-9]\\d{0,17})\\.\\d{2}$"
                       },
                       "currency": {
                         "type": "string",
@@ -26623,7 +26623,7 @@
                 "properties": {
                   "amount": {
                     "type": "string",
-                    "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+                    "pattern": "^(?:0|[1-9]\\d{0,17})\\.\\d{2}$"
                   },
                   "currency": {
                     "type": "string",
@@ -26785,7 +26785,7 @@
                     "properties": {
                       "amount": {
                         "type": "string",
-                        "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+                        "pattern": "^(?:0|[1-9]\\d{0,17})\\.\\d{2}$"
                       },
                       "currency": {
                         "type": "string",
@@ -33360,7 +33360,7 @@
                         },
                         "line_amount": {
                           "type": "string",
-                          "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+                          "pattern": "^(?:0|[1-9]\\d{0,17})\\.\\d{2}$"
                         },
                         "category_key": {
                           "type": "string",
@@ -33410,7 +33410,7 @@
                         },
                         "line_amount": {
                           "type": "string",
-                          "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+                          "pattern": "^(?:0|[1-9]\\d{0,17})\\.\\d{2}$"
                         },
                         "category_key": {
                           "type": "string",
@@ -33528,7 +33528,7 @@
                             },
                             "line_amount": {
                               "type": "string",
-                              "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+                              "pattern": "^(?:0|[1-9]\\d{0,17})\\.\\d{2}$"
                             },
                             "category_key": {
                               "type": "string",
@@ -33578,7 +33578,7 @@
                             },
                             "line_amount": {
                               "type": "string",
-                              "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+                              "pattern": "^(?:0|[1-9]\\d{0,17})\\.\\d{2}$"
                             },
                             "category_key": {
                               "type": "string",
@@ -35538,7 +35538,7 @@
                 "properties": {
                   "amount": {
                     "type": "string",
-                    "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+                    "pattern": "^(?:0|[1-9]\\d{0,17})\\.\\d{2}$"
                   },
                   "currency": {
                     "type": "string",
@@ -35778,7 +35778,7 @@
                     "properties": {
                       "amount": {
                         "type": "string",
-                        "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+                        "pattern": "^(?:0|[1-9]\\d{0,17})\\.\\d{2}$"
                       },
                       "currency": {
                         "type": "string",
@@ -38122,7 +38122,7 @@
           },
           "amount": {
             "type": "string",
-            "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+            "pattern": "^(?:0|[1-9]\\d{0,17})\\.\\d{2}$"
           },
           "currency": {
             "type": "string",
@@ -38260,7 +38260,7 @@
               },
               "amount": {
                 "type": "string",
-                "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+                "pattern": "^(?:0|[1-9]\\d{0,17})\\.\\d{2}$"
               },
               "currency": {
                 "type": "string",
@@ -40216,7 +40216,7 @@
           },
           "amount": {
             "type": "string",
-            "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+            "pattern": "^(?:0|[1-9]\\d{0,17})\\.\\d{2}$"
           },
           "currency": {
             "type": "string",
@@ -40277,7 +40277,7 @@
               },
               "amount": {
                 "type": "string",
-                "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+                "pattern": "^(?:0|[1-9]\\d{0,17})\\.\\d{2}$"
               },
               "currency": {
                 "type": "string",
@@ -40674,7 +40674,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+                "pattern": "^(?:0|[1-9]\\d{0,17})\\.\\d{2}$"
               },
               {
                 "type": "null"
@@ -40809,7 +40809,7 @@
                 "anyOf": [
                   {
                     "type": "string",
-                    "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+                    "pattern": "^(?:0|[1-9]\\d{0,17})\\.\\d{2}$"
                   },
                   {
                     "type": "null"
@@ -45677,7 +45677,7 @@
               },
               "amount": {
                 "type": "string",
-                "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+                "pattern": "^(?:0|[1-9]\\d{0,17})\\.\\d{2}$"
               },
               "currency": {
                 "type": "string",
@@ -45839,7 +45839,7 @@
                   },
                   "amount": {
                     "type": "string",
-                    "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+                    "pattern": "^(?:0|[1-9]\\d{0,17})\\.\\d{2}$"
                   },
                   "currency": {
                     "type": "string",
@@ -51972,7 +51972,7 @@
                 "properties": {
                   "amount": {
                     "type": "string",
-                    "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+                    "pattern": "^(?:0|[1-9]\\d{0,17})\\.\\d{2}$"
                   },
                   "currency": {
                     "type": "string",
@@ -52249,7 +52249,7 @@
                     "properties": {
                       "amount": {
                         "type": "string",
-                        "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+                        "pattern": "^(?:0|[1-9]\\d{0,17})\\.\\d{2}$"
                       },
                       "currency": {
                         "type": "string",
@@ -52833,7 +52833,6 @@
             ]
           },
           "visibility": {
-            "default": "shared",
             "type": "string",
             "enum": [
               "shared",
@@ -52919,7 +52918,6 @@
           "reservation_type",
           "title",
           "state",
-          "visibility",
           "reason"
         ],
         "additionalProperties": false
@@ -52996,7 +52994,6 @@
                 ]
               },
               "visibility": {
-                "default": "shared",
                 "type": "string",
                 "enum": [
                   "shared",
@@ -53082,7 +53079,6 @@
               "reservation_type",
               "title",
               "state",
-              "visibility",
               "reason"
             ],
             "additionalProperties": false
@@ -60688,7 +60684,7 @@
                       },
                       "price_cny": {
                         "type": "string",
-                        "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+                        "pattern": "^(?:0|[1-9]\\d{0,17})\\.\\d{2}$"
                       },
                       "per_grams": {
                         "type": "string",
@@ -60698,7 +60694,7 @@
                         "anyOf": [
                           {
                             "type": "string",
-                            "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+                            "pattern": "^(?:0|[1-9]\\d{0,17})\\.\\d{2}$"
                           },
                           {
                             "type": "string",
@@ -60724,13 +60720,13 @@
                       },
                       "price_cny": {
                         "type": "string",
-                        "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+                        "pattern": "^(?:0|[1-9]\\d{0,17})\\.\\d{2}$"
                       },
                       "staple_fee_cny": {
                         "anyOf": [
                           {
                             "type": "string",
-                            "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+                            "pattern": "^(?:0|[1-9]\\d{0,17})\\.\\d{2}$"
                           },
                           {
                             "type": "string",
@@ -61050,7 +61046,7 @@
                           },
                           "price_cny": {
                             "type": "string",
-                            "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+                            "pattern": "^(?:0|[1-9]\\d{0,17})\\.\\d{2}$"
                           },
                           "per_grams": {
                             "type": "string",
@@ -61060,7 +61056,7 @@
                             "anyOf": [
                               {
                                 "type": "string",
-                                "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+                                "pattern": "^(?:0|[1-9]\\d{0,17})\\.\\d{2}$"
                               },
                               {
                                 "type": "string",
@@ -61086,13 +61082,13 @@
                           },
                           "price_cny": {
                             "type": "string",
-                            "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+                            "pattern": "^(?:0|[1-9]\\d{0,17})\\.\\d{2}$"
                           },
                           "staple_fee_cny": {
                             "anyOf": [
                               {
                                 "type": "string",
-                                "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+                                "pattern": "^(?:0|[1-9]\\d{0,17})\\.\\d{2}$"
                               },
                               {
                                 "type": "string",
@@ -62011,7 +62007,7 @@
                         },
                         "price_cny": {
                           "type": "string",
-                          "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+                          "pattern": "^(?:0|[1-9]\\d{0,17})\\.\\d{2}$"
                         },
                         "per_grams": {
                           "type": "string",
@@ -62021,7 +62017,7 @@
                           "anyOf": [
                             {
                               "type": "string",
-                              "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+                              "pattern": "^(?:0|[1-9]\\d{0,17})\\.\\d{2}$"
                             },
                             {
                               "type": "string",
@@ -62047,13 +62043,13 @@
                         },
                         "price_cny": {
                           "type": "string",
-                          "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+                          "pattern": "^(?:0|[1-9]\\d{0,17})\\.\\d{2}$"
                         },
                         "staple_fee_cny": {
                           "anyOf": [
                             {
                               "type": "string",
-                              "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+                              "pattern": "^(?:0|[1-9]\\d{0,17})\\.\\d{2}$"
                             },
                             {
                               "type": "string",
@@ -90822,7 +90818,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+                "pattern": "^(?:0|[1-9]\\d{0,17})\\.\\d{2}$"
               },
               {
                 "type": "string",
@@ -99840,7 +99836,7 @@
                     },
                     "amount": {
                       "type": "string",
-                      "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+                      "pattern": "^(?:0|[1-9]\\d{0,17})\\.\\d{2}$"
                     },
                     "currency": {
                       "type": "string",
@@ -99889,7 +99885,7 @@
                     },
                     "amount": {
                       "type": "string",
-                      "pattern": "^(?:0|[1-9]\\d*)\\.\\d{2}$"
+                      "pattern": "^(?:0|[1-9]\\d{0,17})\\.\\d{2}$"
                     },
                     "currency": {
                       "type": "string",

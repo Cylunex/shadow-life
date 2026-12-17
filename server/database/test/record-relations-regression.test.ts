@@ -23,7 +23,7 @@ test("meal list and detail drop a voided payment together and keep other payment
   assert.equal((await queries.lifeRecord(context,String(extra.actual_values.record_id))).state,"voided");
 });
 
-test("paged meals, budget and summary reflect corrected payment currencies and sub-cent amounts",pgOnly,async t=>{
+test("paged meals and budgets keep foreign precision and reject sub-cent CNY corrections",pgOnly,async t=>{
   const {run,queries,context}=await reviewFixture(t);
   const period=payment.occurred_on.slice(0,7);
   await run("money.set_budget",{period,amount:"120.00",currency:"CNY"});
@@ -31,7 +31,8 @@ test("paged meals, budget and summary reflect corrected payment currencies and s
   const extra=await run("life.add_meal_payment",{meal_id:meal.actual_values.meal_id,expected_meal_revision:1,payment});
   const newer=await run("life.record_meal",{...mealInput,occurred_on:"2026-09-11"});
   const correction={...payment,record_id:extra.actual_values.record_id,reason:"更正实付金额和币种"};
-  const changes=[{currency:"EUR",amount:"12.123456"},{currency:"CNY",amount:"0.000001"}];
+  await assert.rejects(run("money.correct_entry",{...correction,expected_revision:1,amount:"0.000001",currency:"CNY"}),/分以下/);
+  const changes=[{currency:"EUR",amount:"12.123456"},{currency:"CNY",amount:"0.01"}];
   for(const [index,{currency,amount}] of changes.entries()){
     await run("money.correct_entry",{...correction,expected_revision:index+1,amount,currency});
     const first=await queries.listMeals(context,{limit:1});
@@ -42,9 +43,9 @@ test("paged meals, budget and summary reflect corrected payment currencies and s
     assert.equal(list.next_cursor,null);
     assert.deepEqual(list.items[0]?.payments,[{id:extra.actual_values.money_entry_id,amount,currency,payment_method:null}]);
     const budget=(await queries.moneyPlanning(context,period)).budgets[0]!;
-    assert.equal(budget.spent,currency==="CNY"?amount:"0");
+    assert.equal(budget.spent,currency==="CNY"?"0.010000":"0");
     const summary=await queries.summarizeMoney(context,{period});
-    assert.equal(summary.expense_total,"0.00");
+    assert.equal(summary.expense_total,currency==="CNY"?amount:"0.00");
     assert.equal(summary.totals[0]?.currency,currency);
     assert.equal(summary.totals[0]?.gross_expense,amount);
   }

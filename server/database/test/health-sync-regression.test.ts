@@ -256,11 +256,13 @@ test("daily summary adds the exact main sleep interval to existing snapshots",pg
   const {pool,run,queries,context}=await reviewFixture(t);
   const main={wake_date:"2026-09-10",time_zone:"Asia/Shanghai",started_at:"2026-09-09T15:00:00Z",ended_at:"2026-09-09T23:00:00Z",total_minutes:480};
   const record={source_type:"samsung",source_instance_key:"sleep-fixture",source_fingerprint:"sleep-fixture",record_type:"sleep",record_version:1,sync_epoch:1,change_kind:"upsert",parse_version:"samsung-data-4"};
-  await run("health.ingest_raw",{...record,client_record_id:"main",payload:main});
-  await run("health.ingest_raw",{...record,client_record_id:"nap",payload:{...main,started_at:"2026-09-10T05:00:00Z",ended_at:"2026-09-10T05:30:00Z",total_minutes:30}});
+  await run("health.ingest_raw",{...record,client_record_id:"main",payload:{...main,light_minutes:240,deep_minutes:100,rem_minutes:80}});
+  await run("health.ingest_raw",{...record,client_record_id:"nap",payload:{...main,light_minutes:20,deep_minutes:3,rem_minutes:2,started_at:"2026-09-10T05:00:00Z",ended_at:"2026-09-10T05:30:00Z",total_minutes:30}});
   await processPendingHealth(pool);
   const stored=(await pool.query("select result from health_daily_summaries where occurred_on='2026-09-10'")).rows[0].result;
   assert.equal(stored.sleep.window,undefined);
+  assert.equal(stored.sleep.total_minutes,420);
+  assert.equal(stored.sleep.total_day_minutes,445);
   const sleep=(await queries.healthDaily(context,main.wake_date)).result.sleep;
   assert.equal(sleep?.id,stored.sleep.id);
   assert.ok(sleep?.window);
