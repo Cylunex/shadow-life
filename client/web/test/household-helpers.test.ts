@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { reminderPresets, parseInTimeZone } from "../src/travel-time.js";
-import { morningWeeks, readingTimeLeft, maintenanceCosts, calendarDayDiff, cardExpiryNotice, dueStatusLabel, estimateReadingSummary, formatSleepDuration, summarizeMorningWindow, summarizeRecurringPlans } from "../src/household-helpers.js";
+import { consumableRemainingPercent, depletionStatusLabel, nextPlannedTraining, summarizeStatsCurrencies, morningWeeks, readingTimeLeft, maintenanceCosts, calendarDayDiff, cardExpiryNotice, dueStatusLabel, estimateReadingSummary, formatSleepDuration, summarizeMorningWindow, summarizeRecurringPlans } from "../src/household-helpers.js";
 
 test("calendarDayDiff and dueStatusLabel handle overdue, due today, and upcoming dates", () => {
   assert.equal(calendarDayDiff("2026-12-10", "2026-12-10"), 0);
@@ -147,4 +147,37 @@ test("snooze shortcuts expire at 20:00 and use the next local day even across DS
   assert.equal(parseInTimeZone(before.tomorrow,zone),"2026-03-08T13:00:00.000Z");
   assert.equal(reminderPresets(new Date("2026-03-08T01:00Z"),zone).tonight,null);
   assert.equal(reminderPresets(new Date("2026-12-31T15:59Z"),"Asia/Shanghai").tomorrow,"2027-01-01T09:00");
+});
+
+test("consumableRemainingPercent and depletionStatusLabel handle stock bounds and dates", () => {
+  assert.equal(consumableRemainingPercent("100", "25"), 25);
+  assert.equal(consumableRemainingPercent("10", "0"), 0);
+  assert.equal(consumableRemainingPercent("10", "12"), 100);
+  assert.equal(consumableRemainingPercent("0", "0"), null);
+  assert.equal(consumableRemainingPercent(null, "5"), null);
+  assert.equal(depletionStatusLabel("2026-12-18", "2026-12-18"), "预计今天耗尽");
+  assert.equal(depletionStatusLabel("2026-12-22", "2026-12-18"), "还有 4 天耗尽");
+  assert.equal(depletionStatusLabel("2026-12-15", "2026-12-18"), "已过预计耗尽日 3 天");
+  assert.equal(depletionStatusLabel(null, "2026-12-18"), null);
+});
+
+test("nextPlannedTraining finds the nearest upcoming weekday training plan", () => {
+  const plans = [
+    { title: "上肢推拉", weekdays: [1, 4] },
+    { title: "下肢核心", weekdays: [6] }
+  ];
+  assert.deepEqual(nextPlannedTraining(plans, 2), { title: "上肢推拉", weekday: 4, weekdayLabel: "周四", daysAhead: 2 });
+  assert.deepEqual(nextPlannedTraining(plans, 7), { title: "上肢推拉", weekday: 1, weekdayLabel: "周一", daysAhead: 1 });
+  assert.equal(nextPlannedTraining([{ title: "仅今天", weekdays: [2] }], 2), null);
+});
+
+test("summarizeStatsCurrencies aggregates monthly spend per currency using exact micros", () => {
+  const result = summarizeStatsCurrencies([
+    { spend: [{ currency: "CNY", gross: "100.50", refund: "10.00", net: "90.50" }, { currency: "USD", gross: "12.00", refund: "0", net: "12.00" }] },
+    { spend: [{ currency: "CNY", gross: "50.25", refund: "0", net: "50.25" }] }
+  ]);
+  assert.deepEqual(result, [
+    { currency: "CNY", gross: "150.75", refund: "10", net: "140.75" },
+    { currency: "USD", gross: "12", refund: "0", net: "12" }
+  ]);
 });

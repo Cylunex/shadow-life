@@ -222,3 +222,69 @@ export function morningWeeks(days: ReadonlyArray<MorningDayLike & {wake_date:str
   }
   return [week(0),week(7)] as const;
 }
+
+export function consumableRemainingPercent(initial: string | null | undefined, remaining: string | null | undefined): number | null {
+  if (!initial || remaining === null || remaining === undefined) return null;
+  try {
+    const total = micros(initial);
+    const left = micros(remaining);
+    if (total <= 0n) return null;
+    if (left <= 0n) return 0;
+    const pct = Number((left * 100n) / total);
+    return Math.min(100, Math.max(0, pct));
+  } catch {
+    return null;
+  }
+}
+
+export function depletionStatusLabel(projectedOn: string | null | undefined, asOf: string): string | null {
+  if (!projectedOn) return null;
+  const diff = calendarDayDiff(asOf, projectedOn);
+  if (diff === null) return null;
+  if (diff < 0) return `已过预计耗尽日 ${Math.abs(diff)} 天`;
+  if (diff === 0) return "预计今天耗尽";
+  return `还有 ${diff} 天耗尽`;
+}
+
+const weekdayShort = ["", "周一", "周二", "周三", "周四", "周五", "周六", "周日"];
+
+export function nextPlannedTraining(
+  plans: ReadonlyArray<{ title: string; weekdays: ReadonlyArray<number> }>,
+  todayWeekday: number
+): { title: string; weekday: number; weekdayLabel: string; daysAhead: number } | null {
+  let best: { title: string; weekday: number; weekdayLabel: string; daysAhead: number } | null = null;
+  for (const plan of plans) {
+    for (const day of plan.weekdays) {
+      if (day < 1 || day > 7 || day === todayWeekday) continue;
+      const daysAhead = (day - todayWeekday + 7) % 7;
+      if (!best || daysAhead < best.daysAhead) {
+        best = { title: plan.title, weekday: day, weekdayLabel: weekdayShort[day] ?? `周${day}`, daysAhead };
+      }
+    }
+  }
+  return best;
+}
+
+export function summarizeStatsCurrencies(
+  monthly: ReadonlyArray<{ spend: ReadonlyArray<{ currency: string; gross: string; refund: string; net: string }> }>
+): Array<{ currency: string; gross: string; refund: string; net: string }> {
+  const buckets = new Map<string, { gross: bigint; refund: bigint; net: bigint }>();
+  for (const month of monthly) {
+    for (const row of month.spend) {
+      const current = buckets.get(row.currency) ?? { gross: 0n, refund: 0n, net: 0n };
+      current.gross += micros(row.gross);
+      current.refund += micros(row.refund);
+      const netSigned = row.net.startsWith("-") ? -micros(row.net.slice(1)) : micros(row.net);
+      current.net += netSigned;
+      buckets.set(row.currency, current);
+    }
+  }
+  return [...buckets.entries()]
+    .sort(([a], [b]) => (a === "CNY" ? -1 : b === "CNY" ? 1 : a.localeCompare(b)))
+    .map(([currency, value]) => ({
+      currency,
+      gross: formatMicros(value.gross),
+      refund: formatMicros(value.refund),
+      net: formatMicros(value.net)
+    }));
+}

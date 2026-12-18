@@ -75,6 +75,8 @@
 | 项目进度 | [Nextcloud Tasks](https://github.com/nextcloud/tasks) | 任务状态、截止日期和子任务 | 里程碑和行动分别计算完成数，已取消项从分母排除。 |
 | 提醒 | [Taskfern](https://github.com/riyadmondol2006/Taskfern) | 提供相对时长和次日提醒操作 | 保留一小时后与自选时间，给今晚和明早明确的本地时刻。 |
 | 阅读估时 | [reading-time 的分词实现](https://github.com/ngryman/reading-time/blob/master/src/reading-time.ts) / [KOReader 的阅读统计](https://github.com/koreader/koreader/blob/master/plugins/statistics.koplugin/main.lua) | 前者识别中日韩文字，后者按实际阅读页数与用时计算平均值 | Life 只用正文和已保存进度估算，未采集停留时间。 |
+| 消耗品与补货 | [Grocy](https://github.com/grocy/grocy#readme) / [ShelfSpot](https://github.com/ogb4n/ShelfSpot#readme) | 追踪消耗品余量百分比、补货阈值状态、预计耗尽倒计时，并支持待启用商品一键开封 | [消耗品](../../client/web/src/UseCyclePanel.tsx)补齐搜索与「建议补货 / 已耗尽」筛选、余量进度条、预计耗尽倒计时及待启用「今天开封启用」快捷按钮。 |
+| 训练计划 | [openGym](https://github.com/DuarteSantos8/openGym#readme) / [Lyftr](https://github.com/Cawlumm/lyftr#readme) / [Workout.cool](https://github.com/Snouzy/workout-cool#readme) / [Endurain](https://github.com/joaovitoriasilva/endurain#readme) | 首页直接展示今日训练动作数量，休息日提示下一次排定训练与间隔天数 | [首页训练卡片](../../client/web/src/TrainingHomeCard.tsx)在训练日显示动作数，在休息日自动预告最近一次排定计划与天数。 |
 
 ## 从持有、使用到维护
 
@@ -163,3 +165,13 @@ Web 与 Android 在餐单内提供「今晚做什么」。`life.kitchen_day` 按
 ### 验证入口
 
 [日期与估时单测](../../client/web/test/household-helpers.test.ts)、[阅读版本冲突](../../server/database/test/planning-and-reading.test.ts)和浏览器用例覆盖[晨评](../../scripts/test-wellness-offline.mjs)、[阅读进度](../../scripts/test-daily-accuracy-offline.mjs)、[项目权限和提醒](../../scripts/test-personal-records-offline.mjs)。Android 对应 Shadow App 的 `LifeDailyInteractionTest`。本轮沿用原有接口和数据表。
+
+## 消耗品补货、训练预告与消费统计优化
+
+结合 Grocy、ShelfSpot、openGym、Lyftr、Endurain 与 Firefly III 的交互做法，继续在不改动后端接口和合同的前提下完善了三个高频工作区：
+
+- **消耗品工作台**（[UseCyclePanel.tsx](../../client/web/src/UseCyclePanel.tsx)）：增加按名称/备注搜索与「建议补货 / 已耗尽」筛选（复用服务端 `balance_status`）；同时展示基于 `BigInt` 微单位计算的剩余比例进度条与预计耗尽倒计时；待启用批次提供一键「今天开封启用」，直接调用 `money.set_use_cycle` 标记为使用中。
+- **首页训练卡片**（[TrainingHomeCard.tsx](../../client/web/src/TrainingHomeCard.tsx)）：今日有排定计划时展示动作总数，休息日则按周排期自动预告最近一次即将到来的训练计划与间隔天数。
+- **消费与购买统计**（[ConsumptionStatsPanel.tsx](../../client/web/src/ConsumptionStatsPanel.tsx)）：有账目读取权限时，从月度支出数组动态识别多币种并提供切换器，同时在顶部摘要栏展示所选币种的区间净支出总额（基于 `BigInt` 微单位聚合，不混币种、无权限时不显示）。
+
+对应纯逻辑单测已补充至 [household-helpers.test.ts](../../client/web/test/household-helpers.test.ts)。
