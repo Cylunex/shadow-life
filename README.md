@@ -22,6 +22,9 @@ The Web dashboard groups upcoming tasks by date. Budgets link to expenses, shopp
 stock, item search includes storage locations, and the library tracks reading by revision.
 See [planning and library workflows](docs/research/planning-and-library-2026-12-12.md) for examples and limits.
 
+Web and Android can record actual stock from a bought shopping item and reopen its batch.
+See [shopping, stock and household project references](docs/research/kitchen-and-home.md).
+
 The [record calendar, reminders, projects and packing lists](docs/research/recall-and-planning-2026-12-12.md)
 support browsing past days, filtering open work and reusing trip checklists.
 

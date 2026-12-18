@@ -1155,3 +1155,17 @@ html,body {background:#000;}
   .purchase-prices .review-controls label { flex-basis:100%; }
   .review-controls.search-periods button { flex:1 1 25%; }
 }
+
+.meal-planning :is(.actions,.project-title) { flex-wrap:wrap; }
+.shopping-card :is(.shopping-detail,li>div:first-child) { min-width:0; overflow-wrap:anywhere; }
+.shopping-card .shopping-detail { flex-basis:100%; }
+.shopping-card .compact-form { grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr)); }
+.shopping-card li small { display:block; color:var(--muted); }
+.shopping-card summary { padding:.65rem 0; cursor:pointer; }
+.shopping-card li { padding:.55rem 0; border-top:1px solid var(--line); }
+.meal-planning label { color:var(--text); }
+.meal-planning .stock-attention-list details { min-width:0; }
+.meal-planning .stock-attention-list details[open] { flex-basis:100%; }
+.meal-planning .stock-attention-list details article { display:grid; gap:.55rem; overflow-wrap:anywhere; }
+.meal-planning .stock-attention-list details ul { padding:0; }
+.meal-planning .stock-attention-list details button { justify-self:start; }

@@ -194,7 +194,9 @@ await withOfflinePostgres(async url=>{
 });
 
 async function testPlanningLists({page,origin,pool,run,ctx,date}){
-  const item=await run("life.save_owned_item",{name:"合成扫描仪",ownership_state:"owned",location_path:["书房","顶柜"],return_by:date,documents:[]});
+  // The return filter uses server today, independent of the historical meal plan below.
+  const returnBy=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Shanghai"}).format(Date.now()+2*86400000);
+  const item=await run("life.save_owned_item",{name:"合成扫描仪",ownership_state:"owned",location_path:["书房","顶柜"],return_by:returnBy,documents:[]});
   const itemId=item.resources.find(r=>r.type==="owned_item").id;
   await pool.query(`insert into owned_items(id,subject_id,name,ownership_state)
     select 'owned_fixture_'||n,$1,'其他物品'||n,'owned' from generate_series(1,100) n`,[ctx.subjectId]);
@@ -232,6 +234,26 @@ async function testPlanningLists({page,origin,pool,run,ctx,date}){
   assert.equal(await page.locator(".stock-attention-list li").count(),1);
   assert.doesNotMatch(await short.innerText(),/已有库存足够|缺口 0/);
   assert.match(await total.innerText(),/可用 1 份 · 缺口 1 份/);
+
+  const extras=page.locator(".extra-items");
+  await extras.getByLabel("名称").fill("合成食材101");
+  await extras.getByLabel("数量").fill("2");
+  await extras.getByLabel("单位").fill("份");
+  await page.locator(".plan-card").filter({hasText:"分页库存核对"}).getByRole("button",{name:/只买缺项/}).click();
+  const generated=page.locator(".shopping-card").filter({hasText:"分页库存核对缺项"});
+  await generated.getByText(/已按 2026-12-12 扣除库存/).waitFor();
+  assert.match(await generated.innerText(),/合成食材101 · 1(?:\.0+)? 份/);
+  await generated.getByRole("button",{name:"直接标记买到"}).click();
+  await generated.getByText(/已买到 · 1 项/).click();
+  await generated.getByRole("button",{name:"记录实际入库"}).click();
+  assert.equal(Number(await generated.getByLabel("实际入库数量").inputValue()),1);
+  await generated.getByRole("button",{name:"取消",exact:true}).click();
+  await total.getByRole("button",{name:"直接标记买到"}).click();
+  await total.getByText(/已买到 · 1 项/).click();
+  await total.getByRole("button",{name:"记录实际入库"}).click();
+  assert.equal(await total.getByLabel("实际入库数量").inputValue(),"");
+  await total.getByRole("button",{name:"取消",exact:true}).click();
+  assert.equal((await pool.query("select count(*)::int n from food_stock_lots where shopping_item_id is not null")).rows[0].n,0);
 
   const note=await run("library.capture",{title:"合成游记",item_type:"note",text:"沿途见闻",tags:[]});
   await run("library.set_reading_state",{item_id:note.actual_values.library_item_id,item_revision:1,locator:{},progress:0.42,state:"active"});

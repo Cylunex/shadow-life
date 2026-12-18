@@ -57,7 +57,9 @@ export async function shoppingItems(database:Database,subject:string,ids:string[
   return database.execute<Record<string,unknown>>(sql`
     select item.id,item.shopping_list_id,item.name,item.quantity::text,item.unit,item.source_entry_ids,
       item.state,item.purchase_item_id,item.revision,
-      case when sum(lot.quantity) is not null then jsonb_build_object(
+      coalesce((select id from food_stock_lots where subject_id=${subject} and shopping_item_id=item.id),
+      (select id from food_stock_lots where subject_id=${subject} and purchase_item_id=item.purchase_item_id)) stock_lot_id,
+    case when sum(lot.quantity) is not null then jsonb_build_object(
         'available',trim_scale(sum(lot.quantity))::text,
         'missing',trim_scale(greatest(item.quantity-sum(lot.quantity),0))::text
       ) end stock_check

@@ -33,6 +33,7 @@ import { readWellnessDays } from "./wellness-review.js";
 import { createFoundationStore, writeFoundation } from "./foundation.js";
 import { agentRefsAvailable } from "./agent-refs.js";
 import { readAgentContext } from "./agent-context.js";
+import { checkShoppingStockSource } from "@shadow/kernel";
 import { setFoodStockInputSchema } from "@shadow/contracts";
 import { moneyTitle } from "./money-title.js";
 import { eq, and, sql, inArray, type SQL } from "drizzle-orm";
@@ -1064,17 +1065,28 @@ function storeFor(database: Database | Transaction): TransactionStore {
         case "life.save_meal_plan":{const input=saveMealPlanInputSchema.parse(command.input),prepared:Array<{input:(typeof input.entries)[number];snapshot:unknown}>=[];for(const entry of input.entries){let snapshot:null|Record<string,unknown>=null;if(entry.recipe_id){const recipe=await database.execute<{id:string;title:string;servings:string;revision:number;state:string}>(sql`select id,title,servings::text,revision,state from recipes where id=${entry.recipe_id} and subject_id=${subjectId} and revision=${entry.recipe_revision!}`);if(!recipe.rowCount||recipe.rows[0]!.state!=="active")throw conflict("meal plan recipe revision is missing, archived, or belongs to another subject");const items=await database.execute<{snapshot:Record<string,unknown>}>(sql`select snapshot from recipe_items where recipe_id=${entry.recipe_id} order by position`),planned=[];for(const row of items.rows){const item=intakeItemInputSchema.parse(row.snapshot);let plannedQuantity=item.quantity;if(item.quantity){const scaled=await database.execute<{value:string}>(sql`select (${item.quantity}::numeric*${entry.servings}::numeric/${recipe.rows[0]!.servings}::numeric)::text value`);plannedQuantity=trimNumeric(scaled.rows[0]!.value)!;}planned.push({...item,...(plannedQuantity?{planned_quantity:plannedQuantity}:{})});}snapshot={recipe:{id:recipe.rows[0]!.id,title:recipe.rows[0]!.title,revision:recipe.rows[0]!.revision,servings:trimNumeric(recipe.rows[0]!.servings)},items:planned};}prepared.push({input:entry,snapshot});}const id=input.meal_plan_id??nextId("meal_plan");let revision=1;if(input.meal_plan_id){const current=await database.execute<{revision:number;snapshot:unknown}>(sql`select plan.revision,jsonb_build_object('plan',to_jsonb(plan),'entries',coalesce((select jsonb_agg(to_jsonb(entry) order by entry.plan_date,entry.position) from meal_plan_entries entry where entry.meal_plan_id=plan.id),'[]'::jsonb)) snapshot from meal_plans plan where plan.id=${id} and plan.subject_id=${subjectId} and plan.revision=${input.expected_revision!} for update`);if(!current.rowCount)throw conflict("meal plan revision changed or does not exist");await database.execute(sql`insert into meal_plan_revisions(meal_plan_id,revision,snapshot,reason) values(${id},${current.rows[0]!.revision},${JSON.stringify(current.rows[0]!.snapshot)}::jsonb,${input.reason!})`);const updated=await database.execute<{revision:number}>(sql`update meal_plans set title=${input.title},starts_on=${input.starts_on},ends_on=${input.ends_on},time_zone=${input.time_zone},state=${input.state},revision=revision+1,updated_at=now() where id=${id} returning revision`);revision=updated.rows[0]!.revision;await database.execute(sql`delete from meal_plan_entries where meal_plan_id=${id}`);}else await database.execute(sql`insert into meal_plans(id,subject_id,title,starts_on,ends_on,time_zone,state) values(${id},${subjectId},${input.title},${input.starts_on},${input.ends_on},${input.time_zone},${input.state})`);for(const [position,value] of prepared.entries())await database.execute(sql`insert into meal_plan_entries(id,meal_plan_id,plan_date,meal_type,title,servings,recipe_id,recipe_revision,recipe_snapshot,position) values(${nextId("meal_plan_entry")},${id},${value.input.plan_date},${value.input.meal_type},${value.input.title},${value.input.servings},${value.input.recipe_id??null},${value.input.recipe_revision??null},${value.snapshot?JSON.stringify(value.snapshot):null}::jsonb,${position})`);return{resources:[{type:"meal_plan",id,revision}],actualValues:{meal_plan_id:id,revision,state:input.state,entries:prepared.length}};}
         case "life.set_food_stock": {
           const input=setFoodStockInputSchema.parse(command.input);
+          const origin=input.shopping_item_id?{shopping_item_id:input.shopping_item_id}:{};
+          if(input.shopping_item_id){
+            const source=await database.execute<{state:string;revision:number;purchase_item_id:string|null;list_state:string}>(sql`
+              select item.state,item.revision,item.purchase_item_id,list.state list_state
+              from shopping_lists list join shopping_list_items item on item.shopping_list_id=list.id
+              where list.subject_id=${subjectId} and item.id=${input.shopping_item_id} for update of item`);
+            checkShoppingStockSource(source.rows[0],input.expected_shopping_item_revision!,input.purchase_item_id);
+          }
           if(input.purchase_item_id){
             const source=await database.execute(sql`select 1 from purchase_items item
               join purchases purchase on purchase.id=item.purchase_id join consumption_records record on record.id=purchase.record_id
               where item.id=${input.purchase_item_id} and purchase.subject_id=${subjectId} and record.state='confirmed'
               and item.detail_role<>'folded_summary' for update of item`);
             if(!source.rowCount)throw conflict("purchase item does not exist under this subject or its purchase is not active");
+          }
+          if(input.shopping_item_id||input.purchase_item_id){
             const existing=(await database.execute<{id:string;revision:number;quantity:string;unit:string}>(sql`
-              select id,revision,quantity::text,unit from food_stock_lots
-              where subject_id=${subjectId} and purchase_item_id=${input.purchase_item_id}`)).rows[0];
+              select id,revision,quantity::text,unit from food_stock_lots where subject_id=${subjectId}
+                and (shopping_item_id=${input.shopping_item_id??null} or purchase_item_id=${input.purchase_item_id??null})
+              order by (shopping_item_id=${input.shopping_item_id??null}) desc nulls last limit 1`)).rows[0];
             if(existing)return {resources:[{type:"food_stock_lot",id:existing.id,revision:existing.revision}],actualValues:{
-              lot_id:existing.id,revision:existing.revision,quantity:trimNumeric(existing.quantity),unit:existing.unit,reused:true
+              ...origin,lot_id:existing.id,revision:existing.revision,quantity:trimNumeric(existing.quantity),unit:existing.unit,reused:true
             }};
           }
           const id=input.lot_id??nextId("food_stock_lot");
@@ -1092,9 +1104,9 @@ function storeFor(database: Database | Transaction): TransactionStore {
               where id=${id} and subject_id=${subjectId} and revision=${input.expected_revision!} returning revision`);
             if(!updated.rowCount)throw conflict("stock lot revision changed or does not exist");
             revision=updated.rows[0]!.revision;
-          }else await database.execute(sql`insert into food_stock_lots(id,subject_id,name,quantity,unit,expires_on,note,purchase_item_id)
-            values(${id},${subjectId},${input.name},${input.quantity}::numeric,${input.unit},${input.expires_on??null}::date,${input.note??null},${input.purchase_item_id??null})`);
-          return {resources:[{type:"food_stock_lot",id,revision}],actualValues:{lot_id:id,revision,quantity:input.quantity,unit:input.unit}};
+          }else await database.execute(sql`insert into food_stock_lots(id,subject_id,name,quantity,unit,expires_on,note,purchase_item_id,shopping_item_id)
+            values(${id},${subjectId},${input.name},${input.quantity}::numeric,${input.unit},${input.expires_on??null}::date,${input.note??null},${input.purchase_item_id??null},${input.shopping_item_id??null})`);
+          return {resources:[{type:"food_stock_lot",id,revision}],actualValues:{...origin,lot_id:id,revision,quantity:input.quantity,unit:input.unit}};
         }
         case "life.build_shopping_list":{
           const input=buildShoppingListInputSchema.parse(command.input),plan=await database.execute<{revision:number;ends_on:string}>(sql`select revision,ends_on::text from meal_plans where id=${input.meal_plan_id} and subject_id=${subjectId} and revision=${input.expected_meal_plan_revision} and state in('draft','active') for share`);

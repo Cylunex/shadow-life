@@ -1,5 +1,5 @@
 {
-  "catalog_revision": "28f7bd56a13be73f47ec56ba7f9353ee7cf0c4926e6fc405062748ae8a9d9ed4",
+  "catalog_revision": "cb43410c6717058ec6651f5f8145f91a863ae6949399d288aaafdc6daa11e9a3",
   "terms": [
     {
       "id": "activity_capture",
@@ -45348,6 +45348,17 @@
                           "exclusiveMinimum": 0,
                           "maximum": 9007199254740991
                         },
+                        "stock_lot_id": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "pattern": "^[a-z][a-z0-9_]{7,127}$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "stock_check": {
                           "anyOf": [
                             {
@@ -47455,6 +47466,17 @@
                         "type": "integer",
                         "exclusiveMinimum": 0,
                         "maximum": 9007199254740991
+                      },
+                      "stock_lot_id": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9_]{7,127}$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       },
                       "stock_check": {
                         "anyOf": [
@@ -67005,11 +67027,12 @@
     },
     {
       "name": "life.set_food_stock",
-      "description": "显式维护本人食品库存批次；购买状态不会自动改变库存。",
+      "description": "显式维护食品库存。从已买项入库时传购物项及版本、实际数量和原关联购买明细，已有批次不会重复增加。",
       "domain": "life",
       "mode": "write",
       "possible_effects": [
-        "life.meal_plan.write"
+        "life.meal_plan.write",
+        "life.meal_plan.read"
       ],
       "scenarios": [
         "planning"
@@ -67030,6 +67053,15 @@
           "purchase_item_id": {
             "type": "string",
             "pattern": "^[a-z][a-z0-9_]{7,127}$"
+          },
+          "shopping_item_id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{7,127}$"
+          },
+          "expected_shopping_item_revision": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
           },
           "name": {
             "type": "string",

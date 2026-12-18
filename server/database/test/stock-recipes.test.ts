@@ -23,3 +23,51 @@ test("expiry recipe matching sums valid batches, uses complete inventory and wri
   assert.equal(resultList!.items[0]?.stock_check,null);
   assert.deepEqual(resultList!.items.map(r=>[r.name,Number(r.quantity),r.unit]),[["番茄",1,"个"]]);
 });
+
+test("bought lines record actual stock once, preserving list quantities and purchase provenance",pgOnly,async t=>{
+  const {run,queries,context,unitOfWork,pool}=await reviewFixture(t);
+  const on="2026-11-13";
+  const plan=await run("life.save_meal_plan",{title:"晚餐",starts_on:on,ends_on:on,time_zone:"Asia/Shanghai",
+    entries:[{title:"汤",meal_type:"dinner",plan_date:on,servings:"2"}]});
+  const list=await run("life.build_shopping_list",{meal_plan_id:plan.actual_values.meal_plan_id,
+    expected_meal_plan_revision:1,title:"采购",extras:[{name:"番茄",quantity:"1",unit:"个"},{name:"蛋"}]});
+  async function read(){
+    const result=await queries.kitchenRecord(context,{kind:"shopping_list",id:list.actual_values.shopping_list_id});
+    assert.ok(result.kind==="shopping_list");
+    return result.record.items;
+  }
+  const items=await read(),tomato=items.find(i=>i.name==="番茄")!,egg=items.find(i=>i.name==="蛋")!;
+  const input={shopping_item_id:tomato.id,expected_shopping_item_revision:2,name:"番茄",unit:"个",quantity:"3"};
+  const stock=(values:object)=>run("life.set_food_stock",values);
+  await assert.rejects(stock({...input,expected_shopping_item_revision:1}),/已买项/);
+  await run("life.update_shopping_item",{shopping_item_id:tomato.id,expected_revision:1,state:"bought"});
+  assert.equal((await pool.query("select * from food_stock_lots")).rowCount,0);
+  await assert.rejects(stock({...input,expected_shopping_item_revision:1}),/已变化/);
+  await assert.rejects(stock({...input,quantity:"0"}));
+  await assert.rejects(stock({...input,purchase_item_id:"purchase_item_unknown"}),/已变化/);
+  const other={...context,subjectId:"subject_other_buyer",actorId:"subject_other_buyer"};
+  await unitOfWork.ensurePrincipal(other.subjectId);
+  await assert.rejects(run("life.set_food_stock",input,other),/已变化/);
+  await assert.rejects(run("life.set_food_stock",input,{...context,effects:new Set(["life.meal_plan.write"])}));
+  const results=await Promise.all([stock(input),stock(input)]);
+  const id=results[0]!.actual_values.lot_id;
+  assert.equal(results[1]!.actual_values.lot_id,id);
+  assert.equal(results.filter(r=>r.actual_values.reused).length,1);
+  assert.equal(results[0]!.actual_values.shopping_item_id,tomato.id);
+  const after=(await read()).find(i=>i.id===tomato.id)!;
+  assert.equal(after.stock_lot_id,id);assert.equal(Number(after.quantity),1);
+  await stock({lot_id:id,expected_revision:1,name:"番茄",unit:"个",quantity:"0"});
+  await run("life.update_shopping_item",{shopping_item_id:tomato.id,expected_revision:2,state:"needed"});
+  await run("life.update_shopping_item",{shopping_item_id:tomato.id,expected_revision:3,state:"bought"});
+  assert.equal((await stock({...input,expected_shopping_item_revision:4})).actual_values.quantity,"0");
+  const purchase=await run("life.record_purchase",{occurred_on:on,time_zone:"Asia/Shanghai",scene:"offline_purchase",
+    items:[{raw_name:"蛋",quantity:"1",unit:"盒"}]});
+  const purchase_item_id=purchase.resources.find(r=>r.type==="purchase_item")!.id;
+  await run("life.update_shopping_item",{shopping_item_id:egg.id,expected_revision:1,state:"bought",purchase_item_id});
+  const eggInput={...input,shopping_item_id:egg.id,name:"鸡蛋",unit:"枚",quantity:"6"};
+  await assert.rejects(stock(eggInput),/已变化/);
+  const eggs=await stock({...eggInput,purchase_item_id});
+  assert.equal((await stock({purchase_item_id,name:"鸡蛋",unit:"枚",quantity:"8"})).actual_values.lot_id,eggs.actual_values.lot_id);
+  assert.equal((await read()).find(i=>i.id===egg.id)?.stock_lot_id,eggs.actual_values.lot_id);
+  assert.equal((await pool.query("select * from food_stock_lots")).rowCount,2);
+});
