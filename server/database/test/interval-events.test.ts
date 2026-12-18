@@ -49,13 +49,32 @@ test("retired owned item stops linked interval reminders while keeping history",
   const read=async()=>(await queries.intervalEvents(context,{event_id,as_of:"2026-10-15"})).events[0]!;
   assert.equal((await read()).next_due_on,"2026-10-31");
   assert.equal((await read()).history.length,1);
+  await run("life.record_occurrence",{event_id,time_zone,occurred_on:"2026-10-05"});
+  const quick=()=>run("life.record_occurrence",{event_id,time_zone,occurred_on:"2026-11-04",expected_due_on:"2026-11-04"});
+  assert.equal((await read()).next_due_on,"2026-11-04");
   // Retiring the owned item stops future reminders while preserving past maintenance history.
   await run("life.record_owned_item_event",{owned_item_id:item_id,expected_revision:2,event_kind:"dispose",occurred_on:"2026-10-10",note:"旧机回收"});
   const retired=await read();
   assert.equal(retired.next_due_on,null);
-  assert.equal(retired.history.length,1);
-  assert.equal(retired.history[0]!.occurred_on,"2026-10-01");
+  assert.equal(retired.reminder_paused,true);
+  const linked={owned_item_id:item_id,as_of:"2026-10-15",reminders_only:"1"};
+  assert.deepEqual((await queries.intervalEvents(context,linked)).events,[retired]);
+  assert.deepEqual((await queries.intervalEvents(context,{...linked,owned_item_id:"item_other"})).events,[]);
+  await assert.rejects(queries.intervalEvents({...context,effects:new Set(["life.project.read"])},linked));
+  await assert.rejects(quick,/提醒已变化/);
+  assert.equal(retired.history.length,2);
+  assert.equal(retired.history[1]!.occurred_on,"2026-10-01");
   // Restoring ownership resumes the reminder schedule automatically.
   await run("life.record_owned_item_event",{owned_item_id:item_id,expected_revision:3,event_kind:"restore",occurred_on:"2026-10-12",note:"保留作备用机"});
-  assert.equal((await read()).next_due_on,"2026-10-31");
+  assert.equal((await read()).next_due_on,"2026-11-04");
+  const results=await Promise.allSettled([quick(),quick()]);
+  assert.equal(results.filter(r=>r.status==="fulfilled").length,1);
+  const updated=(await queries.intervalEvents(context,{event_id,as_of:"2026-11-04"})).events[0]!;
+  assert.equal(updated.history.length,3);
+  assert.equal(updated.next_due_on,"2026-12-04");
+  const second=await run("life.save_owned_item",{name:"备用机"});
+  const source=await run("life.record_owned_item_event",{owned_item_id:second.actual_values.owned_item_id,expected_revision:1,event_kind:"maintenance",occurred_on:"2026-11-06",note:"新机换滤芯"});
+  await run("life.record_occurrence",{event_id,time_zone,source_kind:"owned_item_event",source_id:source.actual_values.event_id});
+  assert.equal((await queries.intervalEvents(context,linked)).events.length,1);
+  assert.equal((await queries.intervalEvents(context,{...linked,as_of:"2026-11-06"})).events.length,0);
 });

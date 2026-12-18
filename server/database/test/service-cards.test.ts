@@ -69,3 +69,18 @@ test("service card transport validates correction shape and routes the authorita
   const request=buildCapabilityHttpRequest("https://life.example.com","money.service_cards",{query:"理发"});assert.equal(request.method,"GET");assert.ok(request.url.includes("/api/money/service-cards?"));
   assert.throws(()=>buildCapabilityHttpRequest("https://life.example.com","money.record_service_card_use",{command_id:"cmd_service_example_001",input:{card_id:"plan_example01",expected_revision:1,occurred_on:"2026-09-22",units:1,state:"voided"}}));
 });
+
+test("card views filter before pagination and use inclusive local expiry dates",pgOnly,async t=>{
+  const {pool,queries,context}=await reviewFixture(t);
+  await pool.query(`insert into service_cards(id,subject_id,name,total_units,unit_label,started_on,expires_on,time_zone,state)
+    select 'card_'||n,$1,'次卡'||n,1,'次',today-100,today+case n when 151 then 0 when 152 then 30 when 153 then 31 else -1 end,
+      'Pacific/Kiritimati',case when n=154 then 'closed' else 'active' end
+    from generate_series(100,154) n, (select (now() at time zone 'Pacific/Kiritimati')::date today) d`,[context.subjectId]);
+  const first=await queries.serviceCards(context,{view:"expiring",limit:1});
+  assert.equal(first.next_after_id,"card_151");
+  const next=await queries.serviceCards(context,{view:"expiring",after_id:first.next_after_id,limit:1});
+  assert.deepEqual(next.items.map(c=>c.id),["card_152"]);
+  assert.equal(next.next_after_id,null);
+  assert.deepEqual((await queries.serviceCards(context,{view:"active"})).items.map(c=>c.id),["card_151","card_152","card_153"]);
+  assert.equal((await queries.serviceCards(context,{view:"inactive",limit:100})).items.length,52);
+});

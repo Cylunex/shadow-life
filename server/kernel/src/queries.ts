@@ -232,6 +232,7 @@ export class QueryService {
   async intervalEvents(context:RequestContext,input:unknown){
     if(!context.effects.has("life.project.read"))throw permissionDenied("life.project.read");
     const options=intervalQuerySchema.parse(input);
+    if(options.owned_item_id&&!context.effects.has("life.item.read"))throw permissionDenied("life.item.read");
     return intervalResultSchema.parse(await this.unitOfWork.read(store=>store.intervalEvents(context.subjectId,options,context.effects.has("money.entry.read"),context.effects.has("life.item.read"))));
   }
   async dishPreferences(context:RequestContext,input:unknown){

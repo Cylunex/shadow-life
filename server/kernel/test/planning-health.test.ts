@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildRecurrenceRule, healthHabitLabel, nextRecurrenceDate, parseRecurrenceRule, reconcileActivityEnergy, workoutSessionLabel } from "../src/index.js";
+import { recurringCosts, buildRecurrenceRule, healthHabitLabel, nextRecurrenceDate, parseRecurrenceRule, reconcileActivityEnergy, workoutSessionLabel } from "../src/index.js";
 
 test("monthly recurrence keeps its anchor instead of drifting after a short month", () => {
   const recurrenceRule = buildRecurrenceRule({ cadence:"monthly", anchorOn:"2026-01-31", missingDatePolicy:"last_day" });
@@ -42,4 +42,14 @@ test("Samsung exercise keys have stable Chinese presentation labels",()=>{
   assert.equal(workoutSessionLabel("elliptical"),"椭圆机");
   assert.equal(workoutSessionLabel("壶铃 HIIT"),"壶铃 HIIT");
   assert.equal(healthHabitLabel("release"),"释放记录");
+});
+
+
+test("recurring estimates round once per currency and preserve amounts above Number precision",()=>{
+  const annual={currency:"CNY",recurrence_rule:"FREQ=YEARLY",active_count:2,known_count:1,amount:"120000000000000000.000006"};
+  const [cny,usd]=recurringCosts([annual,{...annual,currency:"USD",recurrence_rule:"FREQ=WEEKLY"}]);
+  assert.equal(cny?.monthly_equivalent,"10000000000000000.000001");
+  assert.equal(cny?.unknown_amount_count,1);
+  assert.equal(usd?.other_cadence_count,1);
+  assert.equal(usd?.yearly_equivalent,null);
 });

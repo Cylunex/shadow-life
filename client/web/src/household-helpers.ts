@@ -37,7 +37,15 @@ export function cardExpiryNotice(expiresOn: string | null | undefined, today: st
   return diff === 0 ? "今天到期" : `剩 ${diff} 天到期`;
 }
 
+export function cadenceText(cadence:RecurringPlanLike["cadence"],rule:string,days?:number|null){
+  const every=Number(rule.match(/;INTERVAL=(\d+)/u)?.[1]??1);
+  if(cadence==="interval")return `每 ${days??every} 天`;
+  const unit={daily:"天",weekly:"周",monthly:"月",yearly:"年"}[cadence];
+  return every===1?"每"+unit:`每 ${every} ${cadence==="monthly"?"个月":unit}`;
+}
+
 export type RecurringPlanLike = {
+  recurrence_rule?:string;
   amount: string | null;
   currency: string;
   cadence: "daily" | "weekly" | "monthly" | "yearly" | "interval";
@@ -85,6 +93,8 @@ export function summarizeRecurringPlans(plans: ReadonlyArray<RecurringPlanLike>)
     bucket.activeCount += 1;
     if (plan.amount === null) {
       bucket.unknownAmountCount += 1;
+    } else if (Number(plan.recurrence_rule?.match(/;INTERVAL=(\d+)/u)?.[1]??1)>1) {
+      bucket.otherCadenceCount += 1;
     } else if (plan.cadence === "monthly") {
       bucket.monthlyCount += 1;
       bucket.monthlyMicros += micros(plan.amount);
@@ -114,4 +124,16 @@ export function summarizeRecurringPlans(plans: ReadonlyArray<RecurringPlanLike>)
         yearlyEquivalent: hasFixed ? formatMicros(yearlyEq) : null
       };
     });
+}
+
+type ItemCost={event_kind:string;cost_entry_id?:string|null|undefined;cost_currency?:string|null|undefined;cost_amount?:string|null|undefined};
+export function maintenanceCosts(events:ReadonlyArray<ItemCost>){
+  const seen=new Set<string>(),totals=new Map<string,bigint>();
+  for(const event of events){
+    const {event_kind,cost_entry_id:id,cost_currency:currency,cost_amount:amount}=event;
+    if((event_kind!=="maintenance"&&event_kind!=="repair")||!id||!currency||!amount||seen.has(id))continue;
+    seen.add(id);
+    totals.set(currency,(totals.get(currency)??0n)+micros(amount));
+  }
+  return [...totals.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([currency,amount])=>({currency,amount:formatMicros(amount)}));
 }

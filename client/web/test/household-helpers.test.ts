@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calendarDayDiff, cardExpiryNotice, dueStatusLabel, summarizeRecurringPlans } from "../src/household-helpers.js";
+import { maintenanceCosts, calendarDayDiff, cardExpiryNotice, dueStatusLabel, summarizeRecurringPlans } from "../src/household-helpers.js";
 
 test("calendarDayDiff and dueStatusLabel handle overdue, due today, and upcoming dates", () => {
   assert.equal(calendarDayDiff("2026-12-10", "2026-12-10"), 0);
@@ -64,4 +64,19 @@ test("summarizeRecurringPlans returns null totals when all active plans have unk
   assert.equal(summaries[0]!.monthlyEquivalent, null);
   assert.equal(summaries[0]!.yearlyEquivalent, null);
   assert.equal(summaries[0]!.unknownAmountCount, 1);
+});
+
+test("legacy monthly pages exclude quarterly plans from monthly cost",()=>{
+  const [result]=summarizeRecurringPlans([{amount:"300.00",currency:"CNY",cadence:"monthly",state:"active",recurrence_rule:"FREQ=MONTHLY;INTERVAL=3;BYMONTHDAY=-1"}]);
+  assert.equal(result?.otherCadenceCount,1);
+  assert.equal(result?.monthlyEquivalent,null);
+});
+
+test("maintenance cost deduplicates linked payments per item and never fills in hidden amounts",()=>{
+  const payment={event_kind:"repair",cost_entry_id:"first",cost_amount:"0.100000",cost_currency:"CNY"};
+  assert.deepEqual(maintenanceCosts([payment,{...payment,event_kind:"maintenance"},
+    {...payment,cost_entry_id:"second",cost_amount:"0.20"},{...payment,cost_entry_id:"third",cost_currency:"USD"},
+    {...payment,cost_entry_id:"other",event_kind:"return"},{event_kind:"repair"}]),
+    [{currency:"CNY",amount:"0.3"},{currency:"USD",amount:"0.1"}]);
+  assert.deepEqual(maintenanceCosts([{event_kind:"repair"},{...payment,cost_amount:null}]),[]);
 });

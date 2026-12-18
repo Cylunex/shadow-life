@@ -121,3 +121,40 @@ test("open agenda keeps real times, handles month shifts, scopes project links a
   assert.equal(money.items[0]?.target.project_id,null);
   assert.equal((await queries.planningAgenda(context,{...range,view:"all"})).items.length,5);
 });
+
+test("fixed estimates cover all current plans once and keep custom intervals and unknown amounts separate",pgOnly,async t=>{
+  const {run,queries,context,pool}=await reviewFixture(t);
+  const plan={title:"月付",amount:"9.99",currency:"CNY",cadence:"monthly",next_due_on:"2026-10-01"};
+  await run("money.set_recurring_plan",plan);
+  await run("money.set_recurring_plan",{...plan,cadence:"yearly",amount:"100.00",next_due_on:"2027-01-01"});
+  await run("money.set_recurring_plan",{...plan,recurrence_rule:"FREQ=MONTHLY;INTERVAL=3;BYMONTHDAY=-1"});
+  await run("money.set_recurring_plan",{...plan,state:"paused"});
+  await run("money.set_recurring_plan",{...plan,amount:null,currency:null});
+  await run("money.set_recurring_plan",{...plan,title:"外币"});
+  await pool.query("update recurring_plans set currency='USD' where title='外币'");
+  const page=await queries.moneyPlanning(context,"2026-09");
+  assert.equal(page.recurring_plans.length,0);
+  assert.deepEqual(page.recurring_summary,[
+    {currency:"CNY",active_count:4,monthly_count:1,yearly_count:1,unknown_amount_count:1,other_cadence_count:1,monthly_equivalent:"18.323333",yearly_equivalent:"219.880000"},
+    {currency:"USD",active_count:1,monthly_count:1,yearly_count:0,unknown_amount_count:0,other_cadence_count:0,monthly_equivalent:"9.990000",yearly_equivalent:"119.880000"}
+  ]);
+  assert.deepEqual((await queries.moneyPlanning(context,"2026-10")).recurring_summary,page.recurring_summary);
+});
+
+test("item costs accept confirmed expenses only and reflect voids and permissions",pgOnly,async t=>{
+  const {run,queries,context}=await reviewFixture(t);
+  const item=await run("life.save_owned_item",{name:"咖啡机"});
+  const payment={amount:"123.45",currency:"CNY",occurred_on:"2026-10-01",time_zone:"Asia/Shanghai"};
+  const income=await run("money.record_entry",{...payment,entry_type:"income"});
+  const expense=await run("money.record_entry",{...payment,entry_type:"expense"});
+  const repair={owned_item_id:item.actual_values.owned_item_id,expected_revision:1,event_kind:"repair",occurred_on:payment.occurred_on,note:"更换泵"};
+  await assert.rejects(run("life.record_owned_item_event",{...repair,cost_entry_id:income.actual_values.money_entry_id}),/已确认的支出/);
+  await run("life.record_owned_item_event",{...repair,cost_entry_id:expense.actual_values.money_entry_id});
+  const read=async(ctx=context)=>(await queries.ownedItems(ctx,{})).items[0]!.events[0]!;
+  assert.equal((await read()).cost_amount,"123.450000");
+  const hidden=await read({...context,effects:new Set(["life.item.read"])});
+  assert.equal(hidden.cost_entry_id,undefined);
+  assert.equal(hidden.cost_amount,undefined);
+  await run("money.void_entry",{record_id:expense.actual_values.record_id,expected_revision:1,reason:"重复记录"});
+  assert.equal((await read()).cost_amount,null);
+});

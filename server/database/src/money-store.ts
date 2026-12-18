@@ -2,7 +2,7 @@ import { rowsBy } from "./postgres-values.js";
 import type { MoneyPlanningRecordInput } from "@shadow/contracts";
 import { sql, type SQL } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
-import { buildUseCycleStatus, type ConsumptionStatsRawData, type ConsumptionStatsRawIntake, type ConsumptionStatsRawMeal, type ConsumptionStatsRawPurchase, type TransactionStore, type UseCycleIntakeRaw, type UseCycleRaw } from "@shadow/kernel";
+import { recurringCosts, type RecurringCostGroup, buildUseCycleStatus, type ConsumptionStatsRawData, type ConsumptionStatsRawIntake, type ConsumptionStatsRawMeal, type ConsumptionStatsRawPurchase, type TransactionStore, type UseCycleIntakeRaw, type UseCycleRaw } from "@shadow/kernel";
 
 type Database = Pick<NodePgDatabase, "execute">;
 
@@ -122,6 +122,11 @@ export function moneyStore(database: Database): Pick<TransactionStore, "consumpt
             ),'0')) value
           from budgets budget where budget.subject_id=${subjectId} and budget.period=${period} ${only("budget",sql.raw("budget.id"))}
           order by budget.category nulls first,budget.id limit 101
+        ), active_costs as (
+          -- The monthly detail window is incomplete by design. Count each current plan once.
+          select currency,recurrence_rule,count(*) active_count,count(amount) known_count,sum(amount)::text amount
+          from recurring_plans where subject_id=${subjectId} and state='active' and ${!exact}
+          group by currency,recurrence_rule
         ), plan_window as (
           select plan.id,plan.next_due_on,(to_jsonb(plan)-'subject_id')||jsonb_build_object('amount',plan.amount::text,'local_time',plan.local_time::text) value
           from recurring_plans plan where plan.subject_id=${subjectId} ${only("recurring_plan",sql.raw("plan.id"))} and (
@@ -144,6 +149,7 @@ export function moneyStore(database: Database): Pick<TransactionStore, "consumpt
           order by cycle.started_on desc,cycle.id limit 101
         )
         select
+          coalesce((select jsonb_agg(cost) from active_costs cost),'[]'::jsonb) cost_groups,
           coalesce((select jsonb_agg(value order by category nulls first,id) from (select * from budget_window order by category nulls first,id limit 100) page),'[]'::jsonb) budgets,
           coalesce((select jsonb_agg(value order by next_due_on,id) from (select * from plan_window order by next_due_on,id limit 100) page),'[]'::jsonb) recurring_plans,
           coalesce((select jsonb_agg(value order by due_on,id) from (select * from occurrence_window order by due_on,id limit 500) page),'[]'::jsonb) occurrences,
@@ -151,12 +157,12 @@ export function moneyStore(database: Database): Pick<TransactionStore, "consumpt
           coalesce((select jsonb_agg(value order by started_on desc,id) from (select * from cycle_window order by started_on desc,id limit 100) page),'[]'::jsonb) use_cycles,
           jsonb_build_object('budgets',exists(select 1 from budget_window offset 100),'recurring_plans',exists(select 1 from plan_window offset 100),'occurrences',exists(select 1 from occurrence_window offset 500),'spending_intents',exists(select 1 from intent_window offset 100),'use_cycles',exists(select 1 from cycle_window offset 100)) truncated
       `);
-      const row=(result.rows[0]??{}) as Record<string,unknown>&{use_cycles?:UseCycleRaw[]},cycles=row.use_cycles??[],asOf=new Date().toISOString(),cycleIds=cycles
+      const {cost_groups,...row}=(result.rows[0]??{}) as Record<string,unknown>&{cost_groups?:RecurringCostGroup[];use_cycles?:UseCycleRaw[]},cycles=row.use_cycles??[],asOf=new Date().toISOString(),cycleIds=cycles
         .filter(cycle=>cycle.usage_state==="in_use" && cycle.match_mode!=="none").map(cycle=>cycle.id);
       let intakeRows:Array<UseCycleIntakeRaw&{cycle_id:string}>=[];
       if(cycleIds.length){const candidates=await database.execute<UseCycleIntakeRaw&{cycle_id:string}>(sql`select cycle.id cycle_id,item.id,item.name,item.food_ref_id,item.quantity::text,item.unit,item.amount_g::text,item.consumed_fraction::text from use_cycles cycle join meals meal on meal.subject_id=cycle.subject_id and meal.state='active' join intake_items item on item.meal_id=meal.id and item.subject_id=cycle.subject_id and item.effective where cycle.id in (${sql.join(cycleIds.map(id=>sql`${id}`),sql`,`)}) and cycle.usage_state='in_use' and ((cycle.match_mode='exact_name' and lower(btrim(regexp_replace(normalize(item.name,NFKC),'[[:space:]]+',' ','g')))=lower(btrim(regexp_replace(normalize(cycle.match_value,NFKC),'[[:space:]]+',' ','g')))) or (cycle.match_mode='food_ref' and item.food_ref_id=cycle.match_value)) and (case when meal.occurred_at is null then meal.occurred_on else (meal.occurred_at at time zone cycle.time_zone)::date end)>=cycle.started_on and (case when meal.occurred_at is null then meal.occurred_on else (meal.occurred_at at time zone cycle.time_zone)::date end)<=coalesce(cycle.ended_on,(${asOf}::timestamptz at time zone cycle.time_zone)::date) order by cycle.id,item.id`);intakeRows=candidates.rows;}
       const byCycle=rowsBy(intakeRows,item=>item.cycle_id);
-      return{...row,use_cycles:cycles.map(cycle=>buildUseCycleStatus(cycle,byCycle.get(cycle.id)??[],asOf)),period,window:{start_on:startOn,end_on_exclusive:endOn},limits:{budgets:100,recurring_plans:100,occurrences:500,spending_intents:100,use_cycles:100},as_of:asOf};
+      return{...row,recurring_summary:recurringCosts(cost_groups??[]),use_cycles:cycles.map(cycle=>buildUseCycleStatus(cycle,byCycle.get(cycle.id)??[],asOf)),period,window:{start_on:startOn,end_on_exclusive:endOn},limits:{budgets:100,recurring_plans:100,occurrences:500,spending_intents:100,use_cycles:100},as_of:asOf};
     },
   };
 }

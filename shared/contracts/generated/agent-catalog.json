@@ -1,5 +1,5 @@
 {
-  "catalog_revision": "cb43410c6717058ec6651f5f8145f91a863ae6949399d288aaafdc6daa11e9a3",
+  "catalog_revision": "a91adf2f57820e16a99f83281f629938d80105f810dc320b6c9f2ffa5de6963c",
   "terms": [
     {
       "id": "activity_capture",
@@ -1453,8 +1453,8 @@
         "travel.visit.write",
         "life.meal.read",
         "life.meal_plan.read",
-        "life.item.read",
         "life.project.read",
+        "life.item.read",
         "money.refund.write",
         "money.budget.write",
         "health.measurement.write",
@@ -3113,8 +3113,8 @@
         "travel.visit.write",
         "life.meal.read",
         "life.meal_plan.read",
-        "life.item.read",
         "life.project.read",
+        "life.item.read",
         "money.refund.write",
         "money.budget.write",
         "health.measurement.write",
@@ -3743,8 +3743,8 @@
         "travel.visit.write",
         "life.meal.read",
         "life.meal_plan.read",
-        "life.item.read",
         "life.project.read",
+        "life.item.read",
         "money.refund.write",
         "money.budget.write",
         "health.measurement.write",
@@ -6815,8 +6815,8 @@
         "travel.visit.write",
         "life.meal.read",
         "life.meal_plan.read",
-        "life.item.read",
         "life.project.read",
+        "life.item.read",
         "money.refund.write",
         "money.budget.write",
         "health.measurement.write",
@@ -44651,7 +44651,8 @@
       "domain": "life",
       "mode": "read",
       "possible_effects": [
-        "life.project.read"
+        "life.project.read",
+        "life.item.read"
       ],
       "scenarios": [
         "daily"
@@ -44660,6 +44661,11 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
+          "owned_item_id": {
+            "description": "仅查询当前关联此物品的事项，按最近一次可读、有效的明确来源判断。",
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{7,127}$"
+          },
           "as_of": {
             "type": "string",
             "format": "date",
@@ -44729,6 +44735,9 @@
                   "maximum": 9007199254740991
                 },
                 "more_history": {
+                  "type": "boolean"
+                },
+                "reminder_paused": {
                   "type": "boolean"
                 },
                 "remind_after_days": {
@@ -54348,6 +54357,7 @@
       "mode": "write",
       "possible_effects": [
         "life.project.write",
+        "life.project.read",
         "money.entry.read",
         "life.item.read"
       ],
@@ -54358,6 +54368,12 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
+          "expected_due_on": {
+            "description": "从提醒打卡时传入所见到期日，防止同一期重复打卡。",
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
           "event_id": {
             "type": "string",
             "pattern": "^[a-z][a-z0-9_]{7,127}$"
@@ -74969,6 +74985,77 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
+          "recurring_summary": {
+            "description": "当前全部启用计划，按币种折算已知的每月、每年固定金额，独立于所选月份和明细条数上限。",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "currency": {
+                  "type": "string",
+                  "pattern": "^[A-Z]{3}$"
+                },
+                "active_count": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "monthly_count": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "yearly_count": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "unknown_amount_count": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "other_cadence_count": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "monthly_equivalent": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^\\d+(?:\\.\\d{1,6})?$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "yearly_equivalent": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^\\d+(?:\\.\\d{1,6})?$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "currency",
+                "active_count",
+                "monthly_count",
+                "yearly_count",
+                "unknown_amount_count",
+                "other_cadence_count",
+                "monthly_equivalent",
+                "yearly_equivalent"
+              ],
+              "additionalProperties": false
+            }
+          },
           "period": {
             "type": "string",
             "pattern": "^\\d{4}-(?:0[1-9]|1[0-2])$"
@@ -81050,6 +81137,15 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
+          "view": {
+            "description": "按卡片时区筛选，临期包含今天至第 30 天仍可用的卡。",
+            "type": "string",
+            "enum": [
+              "active",
+              "inactive",
+              "expiring"
+            ]
+          },
           "id": {
             "type": "string",
             "pattern": "^[a-z][a-z0-9_]{7,127}$"

@@ -16,11 +16,18 @@ export async function saveIntervalEvent(database:Database,{subjectId,command,nex
   const row=result.rows[0];if(!row)throw conflict("事项已更新，请重新读取");
   return {resources:[{type:"interval_event",...row}],actualValues:{event_id:row.id,revision:row.revision}};
 }
-export async function saveIntervalOccurrence(database:Database,{subjectId,command,nextId}:Write):ReturnType<TransactionStore["executeDomainWrite"]>{
+export async function saveIntervalOccurrence(database:Database,{subjectId,command,nextId,context}:Write):ReturnType<TransactionStore["executeDomainWrite"]>{
   const v=intervalOccurrenceSchema.parse(command.input);
   const parent=await database.execute(sql`select id from interval_events where subject_id=${subjectId} and id=${v.event_id}
     and (not archived or ${Boolean(v.occurrence_id)}) for update`);
   if(!parent.rowCount)throw conflict("事项不可用");
+  // Serialize quick check-ins on the parent. Ordinary entries may still share a date.
+  if(v.expected_due_on){
+    const current=await readIntervals(database,subjectId,{
+      event_id:v.event_id,as_of:v.occurred_on!,limit:1,history_limit:1,offset:0
+    },!!context?.effects.has("money.entry.read"),!!context?.effects.has("life.item.read"));
+    if(current.events[0]?.next_due_on!==v.expected_due_on)throw conflict("提醒已变化，请刷新后再试");
+  }
   if(v.source_kind){
     const source=v.source_kind==="service_card_use"
       ?await database.execute(sql`select id from service_card_uses where subject_id=${subjectId} and id=${v.source_id} and state='active' for share`)
@@ -41,37 +48,53 @@ export async function saveIntervalOccurrence(database:Database,{subjectId,comman
 }
 
 export async function readIntervals(database:Database,subjectId:string,v:IntervalQuery,canReadCards:boolean,canReadItems:boolean,occurrenceId?:string){
+  const sourceJoins=sql`
+      left join service_card_uses u on ${canReadCards} and o.source_kind='service_card_use' and u.id=o.source_id and u.subject_id=o.subject_id and u.state='active'
+      left join service_cards c on c.id=u.card_id
+      left join owned_item_events i on ${canReadItems} and o.source_kind='owned_item_event' and i.id=o.source_id and i.subject_id=o.subject_id`;
+  // Match the last live source before paging. Manual entries only change the due date.
+  const itemFilter=v.owned_item_id?sql`and id in (
+    select event_id from (
+      select distinct on (o.event_id) o.event_id,i.owned_item_id
+      from interval_occurrences o ${sourceJoins}
+      where o.subject_id=${subjectId} and not o.voided and o.source_kind is not null
+        and coalesce(u.occurred_on,i.occurred_on)<=${v.as_of}::date
+      order by o.event_id,coalesce(u.occurred_on,i.occurred_on) desc,o.id desc
+    ) latest where owned_item_id=${v.owned_item_id}
+  )`:sql``;
   const defs=await database.execute<{id:string;archived:boolean;remind_after_days:number|null}>(sql`select id,name,archived,revision,remind_after_days from interval_events where subject_id=${subjectId}
+    ${itemFilter}
     ${v.reminders_only?sql`and not archived and remind_after_days is not null`:sql` `}
     ${v.event_id?sql`and id=${v.event_id}`:sql` `} ${v.after_id?sql`and id>${v.after_id}`:sql` `}
     order by id limit ${v.limit+1}`);
   const events=defs.rows.slice(0,v.limit);
   if(!events.length)return {events:[],next:null};
-  const details=await database.execute<{event_id:string;id:string;total:number;next_due_on:string|null;included:boolean}>(sql`
+  const details=await database.execute<{event_id:string;id:string;total:number;reminder_paused:boolean;next_due_on:string|null;included:boolean}>(sql`
     with visible as (
       select o.id,o.event_id,o.note,o.source_kind,o.source_id,o.revision,
         coalesce(o.occurred_on,u.occurred_on,i.occurred_on) effective_on,coalesce(c.time_zone,o.time_zone) time_zone,
         oi.ownership_state item_ownership_state,
         to_char(o.occurred_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') occurred_at
       from interval_occurrences o
-      left join service_card_uses u on ${canReadCards} and o.source_kind='service_card_use' and u.id=o.source_id and u.subject_id=o.subject_id and u.state='active'
-      left join service_cards c on c.id=u.card_id
-      left join owned_item_events i on ${canReadItems} and o.source_kind='owned_item_event' and i.id=o.source_id and i.subject_id=o.subject_id
+      ${sourceJoins}
       left join owned_items oi on oi.id=i.owned_item_id and oi.subject_id=i.subject_id
       where o.subject_id=${subjectId} and o.event_id in (${sql.join(events.map(e=>sql`${e.id}`),sql`,`)}) and not o.voided
     ), ranked as (
       select *,effective_on-lag(effective_on) over(partition by event_id order by effective_on,id) interval_days,
+        -- Manual check-ins advance the date without replacing the last visible explicit source.
+        first_value(item_ownership_state) over(partition by event_id order by (source_kind is null),effective_on desc,id desc) linked_state,
         row_number() over(partition by event_id order by effective_on desc,id desc) seq,count(*) over(partition by event_id)::int total
       from visible where effective_on<=${v.as_of}::date
     ), page as (
       select *,${occurrenceId ? sql`id=${occurrenceId}` : sql`seq>${v.offset} and seq<=${v.offset+v.history_limit}`} included from ranked
     ) select p.id,event_id,note,p.revision,source_kind,source_id,occurred_at,time_zone,effective_on::text occurred_on,
-      included,case when seq=1 and not e.archived and coalesce(item_ownership_state,'owned')='owned' and effective_on+e.remind_after_days<=date '9999-12-31'
+      included,(e.remind_after_days is not null and coalesce(linked_state,'owned')<>'owned') reminder_paused,
+      case when seq=1 and not e.archived and coalesce(linked_state,'owned')='owned' and effective_on+e.remind_after_days<=date '9999-12-31'
         then (effective_on+e.remind_after_days)::text end next_due_on,
       interval_days,${v.as_of}::date-effective_on days_ago,total from page p join interval_events e on e.id=p.event_id
       where seq=1 or included order by event_id,seq`);
   return {events:events.map(e=>{const found=details.rows.filter(r=>r.event_id===e.id);
-    const history=found.filter(row=>row.included).map(({event_id,total,next_due_on,included,...r})=>r);
-    return {...e,next_due_on:found[0]?.next_due_on??null,history,more_history:(found[0]?.total??0)>v.offset+history.length};
+    const history=found.filter(row=>row.included).map(({event_id,total,next_due_on,reminder_paused,included,...r})=>r);
+    return {...e,reminder_paused:found[0]?.reminder_paused??false,next_due_on:found[0]?.next_due_on??null,history,more_history:(found[0]?.total??0)>v.offset+history.length};
   }),next:defs.rows.length>events.length?events.at(-1)!.id:null};
 }

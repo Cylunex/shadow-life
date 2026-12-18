@@ -405,9 +405,76 @@ await withOfflinePostgres(async url=>{
     await page.getByRole('button',{name:'下载原件',exact:true}).click();
     assert.equal((await downloading).suggestedFilename(),'合成 PDF.pdf');
     assert.deepEqual(previewRequests,[]);
-    for(const [tab,section,name] of [['plan','meals','food'],['record','items','items'],['plan','budget','money']]){await navigate(tab,section);if(name==='money')await page.getByLabel('查看月份').fill('2026-10');await page.locator(name==='food'?'.attention-toolbar':name==='items'?'.owned-item-list':'.money-planning .plan-grid').waitFor();await screenshot(`${name}-narrow`);}
+    for(const [tab,section,name] of [['plan','meals','food'],['record','items','items'],['plan','budget','money']]){await navigate(tab,section);if(name==='money')await page.getByLabel('查看月份').fill('2026-10');await page.locator(name==='food'?'.attention-toolbar':name==='items'?'.owned-item-list':'.money-planning [aria-label="所选月份预算"]').waitFor();await screenshot(`${name}-narrow`);}
+    const rule='FREQ=MONTHLY;INTERVAL=3;BYMONTHDAY=-1';
+    await run('money.set_recurring_plan',{title:'季度订阅',amount:'69.00',currency:'CNY',cadence:'monthly',next_due_on:'2026-10-31',recurrence_rule:rule,local_time:'09:15',category:'学习'});
+    await navigate('plan','budget');
+    await page.getByLabel('查看月份').fill('2026-10');
+    const quarterly=page.locator('.money-planning li').filter({hasText:'季度订阅'});
+    await quarterly.getByText(/每 3 个月/).waitFor();
+    await quarterly.getByRole('button',{name:'暂停'}).click();
+    await quarterly.getByRole('button',{name:'恢复'}).click();
+    await quarterly.getByRole('button',{name:'暂停'}).waitFor();
+    await quarterly.getByRole('button',{name:'编辑'}).click();
+    await page.getByLabel('事项名称',{exact:true}).fill('季付订阅');
+    await page.getByRole('button',{name:'保存周期事项'}).click();
+    await page.getByText('季付订阅',{exact:true}).waitFor();
+    const editedPlan=(await queries.moneyPlanning(ctx,'2026-10')).recurring_plans.find(p=>p.title==='季付订阅');
+    assert.equal(editedPlan.recurrence_rule,rule);assert.equal(editedPlan.local_time,'09:15:00');
+    assert.equal(editedPlan.category,'学习');assert.equal(editedPlan.revision,4);
+    await page.getByText(/当前全部启用计划/).waitFor();
+    console.log('PASS custom recurring rule, amount and schedule survive pause, resume and rename');
+
+    for(const days of [30,31])await run('money.save_service_card',{name:`到期测试${days}`,total_units:5,started_on:offset(-1),expires_on:offset(days),time_zone:'Asia/Shanghai'});
+    await navigate('plan','cards');
+    await page.getByLabel('状态筛选').selectOption('expiring');
+    await page.getByText('到期测试30').waitFor();
+    assert.equal(await page.getByText('到期测试31').count(),0);
+    await page.getByText(/剩 30 天到期/).waitFor();
+
+    const reminder=await run('life.save_interval_event',{name:'合成滤芯',remind_after_days:5});
+    const event_id=reminder.actual_values.event_id;
+    await run('life.record_occurrence',{event_id,occurred_on:offset(-6),time_zone:'Asia/Shanghai'});
+    await page.goto(`${origin}?tab=today`);
+    const reminderList=page.getByRole('region',{name:'间隔提醒'});
+    await reminderList.getByText(/已逾期 1 天/).waitFor();
+    await reminderList.getByRole('button',{name:'今天做了'}).click();
+    await reminderList.getByText(/已记录「合成滤芯」/).waitFor();
+    assert.equal((await queries.intervalEvents(ctx,{event_id,as_of:date})).events[0].next_due_on,offset(5));
+    console.log('PASS expiring cards and home reminder check-in');
+
+    await navigate('record','items');
+    const moneyBeforeRepair=(await pool.query('select count(*)::int n from money_entries')).rows[0].n;
+    const headphones=page.locator('.owned-item-list li').filter({hasText:'合成耳机'});
+    await headphones.getByRole('button',{name:'编辑'}).click();
+    for(const i of ['063','062']){
+      await page.getByRole('button',{name:'添加关联资料'}).click();
+      await page.getByLabel('资料用途').selectOption('repair');
+      await page.getByRole('option',{name:new RegExp('分页资料 '+i)}).click();
+    }
+    await page.getByRole('button',{name:'保存物品'}).click();
+    await headphones.getByText(/2 份资料/).waitFor();
+    await headphones.getByRole('button',{name:'合成耳机',exact:true}).click();
+    await headphones.getByRole('button',{name:'记录事件'}).click();
+    await page.getByRole('combobox',{name:'事件',exact:true}).selectOption('repair');
+    await page.getByRole('option',{name:/123\.45/}).click();
+    await page.getByLabel('说明',{exact:true}).fill('更换耳罩');
+    await page.getByRole('button',{name:'保存事件'}).click();
+    await page.getByText('维护与维修支出',{exact:true}).waitFor();
+    await page.getByText('123.45 CNY',{exact:true}).waitFor();
+    assert.equal((await pool.query('select count(*)::int n from money_entries')).rows[0].n,moneyBeforeRepair);
+    const repaired=(await queries.ownedItems(ctx,{query:'合成耳机'})).items[0];
+    assert.equal(repaired.documents.length,2);
+    const maintenance=await run('life.save_interval_event',{name:'定期换耳罩',remind_after_days:90});
+    await run('life.record_occurrence',{event_id:maintenance.actual_values.event_id,time_zone:'Asia/Shanghai',source_kind:'owned_item_event',source_id:repaired.events[0].id});
+    await page.reload();
+    const linkedMaintenance=page.getByRole('region',{name:'关联维护提醒'});
+    await linkedMaintenance.getByText('定期换耳罩').waitFor();
+    await linkedMaintenance.getByText(/还有 90 天/).waitFor();
+    assert.equal(await linkedMaintenance.getByRole('button',{name:'今天做了'}).count(),0);
+    console.log('PASS multiple repair documents, related reminder and original expense without double booking');
     const itinerary=renderOfflineItinerary({trip:{title:'合成离线旅行',starts_on:'2026-10-22',ends_on:'2026-10-23',time_zone:'Asia/Shanghai'},day_plans:[],segments:[{origin:'出发点',destination:'目的地',mode:'rail',starts_at:'2026-10-21T08:00:00Z',ends_at:'2026-10-21T10:00:00Z'}],reservations:[{title:'两晚住宿',reservation_type:'hotel',state:'confirmed',starts_at:'2026-10-21T06:00:00Z',ends_at:'2026-10-23T04:00:00Z',origin:null,destination:null,confirmation_code:'EXAMPLE'}],visits:[]},{id:'list_export',trip_id:'trip_export',revision:1,items:[{id:'check_export',title:'证件',state:'packed',note:null}]});
     await writeFile(`${output}/travel-offline.html`,itinerary);await page.setContent(itinerary);await context.setOffline(true);await page.getByText('☑ 证件（已备好）',{exact:true}).waitFor();await screenshot('travel-narrow');await page.setViewportSize({width:1440,height:1000});await screenshot('travel-desktop');console.log('PASS standalone itinerary stays readable without network');
-    assert.deepEqual(errors,[]);assert.deepEqual(external,[]);await writeFile(`${output}/result.json`,JSON.stringify({passed:true,cases:['expiry and stock correction','canteen quick-entry serving and manual weight','backdated canteen and recipe meals in the selected diary','multi-food catalog meal and partial serving','item deadline and location filters','gross budget and revision','occurrence evidence preservation','unknown recurring amount','plan panel routes','overdue bill opens its original month','payment method capture and correction','week navigation and template meal','meal intake correction and void','server timeline filter and back navigation','65-row pagination and retry','query binding and search race','reader response race and automatic reading position','desktop and 390px layouts','standalone offline itinerary'],pageErrors:errors,externalRequests:external},null,2));console.log(`Browser artifacts: ${output}`);
+    assert.deepEqual(errors,[]);assert.deepEqual(external,[]);await writeFile(`${output}/result.json`,JSON.stringify({passed:true,cases:['custom plan pause/resume/edit','card expiry search','home check-in','repair documents, costs and reminder','expiry and stock correction','canteen quick-entry serving and manual weight','backdated canteen and recipe meals in the selected diary','multi-food catalog meal and partial serving','item deadline and location filters','gross budget and revision','occurrence evidence preservation','unknown recurring amount','plan panel routes','overdue bill opens its original month','payment method capture and correction','week navigation and template meal','meal intake correction and void','server timeline filter and back navigation','65-row pagination and retry','query binding and search race','reader response race and automatic reading position','desktop and 390px layouts','standalone offline itinerary'],pageErrors:errors,externalRequests:external},null,2));console.log(`Browser artifacts: ${output}`);
   }catch(error){if(debugPage){await debugPage.screenshot({path:`${output}/failure.png`,fullPage:true}).catch(()=>{});await writeFile(`${output}/failure.html`,await debugPage.content()).catch(()=>{});console.log(`Failure artifacts: ${output}`);}throw error;}finally{await web?.close();await unitOfWork.close();}
 });

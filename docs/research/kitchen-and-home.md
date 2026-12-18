@@ -69,22 +69,47 @@
 | 健康与个人 | [Fasten Health](https://github.com/fastenhealth/fasten-onprem#readme) | 个人/家庭体检报告与医疗文档时间线归档 | 体检与医疗文档通过资料库原件保存并与健康记录互链，不默认进入公共看板。 |
 | 健康与个人 | [Monica](https://github.com/monicahq/monica#readme) | 记录亲友往来、纪念日与礼物备忘 | 重要纪念日可由每年周期事项承接，送礼记录关联真实购买与物品赠予事件，暂不单建重型 CRM。 |
 
-## 本轮已落地的跨领域优化
+## 从持有、使用到维护
 
-基于上述非厨房项目参考，本轮直接落地了五项不破坏现有合同、跨端共享的设计与实现优化：
+### 物品详情与维护记录
 
-1. **退役物品自动停用关联维护提醒（OpenMaintenance）**：[interval-events.ts](../../server/database/src/interval-events.ts) 在计算 `next_due_on` 时关联检查 `owned_items.ownership_state`。当最新一次维护关联的物品已退货、赠予、处置或遗失时，自动停止后续提醒（`next_due_on = null`），同时完整保留历史维护记录；若后续恢复持有（`restore`），提醒自动恢复。Web、CLI、Android 与 Losna 共享同一查询口径。
-2. **首页间隔提醒逾期展示与一键打卡（Donetick / IntelliKeep）**：[IntervalEvents.tsx](../../client/web/src/IntervalEvents.tsx) 与 [main.tsx](../../client/web/src/main.tsx) 在首页「间隔提醒」中明确区分「今天到期」与「已逾期 N 天」，并在有写入权限时提供一键「今天做了」按钮，直接经共同 Executor 写入 `life.record_occurrence` 后刷新列表。
-3. **周期事项固定支出汇总与直接编辑/启停（Wallos / Actual Budget）**：[MoneyPlanningPanel.tsx](../../client/web/src/MoneyPlanningPanel.tsx) 与 [household-helpers.ts](../../client/web/src/household-helpers.ts) 新增按币种聚合的进行中周期固定支出汇总（基于整数 `BigInt` 微单位计算月均/年计，未知金额与其他频率单独计数、不把未知当作零元），并补齐已有周期事项的编辑、暂停与恢复操作。
-4. **物品事件中文化与完整资料关联（HomeBox / micasa）**：[OwnedItemsPanel.tsx](../../client/web/src/OwnedItemsPanel.tsx) 将维护/售后事件类型统一显示为中文标签，并在物品编辑器补齐保修资料与维修资料关联入口。
-5. **次卡状态筛选与 30 天临期提示**：[ServiceCardsPanel.tsx](../../client/web/src/ServiceCardsPanel.tsx) 增加「全部 / 仅看可使用 / 已用完或过期关闭」筛选，并为 30 天内到期的有效次卡展示临期倒计时。
+参考 HomeBox、micasa 和 LubeLogger，[物品详情](../../client/web/src/OwnedItemsPanel.tsx)把每次维修的情况、原始付款和下一次保养放在一起。
 
-对应回归验证：[interval-events.test.ts](../../server/database/test/interval-events.test.ts)（退役停用提醒与恢复持有）、[household-helpers.test.ts](../../client/web/test/household-helpers.test.ts)（日历逾期差值、次卡临期与多币种周期汇总）。
+- 购买凭证、说明书、保修和维修资料可以分别关联多份，合计最多 20 份。只在点击「添加关联资料」后读取候选。每份资料固定到所选版本，修改位置、期限或名称时不重写资料关联。
+- 维护、维修可以选用已有的已确认支出，不新增账目。详情按币种列出关联支出原额，同一物品多次关联同一笔只计一次。作废或改成收入后不再计入，退款不冲减。多个物品共用同一付款时，各物品会分别显示原额，不能将物品小计直接相加当作总账。
+- 未关联费用或无权读取时不显示金额。维护说明和原有历史仍可查看。物品详情同时列出绑定的维护提醒，包括下次日期、逾期或暂停状态。
+
+### 提醒的归属与打卡
+
+参考 OpenMaintenance、Donetick 和 IntelliKeep，[间隔记录查询](../../server/database/src/interval-events.ts)分别回答「上次做了什么」和「当前给哪件物品提醒」。
+
+- 上次日期取截至查询日最新的有效记录。关联对象由最近一条可读、有效的明确来源决定。手工打卡只推进日期，新的物品事件或次卡核销可以替换来源。作废的核销和未来记录不参与判断。
+- 退货、赠予、处置或遗失暂停提醒，恢复持有后重新按上次实际日期计算。例如 10 月 1 日关联保养，5 日手动再做一次，10 日处置，提醒暂停。恢复持有后按 5 日加 30 天计算，下次为 11 月 4 日。
+- [首页及详情](../../client/web/src/IntervalEvents.tsx)只对到期事项提供「今天做了」。提交 `expected_due_on` 后，服务端锁定事项并重新核对到期日，两台设备同时操作也只登记一次。普通手工记录允许同日多次。按物品查询额外要求物品读取权限。
+
+### 周期计划与固定支出
+
+参考 Wallos 与 Actual Budget，[周期计划](../../client/web/src/MoneyPlanningPanel.tsx)区分三种用途。
+
+| 查看内容 | 计算范围 |
+| --- | --- |
+| 当前固定支出估算 | 所有启用计划，独立于所选月份与明细分页。按币种分组，年计为月付合计乘 12 再加年付合计。月均为年计除以 12。 |
+| 当月安排 | 下次日期或原定期次落在所选月份的计划。延后日期、跳过或已处理状态单列。 |
+| 实际支出 | 以账本确认的付款为准。新建、暂停、恢复计划和处理期次都不会记账。 |
+
+[服务端汇总](../../server/kernel/src/recurrence.ts)复用排期规则解析，以百万分之一为单位合计，最后再舍入。未知金额单列，已知金额的季付、隔年、周付等归入其他频率。估算不预测跳期或缺失日期。旧服务未提供汇总时，Web 明示仅覆盖当月已加载计划。
+
+改名、改金额、暂停与恢复保留原有间隔、月末规则、锚点、时区和当地时刻。若需要更改后续节奏，在编辑时选择重新排期。结束时填写真实结束日。当前写入合同只接受人民币，其他币种保留只读展示。
+
+### 次卡与到期日
+
+[次卡查询](../../server/database/src/service-cards.ts)先按卡片时区、有效核销次数和状态筛选，再分页。全部、可使用、30 天内到期、已用完或过期关闭共用同一查询。临期含到期当天和第 30 天，余额耗尽或关闭的卡不进入临期列表。Web 与 Android 根据返回的 `as_of` 和卡片时区展示剩余天数。
+
+相关回归覆盖[提醒归属和并发](../../server/database/test/interval-events.test.ts)、[跨月汇总和维修费用权限](../../server/database/test/planning-and-reading.test.ts)、[次卡分页](../../server/database/test/service-cards.test.ts)、[金额精度](../../server/kernel/test/planning-health.test.ts)与[浏览器操作](../../scripts/test-daily-workspaces-offline.mjs)。
 
 ## 后续优先顺序
 
-1. **物品详情聚合维修费用与保养记录。** 参考 HomeBox 与 LubeLogger/micasa，在物品详情直接汇总关联维护/维修事件的真实付款（按币种分组），并展示绑定的间隔提醒状态。
-2. **资料库标签筛选与常用文档快捷入口。** 参考 Readeck 与 Paperless-ngx，在资料页支持按标签和资料日期区间筛选，方便快速定位发票、合同、体检报告与说明书。
-3. **旅行消费汇总与 GPX 轨迹指标。** 参考 TREK 与 Wanderer，在旅程内按币种汇总关联支出，并为已导入 GPX 展示里程/点位摘要（仍不自动生成到访）。
-4. **今晚做什么与食谱按实扣减。** 从当天有效餐单和未过期批次汇总缺口与待核对项；参考 [Yuvomi 的食谱扣减](https://github.com/ulsklyc/yuvomi/blob/main/server/services/pantry-take.js) 做逐批按实扣减与精确撤销。
-5. **缺口估价与预算联动。** 用[可比历史单价](review-prices-search-2026-12-12.md)估算采购缺口，保留门店、币种和日期，未知金额不当零元，不自动写账。
+1. **资料库标签筛选与常用文档快捷入口。** 参考 Readeck 与 Paperless-ngx，在资料页支持按标签和资料日期区间筛选，方便快速定位发票、合同、体检报告与说明书。
+2. **旅行消费汇总与 GPX 轨迹指标。** 参考 TREK 与 Wanderer，在旅程内按币种汇总关联支出，并为已导入 GPX 展示里程/点位摘要（仍不自动生成到访）。
+3. **今晚做什么与食谱按实扣减。** 从当天有效餐单和未过期批次汇总缺口与待核对项；参考 [Yuvomi 的食谱扣减](https://github.com/ulsklyc/yuvomi/blob/main/server/services/pantry-take.js) 做逐批按实扣减与精确撤销。
+4. **缺口估价与预算联动。** 用[可比历史单价](review-prices-search-2026-12-12.md)估算采购缺口，保留门店、币种和日期，未知金额不当零元，不自动写账。

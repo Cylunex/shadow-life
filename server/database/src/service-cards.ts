@@ -63,26 +63,35 @@ export async function writeServiceCard(database:Database,{subjectId,command,next
 }
 
 export async function readServiceCards(database:Database,subjectId:string,input:ServiceCardsInput,useId?:string){
+  const asOf=new Date().toISOString();
+  const active=sql`state='active' and used_units<total_units and (expires_on is null or expires_on>=today)`;
+  const filter=input.view==="active"?active:input.view==="inactive"?sql`not (${active})`:
+    input.view==="expiring"?sql`${active} and expires_on between today and today+30`:sql`true`;
   const result=await database.execute<CardRow&{used_units:number;uses:unknown[];next_uses_before_id:string|null}>(sql`
+    with balances as (
+      select card.*,(${asOf}::timestamptz at time zone card.time_zone)::date today,
+        (select coalesce(sum(units),0)::int from service_card_uses where card_id=card.id and state='active') used_units
+      from service_cards card where card.subject_id=${subjectId}
+      and (${input.id??null}::text is null or card.id=${input.id??null})
+      and (${input.purchase_record_id??null}::text is null or card.purchase_record_id=${input.purchase_record_id??null})
+      and (${input.after_id??null}::text is null or card.id>${input.after_id??null})
+      and (${input.query??null}::text is null or strpos(lower(card.name||' '||coalesce(card.merchant_name,'')),lower(${input.query??null}))>0)
+    ), page as (
+      select * from balances where ${filter} order by id limit ${input.limit+1}
+    )
     select card.id,card.name,card.merchant_name,card.purchase_record_id,card.total_units,card.unit_label,card.started_on::text,card.expires_on::text,card.time_zone,card.state,card.note,card.revision,
-      (now() at time zone card.time_zone)::date::text today,
-      (select coalesce(sum(units),0)::int from service_card_uses where card_id=card.id and state='active') used_units,
+      card.today::text,card.used_units,
       coalesce((select jsonb_agg(jsonb_build_object('id',u.id,'occurred_on',u.occurred_on::text,'units',u.units,'state',u.state,'note',u.note,'revision',u.revision) order by u.occurred_on desc,u.id desc) from (
         select * from service_card_uses u where u.card_id=card.id and ${input.id!==undefined}
           ${useId ? sql`and u.id=${useId}` : sql` `}
           and (${input.uses_before_id??null}::text is null or (u.occurred_on,u.id)<(select occurred_on,id from service_card_uses where id=${input.uses_before_id??null} and card_id=card.id))
         order by occurred_on desc,id desc limit 101
       ) u),'[]'::jsonb) uses
-    from service_cards card where card.subject_id=${subjectId}
-      and (${input.id??null}::text is null or card.id=${input.id??null})
-      and (${input.purchase_record_id??null}::text is null or card.purchase_record_id=${input.purchase_record_id??null})
-      and (${input.after_id??null}::text is null or card.id>${input.after_id??null})
-      and (${input.query??null}::text is null or strpos(lower(card.name||' '||coalesce(card.merchant_name,'')),lower(${input.query??null}))>0)
-    order by card.id limit ${input.limit+1}`);
+    from page card order by card.id`);
   const more=result.rows.length>input.limit,rows=result.rows.slice(0,input.limit);
   const items=rows.map(({today,uses,...row})=>{
     const page=uses.slice(0,100) as Array<{id:string}>;
     return{...row,...serviceCardBalance(row,row.used_units,today),uses:page,next_uses_before_id:uses.length>100?page.at(-1)!.id:null};
   });
-  return{items,next_after_id:more?items.at(-1)!.id:null,as_of:new Date().toISOString()};
+  return{items,next_after_id:more?items.at(-1)!.id:null,as_of:asOf};
 }

@@ -1,3 +1,5 @@
+import {quantityMicros} from "./consumable-usage.js";
+
 export type RecurrenceCadence = "daily" | "weekly" | "monthly" | "yearly" | "interval";
 export type MissingDatePolicy = "skip" | "last_day";
 
@@ -94,4 +96,35 @@ export function nextRecurrenceDate(input: { recurrenceRule: string; currentDueOn
     }
   }
   throw new Error(`Unable to materialize recurrence after ${input.currentDueOn}`);
+}
+
+export type RecurringCostGroup={
+  currency:string;recurrence_rule:string;active_count:number;known_count:number;amount:string|null;
+};
+
+// Only single-month and single-year rules have a fixed cost in this projection.
+// Sum in millionths and round once per currency, after annualizing all plans.
+export function recurringCosts(groups:readonly RecurringCostGroup[]){
+  const bucket=()=>({active_count:0,monthly_count:0,yearly_count:0,other_cadence_count:0,unknown_amount_count:0,annual:0n});
+  const totals=new Map<string,ReturnType<typeof bucket>>();
+  for(const group of groups){
+    const total=totals.get(group.currency)??bucket();
+    totals.set(group.currency,total);
+    total.active_count+=group.active_count;
+    total.unknown_amount_count+=group.active_count-group.known_count;
+    if(group.amount===null)continue;
+    const rule=parseRecurrenceRule(group.recurrence_rule);
+    if(rule.interval!==1||(rule.frequency!=="MONTHLY"&&rule.frequency!=="YEARLY")){
+      total.other_cadence_count+=group.known_count;
+      continue;
+    }
+    const monthly=rule.frequency==="MONTHLY";
+    total[monthly?"monthly_count":"yearly_count"]+=group.known_count;
+    total.annual+=quantityMicros(group.amount)*(monthly?12n:1n);
+  }
+  const decimal=(amount:bigint)=>`${amount/1_000_000n}.${String(amount%1_000_000n).padStart(6,"0")}`;
+  return [...totals].sort(([a],[b])=>a.localeCompare(b)).map(([currency,{annual,...counts}])=>{
+    const fixed=counts.monthly_count+counts.yearly_count>0;
+    return {currency,...counts,monthly_equivalent:fixed?decimal((annual+6n)/12n):null,yearly_equivalent:fixed?decimal(annual):null};
+  });
 }

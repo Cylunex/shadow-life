@@ -35,7 +35,7 @@ export function IntervalEvents({headers,execute,capabilities}:{headers:HeadersIn
     const ctrl=new AbortController(),params=new URLSearchParams({as_of:today,event_id:selected,offset:String(offset),history_limit:"20"});
     void fetch(`/api/life/interval-events?${params}`,{headers,signal:ctrl.signal}).then(async response=>{
       if(!response.ok)throw new Error("发生记录读取失败");const item=intervalResultSchema.parse(await response.json()).events[0];
-      if(!ctrl.signal.aborted){setCurrent(item);setHistory(item?.history??[]);setMore(item?.more_history??false);}
+      if(!ctrl.signal.aborted){setCurrent(previous=>offset&&item&&previous?.id===item.id?{...item,history:previous.history}:item);setHistory(item?.history??[]);setMore(item?.more_history??false);}
     }).catch(e=>{if(!ctrl.signal.aborted)setError(String(e));});return ()=>ctrl.abort();
   },[open,selected,headers,revision,offset,today]);
   async function write(capability:"life.save_interval_event"|"life.record_occurrence",input:Record<string,unknown>){
@@ -64,7 +64,7 @@ export function IntervalEvents({headers,execute,capabilities}:{headers:HeadersIn
     {selected&&<section><h3>{active?.name??"事项记录"}</h3>
       {active?.history[0]&&<p>上次 {active.history[0].occurred_on} · 距今 {active.history[0].days_ago} 天</p>}
       {active&&!active.archived&&<>
-        {active.remind_after_days&&<p>{active.next_due_on?`下次提醒 ${active.next_due_on} · ${dueStatusLabel(active.next_due_on,today)}`:"记录第一次后开始提醒"}</p>}
+        {active.remind_after_days&&<p>{active.next_due_on?`下次提醒 ${active.next_due_on} · ${dueStatusLabel(active.next_due_on,today)}`:active.reminder_paused?"关联物品已不再持有，提醒已暂停":active.history.length?"暂无下次提醒":"记录第一次后开始提醒"}</p>}
         {capabilities.has("life.save_interval_event")&&<form key={active.id+active.revision} onSubmit={e=>{
           e.preventDefault();const days=new FormData(e.currentTarget).get("days");
           void write("life.save_interval_event",{event_id:selected,name:active.name,expected_revision:active.revision,remind_after_days:days?Number(days):null});
@@ -90,47 +90,57 @@ export function intervalLink(kind:"owned_item_event"|"service_card_use",id:strin
   return `?${new URLSearchParams({tab:"record",section:"timeline",occurrence_source:kind,occurrence_source_id:id})}`;
 }
 
-export function IntervalReminders({headers,day,execute,capabilities}:{headers:HeadersInit;day:string;execute?:Execute;capabilities?:ReadonlySet<string>}){
+export function IntervalReminders({headers,day,execute,capabilities,itemId}:{itemId?:string;headers:HeadersInit;day:string;execute?:Execute;capabilities?:ReadonlySet<string>}){
+  const [notice,setNotice]=useState("");
   const [due,setDue]=useState<IntervalEvent[]>([]),[error,setError]=useState(false),[actionError,setActionError]=useState(""),[busyId,setBusyId]=useState(""),[retry,setRetry]=useState(0);
   useEffect(()=>{
     const controller=new AbortController();
     setError(false);setDue([]);
     async function read(){
-      const params=new URLSearchParams({as_of:day,reminders_only:"1",limit:"50",history_limit:"1"});
+      const params=new URLSearchParams({as_of:day,reminders_only:"1",limit:"50",history_limit:"1",...(itemId?{owned_item_id:itemId}:{})});
       const found:IntervalEvent[]=[];
       const seen=new Set<string>();
       for(;;){
         const response=await fetch("/api/life/interval-events?"+params,{headers,signal:controller.signal});
         if(!response.ok)throw new Error();
         const page=intervalResultSchema.parse(await response.json());
-        found.push(...page.events.filter(item=>!item.archived&&item.next_due_on&&item.next_due_on<=day));
+        found.push(...page.events.filter(item=>!item.archived&&(itemId||item.next_due_on&&item.next_due_on<=day)));
         if(!page.next)break;
         if(seen.has(page.next))throw new Error();
         seen.add(page.next);params.set("after_id",page.next);
       }
-      if(!controller.signal.aborted)setDue(found.sort((a,b)=>a.next_due_on!.localeCompare(b.next_due_on!)));
+      if(!controller.signal.aborted)setDue(found.sort((a,b)=>(a.next_due_on??"9999-12-31").localeCompare(b.next_due_on??"9999-12-31")));
     }
     void read().catch(()=>{if(!controller.signal.aborted)setError(true);});
     return()=>controller.abort();
-  },[day,headers,retry]);
+  },[day,headers,retry,itemId]);
   async function markDoneToday(event:IntervalEvent){
-    if(!execute)return;
+    if(!execute||busyId||!event.next_due_on)return;
+    const completedOn=localDay();
+    setNotice("");
     setBusyId(event.id);setActionError("");
     try{
-      const result=await execute("life.record_occurrence",{event_id:event.id,occurred_on:day,time_zone:zone},`interval:quick:${event.id}:${day}`);
-      if(result.status==="committed")setRetry(n=>n+1);
+      const result=await execute("life.record_occurrence",{event_id:event.id,occurred_on:completedOn,expected_due_on:event.next_due_on,time_zone:zone},`interval:quick:${event.id}:${event.next_due_on}`);
+      if(result.status==="committed"){
+        setDue(current=>current.filter(item=>item.id!==event.id));
+        setNotice(`已记录「${event.name}」 · ${completedOn}`);
+        setRetry(n=>n+1);
+      }
     }catch(caught){
       setActionError(caught instanceof Error?caught.message:"打卡失败");
+      setRetry(n=>n+1);
     }finally{
       setBusyId("");
     }
   }
-  if(error)return <p role="alert">间隔提醒暂时不可用。<button onClick={()=>setRetry(n=>n+1)}>重试</button></p>;
-  if(!due.length)return null;
+  if(!due.length&&!error&&!notice&&!actionError)return null;
   const canRecord=Boolean(execute&&capabilities?.has("life.record_occurrence"));
-  return <section aria-label="间隔提醒"><h3>间隔提醒 · {due.length}</h3>
+  const title=itemId?"关联维护提醒":"间隔提醒";
+  return <section aria-label={title}><h3>{title}{due.length>0?` · ${due.length}`:""}</h3>
+    {notice&&<p role="status">{notice}</p>}
+    {error&&<p role="alert">间隔提醒暂时不可用。<button onClick={()=>setRetry(n=>n+1)}>重试</button></p>}
     {actionError&&<p role="alert" className="inline-error">{actionError}</p>}
     {due.map(event=><div className="feature-result" key={event.id}><a href={"?"+new URLSearchParams({tab:"record",section:"timeline",interval_event:event.id})}>
-      <b>{event.name}</b><small>{dueStatusLabel(event.next_due_on!,day)}（{event.next_due_on}） · 上次 {event.history[0]?.occurred_on}</small>
-    </a>{canRecord&&<button type="button" className="secondary" disabled={busyId===event.id} onClick={()=>void markDoneToday(event)}>{busyId===event.id?"记录中…":"今天做了"}</button>}</div>)}</section>;
+      <b>{event.name}</b><small>{event.next_due_on?`${dueStatusLabel(event.next_due_on,day)}（${event.next_due_on}）`:event.reminder_paused?"已暂停 · 不再持有":"暂无下次提醒"} · 上次 {event.history[0]?.occurred_on}</small>
+    </a>{canRecord&&event.next_due_on&&event.next_due_on<=day&&<button type="button" className="secondary" disabled={!!busyId} onClick={()=>void markDoneToday(event)}>{busyId===event.id?"记录中…":"今天做了"}</button>}</div>)}</section>;
 }
