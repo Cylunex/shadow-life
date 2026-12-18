@@ -88,6 +88,14 @@ test("reading filters follow the current revision, bind cursors and exclude priv
   assert.equal(unread.items.find(item=>item.id===ids[0])?.library_preview?.reading_state,undefined);
   assert.equal((await queries.listDomain(context,"library",{reading_status:"completed"})).items.length,0);
   await assert.rejects(()=>queries.listDomain(context,"money",{reading_status:"active"}));
+
+  const position={item_id:ids[0],item_revision:2,state:"completed",progress:1,locator:{}};
+  await run("library.set_reading_state",position);
+  await assert.rejects(run("library.set_reading_state",{...position,item_revision:1,progress:0,state:"active"}),/更新版本的阅读进度/);
+  assert.equal((await queries.listDomain(context,"library",{reading_status:"completed"})).items[0]?.id,ids[0]);
+  await run("library.set_reading_state",{...position,state:"active",progress:0});
+  const reset=await queries.listDomain(context,"library",{reading_status:"active"});
+  assert.deepEqual(reset.items[0]?.library_preview?.reading_state,{state:"active",progress:0});
 });
 
 test("open agenda keeps real times, handles month shifts, scopes project links and skips closed work",pgOnly,async t=>{

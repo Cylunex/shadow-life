@@ -265,10 +265,27 @@ async function testPlanningLists({page,origin,pool,run,ctx,date}){
   await library.getByRole("button",{name:/合成游记/}).click();
   const slider=page.locator(".library-reader").getByRole("slider");
   assert.equal(await slider.inputValue(),"0.42");
+  await page.locator(".library-reader").getByText(/还需约 1 分钟/).waitFor();
   await slider.press("End");
+  await page.locator(".library-reader").getByText(/未保存/).waitFor();
   await page.getByRole("button",{name:"保存阅读位置"}).click();
   await library.getByText("没有匹配资料。").waitFor();
   await library.getByLabel("阅读状态").selectOption("completed");
   await library.locator("li").getByText(/已读完/).waitFor();
+  await page.getByRole("button",{name:"重设为在读 0%"}).click();
+  await library.getByText("没有匹配资料。").waitFor();
+  assert.equal(await slider.inputValue(),"0");
+  await page.getByRole("button",{name:"标记已读完"}).click();
+  await library.locator("li").getByText(/已读完/).waitFor();
+  assert.equal(await slider.inputValue(),"1");
+  const item_id=note.actual_values.library_item_id;
+  await run("library.revise",{item_id,expected_revision:1,title:"合成游记",text:"新版正文",tags:[],reason:"多端进度回归"});
+  await run("library.set_reading_state",{item_id,item_revision:2,locator:{},progress:0.7,state:"active"});
+  await page.getByRole("button",{name:"重设为在读 0%"}).click();
+  await page.locator(".library-reader").getByRole("alert").waitFor();
+  assert.equal(await slider.inputValue(),"1");
+  await page.getByRole("button",{name:"重新读取资料"}).click();
+  await page.locator(".library-reader").getByText("新版正文").waitFor();
+  assert.equal(await slider.inputValue(),"0.7");
   assert.ok(await library.evaluate(el=>el.getBoundingClientRect().right<=window.innerWidth));
 }

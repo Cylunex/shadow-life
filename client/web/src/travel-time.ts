@@ -1,3 +1,5 @@
+import {offsetDate} from "./daily-navigation.js";
+
 const dateTimeLocalPattern=/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/u;
 
 export function formatInTimeZone(value:string|Date|undefined,timeZone:string):string{
@@ -48,4 +50,14 @@ export function parseEditableTime(value:string,timeZone:string,original?:string)
   if(!local)throw new Error("请输入完整的日期和时间。");
   const minute=Date.parse(parseInTimeZone(local[1]!,timeZone));
   return new Date(minute+Math.round(Number((local[2]??"0")+(local[3]??""))*1000)).toISOString();
+}
+
+
+export function reminderPresets(now: Date, zone: string) {
+  const local=formatInTimeZone(now,zone);
+  const date=local.slice(0,10);
+  return {
+    tonight:local.slice(11)<"20:00"?date+"T20:00":null,
+    tomorrow:offsetDate(date,1)+"T09:00"
+  };
 }

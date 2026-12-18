@@ -1,8 +1,7 @@
 import {useEffect,useRef,useState,type FormEvent} from "react";
 import {notificationsResultSchema} from "@shadow/contracts";
 import type {Execute} from "./command-controller.js";
-import {formatInTimeZone,parseInTimeZone} from "./travel-time.js";
-import {offsetDate} from "./daily-navigation.js";
+import {formatInTimeZone,parseInTimeZone,reminderPresets} from "./travel-time.js";
 
 type Inbox=ReturnType<typeof notificationsResultSchema.parse>;
 type Notice=Inbox["items"][number];
@@ -26,6 +25,15 @@ export function NotificationPanel({headers,execute,capabilities}:{
   const [error,setError]=useState(""),[message,setMessage]=useState("");
   const [editing,setEditing]=useState(""),[when,setWhen]=useState("");
   const request=useRef<AbortController|null>(null);
+  const [clock,setClock]=useState(()=>new Date());
+  const presets=editing?reminderPresets(clock,zone):undefined;
+  useEffect(()=>{
+    if(!editing)return;
+    function refresh(){setClock(new Date());}
+    const timer=setTimeout(refresh,60000-Date.now()%60000);
+    document.addEventListener("visibilitychange",refresh);
+    return ()=>{clearTimeout(timer);document.removeEventListener("visibilitychange",refresh);};
+  },[editing,clock]);
   const writable=capabilities.has("notifications.update");
   const canConfigure=capabilities.has("notifications.set_preferences");
   async function load(cursor?:string,resetDraft=false){
@@ -61,12 +69,15 @@ export function NotificationPanel({headers,execute,capabilities}:{
     }catch(caught){setError(caught instanceof Error?caught.message:"通知设置失败");}
     finally{setPending(false);}
   }
-  async function update(id:string,action:"dismiss"|"snooze"|"mark_read"|"mark_unread",instant?:string){
+  async function update(id:string,action:"dismiss"|"snooze"|"mark_read"|"mark_unread",preset?:"hour"|"tonight"|"tomorrow"){
     setPending(true);setError("");setMessage("");
     try{
-      const snooze=action==="snooze"?(instant??parseInTimeZone(when,zone)):undefined;
+      const now=new Date();
+      const snooze=action!=="snooze"?undefined:preset==="hour"?new Date(now.valueOf()+3600000).toISOString()
+        :parseInTimeZone(preset?reminderPresets(now,zone)[preset]??"":when,zone);
       if(snooze&&Date.parse(snooze)<=Date.now())throw Error("请选一个未来的提醒时间。");
-      await execute("notifications.update",{notification_id:id,action,...(snooze?{snoozed_until:snooze}:{})},`notification:${id}`);
+      const result=await execute("notifications.update",{notification_id:id,action,...(snooze?{snoozed_until:snooze}:{})},`notification:${id}`);
+      if(result.status!=="committed")throw Error("尚未收到提醒更新回执");
       setEditing("");
       if(action==="mark_read"||action==="mark_unread"){
         const state=action==="mark_read"?"read":"unread";
@@ -121,13 +132,14 @@ export function NotificationPanel({headers,execute,capabilities}:{
         <button type="button" className="text-button" disabled={pending||loading} onClick={()=>void update(n.id,n.read_state==="read"?"mark_unread":"mark_read")}>{n.read_state==="unread"?"标为已读":"标为未读"}</button>
         <button type="button" className="secondary" disabled={pending||loading} aria-expanded={editing===n.id} onClick={()=>{
           setEditing(editing===n.id?"":n.id);setError("");
-          setWhen(offsetDate(formatInTimeZone(new Date(),zone).slice(0,10),1)+"T09:00");
+          const now=new Date();setClock(now);setWhen(reminderPresets(now,zone).tomorrow);
         }}>延后</button>
         <button type="button" className="text-button" disabled={pending||loading} onClick={()=>void update(n.id,"dismiss")}>忽略</button>
         {editing===n.id&&<div className="notice-snooze">
-          <button type="button" className="secondary" disabled={pending} onClick={()=>void update(n.id,"snooze",new Date(Date.now()+3600000).toISOString())}>一小时后</button>
-          {formatInTimeZone(new Date(),zone).slice(11,16)<"20:00"&&<button type="button" className="secondary" disabled={pending} onClick={()=>void update(n.id,"snooze",parseInTimeZone(formatInTimeZone(new Date(),zone).slice(0,10)+"T20:00",zone))}>今晚 20:00</button>}
-          <button type="button" className="secondary" disabled={pending} onClick={()=>void update(n.id,"snooze",parseInTimeZone(offsetDate(formatInTimeZone(new Date(),zone).slice(0,10),1)+"T09:00",zone))}>明天 09:00</button>
+          <button type="button" className="secondary" disabled={pending} onClick={()=>void update(n.id,"snooze","hour")}>一小时后</button>
+          {presets?.tonight&&<button type="button" className="secondary" disabled={pending} onClick={()=>void update(n.id,"snooze","tonight")}>今晚 20:00</button>}
+          <button type="button" className="secondary" disabled={pending} onClick={()=>void update(n.id,"snooze","tomorrow")}>明天 09:00</button>
+          <small>按设备时区 {zone}</small>
           <label>下次提醒时间<input type="datetime-local" value={when} onChange={e=>setWhen(e.target.value)}/></label>
           <button type="button" disabled={!when||pending} onClick={()=>void update(n.id,"snooze")}>按此时间提醒</button>
         </div>}

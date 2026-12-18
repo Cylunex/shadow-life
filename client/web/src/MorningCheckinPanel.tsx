@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { morningWindowResultSchema } from "@shadow/contracts";
 import type { Execute } from "./command-controller.js";
-import { formatSleepDuration, summarizeMorningWindow } from "./household-helpers.js";
+import { formatSleepDuration, morningWeeks, summarizeMorningWindow } from "./household-helpers.js";
 
 type Morning = ReturnType<typeof morningWindowResultSchema.parse>["days"][number];
 
@@ -26,14 +26,20 @@ export function MorningCheckinPanel({headers, execute, date, canWrite,onChanged}
   },[headers,end,timeZone,retry]);
   return <section className="editor-card" aria-label="睡眠与晨起感受">
     <h2>睡眠与晨起感受</h2>
-    <label>查看截至<input type="date" value={end} onChange={e=>{if(e.target.value){setDays([]);setEnd(e.target.value);setSelected(e.target.value);}}}/></label>
+    <label>查看截至<input type="date" value={end} onChange={e=>{if(e.target.value){if(e.target.value!==end)setDays([]);setEnd(e.target.value);setSelected(e.target.value);}}}/></label>
     {error&&<p role="alert">{error} <button onClick={()=>setRetry(v=>v+1)}>重试</button></p>}
     {current&&<p>{current.sleep?`主睡眠 ${formatSleepDuration(current.sleep.minutes)}`:"当天暂无睡眠记录"}</p>}
-    {summary&&(summary.sleepDays>0||summary.energyDays>0||summary.qualityDays>0)&&<small>近 {summary.totalDays} 天概览：
-      {summary.avgSleepMinutes!==null?`已记睡眠 ${summary.sleepDays} 天（均 ${formatSleepDuration(summary.avgSleepMinutes)}）`:"暂无睡眠记录"}
-      {summary.avgEnergy!==null?` · 精力均 ${summary.avgEnergy}/10（${summary.energyDays} 天）`:""}
-      {summary.avgQuality!==null?` · 睡眠质量均 ${summary.avgQuality}/10（${summary.qualityDays} 天）`:""}
-    </small>}
+    {summary&&(summary.sleepDays>0||summary.energyDays>0||summary.qualityDays>0)&&
+      <table className="morning-averages">
+        <caption>近 14 天日均值 · 括号内为记录天数</caption>
+        <thead><tr><th>时段</th><th>主睡眠</th><th>精力</th><th>质量</th></tr></thead>
+        <tbody>{[summary,...morningWeeks(days,end)].map((row,i)=>
+          <tr key={i}><th scope="row">{["14 天","近 7 天","前 7 天"][i]}</th>
+            <td>{row.avgSleepMinutes===null?"—":`${formatSleepDuration(row.avgSleepMinutes,false)} (${row.sleepDays})`}</td>
+            <td>{row.avgEnergy===null?"—":`${row.avgEnergy} (${row.energyDays})`}</td>
+            <td>{row.avgQuality===null?"—":`${row.avgQuality} (${row.qualityDays})`}</td>
+          </tr>)}</tbody>
+      </table>}
     <details><summary>近 14 天对照</summary>
     <ul>{days.map(row=><li key={row.wake_date}><button type="button" aria-pressed={selected===row.wake_date} onClick={()=>setSelected(row.wake_date)}>
       {row.wake_date} · {row.sleep?`主睡眠 ${formatSleepDuration(row.sleep.minutes)}`:"无睡眠记录"} · {row.checkin?`精力 ${row.checkin.energy_level??"—"}/10 · 睡眠质量 ${row.checkin.sleep_quality??"—"}/10`:"未填晨评"}

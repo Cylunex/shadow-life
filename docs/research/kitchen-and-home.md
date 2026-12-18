@@ -1,6 +1,6 @@
 # 从餐单到实际入库，以及家庭管理项目的取舍
 
-以 [Yuvomi 的采购和库存](https://github.com/ulsklyc/yuvomi/blob/main/docs/SPEC.md#pantry-pantry-v1550) 为起点，首轮查了 16 个公开项目的项目说明，随后补充调研了 22 个覆盖物品资产、订阅账单、周期家务、旅行轨迹、个人资料库与健康管理的公开项目。下面按用户要做的事情对照。外部项目仅作交互参考，未引入代码、服务或运行依赖，也未逐个安装试用。
+以 [Yuvomi 的采购和库存](https://github.com/ulsklyc/yuvomi/blob/main/docs/SPEC.md#pantry-pantry-v1550) 为起点，首轮查了 16 个公开项目的项目说明，随后调研了 22 个覆盖物品资产、订阅账单、周期家务、旅行轨迹、个人资料库与健康管理的公开项目。晨评、项目、阅读和提醒又分两轮补充了 9 个和 6 个参考项目。下面按用户要做的事情对照。外部项目仅作交互参考，未引入代码、服务或运行依赖，也未逐个安装试用。
 
 ## 已实现的采购流程
 
@@ -43,7 +43,7 @@
 
 ## 扩展参考项目（厨房以外的生活领域）
 
-为避免设计过度集中在厨房采购，补充调研了 22 个面向物品资产、周期账单、日常维护、旅行、个人资料库与健康的公开项目：
+下表按使用场景汇总各轮参考项目。最后一列记录 Life 自己的产品选择。
 
 | 领域 | 项目 | 观察到的做法 | Life 的取舍 |
 | --- | --- | --- | --- |
@@ -68,9 +68,13 @@
 | 健康与个人 | [MedTimer](https://github.com/Futsch1/medTimer#readme) | 灵活间隔提醒、依从性历史与余量跟踪 | 周期服药或补充剂可复用间隔提醒与消耗品周期，避免另建平行提醒体系。 |
 | 健康与个人 | [Fasten Health](https://github.com/fastenhealth/fasten-onprem#readme) | 个人/家庭体检报告与医疗文档时间线归档 | 体检与医疗文档通过资料库原件保存并与健康记录互链，不默认进入公共看板。 |
 | 健康与个人 | [Monica](https://github.com/monicahq/monica#readme) | 记录亲友往来、纪念日与礼物备忘 | 重要纪念日可由每年周期事项承接，送礼记录关联真实购买与物品赠予事件，暂不单建重型 CRM。 |
-| 晨评与睡眠 | [Sleep Tracker](https://github.com/ga-142/sleep-tracker#readme) / [JournalOS](https://github.com/regisfreyd/journalos#readme) / [Nightlio](https://github.com/shirsakm/nightlio#readme) | 按多日窗口汇总睡眠时长、精力与主观感受，以小时和分钟呈现睡眠趋势 | [睡眠与晨起感受](../../client/web/src/MorningCheckinPanel.tsx)补齐近 14 天概览（仅统计有记录的天数，缺测不当零值）与「小时 + 分钟」可读时长。 |
-| 项目与行动 | [Tududi](https://github.com/chrisvel/tududi#readme) / [Super Productivity](https://github.com/johannesjo/super-productivity#readme) / [Planka](https://github.com/planka-board/planka#readme) | 项目卡片直出里程碑、清晰逾期天数、按项目快捷添加行动及提醒多档快速延后 | [生活项目](../../client/web/src/LifeProjectPanel.tsx)直接展示里程碑状态与到期倒计时、行动逾期天数与「添加到此项目」入口；[提醒与静默](../../client/web/src/NotificationPanel.tsx)补充「今晚 20:00 / 明天 09:00」快捷延后。 |
-| 阅读与资料 | [Wallabag](https://github.com/wallabag/wallabag#readme) / [Omnivore](https://github.com/omnivore-app/omnivore#readme) / [Calibre-Web](https://github.com/janeczku/calibre-web#readme) | 阅读页提供正文篇幅与预计阅读时长提示，支持一键标为已读完或重设进度 | [资料库阅读器](../../client/web/src/LibraryPanel.tsx)显示中英文字词数与预计阅读分钟数，并在进度滑块旁提供一键「标记已读完 / 重设为在读 0%」。 |
+| 晨评与睡眠 | [Sleep Tracker](https://github.com/ga-142/sleep-tracker) / [JournalOS](https://github.com/djaiss/journalOS) / [Nightlio](https://github.com/shirsakm/nightlio) | 睡眠日记、多项每日记录和简短情绪日志 | 主睡眠与晨起评分按起床日对照，可只填其中一项。 |
+| 项目与行动 | [Tududi](https://github.com/chrisvel/tududi) / [Super Productivity](https://github.com/super-productivity/super-productivity) / [PLANKA](https://github.com/plankanban/planka) | 用项目、每日计划和看板组织任务 | 直接在项目内查看里程碑，添加下一步行动。 |
+| 阅读与资料 | [Wallabag](https://github.com/wallabag/wallabag) / [Omnivore](https://github.com/omnivore-app/omnivore) / [Calibre-Web](https://github.com/janeczku/calibre-web) | 收藏、分类、稍后阅读与电子书阅读 | 保留资料原件，正文支持标为读完、重设进度。 |
+| 记录对照 | [Loop Habit Tracker](https://github.com/iSoron/uhabits) / [Track & Graph](https://github.com/SamAmco/track-and-graph) | 按时间查看历史统计与个人数据图表 | 同屏列出近 7 天与前 7 天，显示每个指标的记录天数。 |
+| 项目进度 | [Nextcloud Tasks](https://github.com/nextcloud/tasks) | 任务状态、截止日期和子任务 | 里程碑和行动分别计算完成数，已取消项从分母排除。 |
+| 提醒 | [Taskfern](https://github.com/riyadmondol2006/Taskfern) | 提供相对时长和次日提醒操作 | 保留一小时后与自选时间，给今晚和明早明确的本地时刻。 |
+| 阅读估时 | [reading-time 的分词实现](https://github.com/ngryman/reading-time/blob/master/src/reading-time.ts) / [KOReader 的阅读统计](https://github.com/koreader/koreader/blob/master/plugins/statistics.koplugin/main.lua) | 前者识别中日韩文字，后者按实际阅读页数与用时计算平均值 | Life 只用正文和已保存进度估算，未采集停留时间。 |
 
 ## 从持有、使用到维护
 
@@ -138,11 +142,24 @@ Web 与 Android 在餐单内提供「今晚做什么」。`life.kitchen_day` 按
 
 ## 晨评、项目、阅读与提醒的交互优化
 
-结合 Sleep Tracker、JournalOS、Tududi、Super Productivity、Wallabag 与 Omnivore 的日常交互模式，在不改动共享合同和数据库结构的前提下，继续优化了四项高频日常体验：
+### 看过去两周的晨起状态
 
-- **睡眠与晨起感受**（[MorningCheckinPanel.tsx](../../client/web/src/MorningCheckinPanel.tsx)）：以「小时 + 分钟（总分钟）」显示主睡眠时长，并在近 14 天列表上方汇总已记录天数的平均睡眠、平均精力与平均睡眠质量；未记录日期不计入分母、不当零值。
-- **生活项目与里程碑**（[LifeProjectPanel.tsx](../../client/web/src/LifeProjectPanel.tsx)）：在项目卡片直接呈现里程碑状态与到期提示（计划中里程碑显示剩余或逾期天数），开放行动统一显示精确逾期天数，并在进行中项目上提供「＋ 添加到此项目」直达入口。
-- **资料库阅读器**（[LibraryPanel.tsx](../../client/web/src/LibraryPanel.tsx)）：对正文估算字词数与预计阅读分钟数，并在阅读进度条旁提供一键「标记已读完 / 重设为在读 0%」，继续经 `library.set_reading_state` 写入当前修订进度。
-- **提醒快捷延后**（[NotificationPanel.tsx](../../client/web/src/NotificationPanel.tsx)）：在原有「一小时后」与自定义时间基础上，补充「今晚 20:00」（当地 20 点前显示）与「明天 09:00」快捷按钮，按用户当地时区转换后提交 `notifications.update`。
+[晨评](../../client/web/src/MorningCheckinPanel.tsx)和 Android「晨起恢复」按所选时区的起床日统计。以截至日为第 0 天，近 7 天为第 0 至 6 天，前 7 天为第 7 至 13 天。两周平均直接汇总有效记录。例如近 7 天只有一次精力 0 分，前 7 天两次分别为 6 和 9 分，两周平均是 5.0 分。睡眠时长、精力和睡眠质量分别统计，空白和只写备注的日期不会拉低评分。
 
-相关纯逻辑单测见 [household-helpers.test.ts](../../client/web/test/household-helpers.test.ts)。
+### 在当前项目添加行动
+
+[生活项目](../../client/web/src/LifeProjectPanel.tsx)按未取消的里程碑、行动分别显示进度。待完成项按日历日计算期限，完成或取消后只保留原日期。Web 在进行中项目点「添加到此项目」，表单会选中该项目并聚焦「下一步」。只有行动写权限时也能使用。Android 的项目详情和编辑页都显示到期提示。
+
+### 估算还要读多久
+
+[阅读器](../../client/web/src/LibraryPanel.tsx)按每分钟 350 个中日韩文字、200 个其他语种单词估算，词内允许撇号与连接符。两种速度都是界面默认值。先按未取整的总时长乘以未读比例，再向上取整为分钟。正文为空或只有标点时隐藏估算。只有当前修订已保存的进度参与剩余时间计算。
+
+`library.set_reading_state` 仍只保存一条最近位置。重设为在读 0% 后仍属于「在读」。保存失败时保留原状态，可重新读取。服务端在写入时比较修订号，防止旧设备的延迟写入覆盖新修订的进度。同一修订仍能回退或重读，按最后一次成功写入为准。
+
+### 延后提醒
+
+[提醒与静默](../../client/web/src/NotificationPanel.tsx)及 Android 收件箱支持「今晚 20:00」和「明天 09:00」。按设备时区计算，20 点整起隐藏今晚选项。次日九点按当地日历换算，跨夏令时仍保持上午九点。「一小时后」始终增加 60 分钟。快捷操作只改收件箱提醒，原事项日期不变。
+
+### 验证入口
+
+[日期与估时单测](../../client/web/test/household-helpers.test.ts)、[阅读版本冲突](../../server/database/test/planning-and-reading.test.ts)和浏览器用例覆盖[晨评](../../scripts/test-wellness-offline.mjs)、[阅读进度](../../scripts/test-daily-accuracy-offline.mjs)、[项目权限和提醒](../../scripts/test-personal-records-offline.mjs)。Android 对应 Shadow App 的 `LifeDailyInteractionTest`。本轮沿用原有接口和数据表。

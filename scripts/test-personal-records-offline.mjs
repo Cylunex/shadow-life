@@ -198,6 +198,12 @@ await withOfflinePostgres(async url=>{
     await button(inbox,'加载更多提醒').click();
     await button(inbox,'重试').click();
     await inbox.locator('li').nth(20).waitFor();
+    // The previous date rollover fixture uses a fixed historic clock.
+    await page.clock.setFixedTime(new Date());
+    await button(inbox,'延后').first().click();
+    const targetTime=await inbox.getByLabel('下次提醒时间').inputValue();
+    await button(inbox,'明天 09:00').click();
+    await inbox.getByText('提醒已延后至 '+targetTime.replace('T',' ')+'。').waitFor();
 
     await pool.query(`insert into life_projects(id,subject_id,title,goal,state)
       select 'project_retry_'||n,$1,'重试项目'||n,'核对进度','active' from generate_series(1,21) n`,[context.subjectId]);
@@ -213,6 +219,25 @@ await withOfflinePostgres(async url=>{
     await button(projects,'加载更多项目').click();
     await button(projects,'重新读取项目').click();
     await projects.locator('.project-list>li').nth(20).waitFor();
+    const project=projects.locator('.project-list>li').nth(20);
+    const selected=await project.locator('.project-title b').innerText();
+    await button(project,'＋ 添加到此项目').click();
+    await projects.locator('input:focus').waitFor();
+    assert.equal(await projects.locator('.review-range select option:checked').innerText(),selected);
+    await projects.getByLabel('下一步').fill('确定回程车次');
+    await button(projects,'添加行动').click();
+    await projects.getByLabel('搜索项目').fill('确定回程车次');
+    await projects.locator('.project-title').getByText(selected,{exact:true}).waitFor();
+    await projects.locator('.action-list').getByText('确定回程车次').waitFor();
+    await page.route('**/api/capabilities',async route=>{
+      const response=await route.fetch(),body=await response.json();
+      body.capabilities=body.capabilities.filter(item=>item.name!=='life.save_project');
+      await route.fulfill({response,json:body});
+    });
+    await page.reload();
+    await button(projects,'＋ 添加到此项目').first().click();
+    await projects.getByLabel('下一步').waitFor();
+    assert.equal(await button(projects,'编辑').count(),0);
     assert.deepEqual(errors,[]);console.log('个人记录 Web 验证通过 · 跨时区记录、翻页选择、退款分配、容器二维码、旅行小记、购买补录、复盘、旧账单链接、项目和提醒重试');
   }finally{await web?.close();await unitOfWork.close();}
 });

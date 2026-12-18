@@ -138,12 +138,13 @@ export function maintenanceCosts(events:ReadonlyArray<ItemCost>){
   return [...totals.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([currency,amount])=>({currency,amount:formatMicros(amount)}));
 }
 
-export function formatSleepDuration(minutes: number): string {
+export function formatSleepDuration(minutes: number, showTotal=true): string {
   const safe = Math.max(0, Math.round(minutes));
   if (safe < 60) return `${safe} 分钟`;
   const hours = Math.floor(safe / 60);
   const rem = safe % 60;
-  return rem === 0 ? `${hours} 小时（${safe} 分钟）` : `${hours} 小时 ${rem} 分钟（${safe} 分钟）`;
+  const label=rem===0?`${hours} 小时`:`${hours} 小时 ${rem} 分钟`;
+  return showTotal?`${label}（${safe} 分钟）`:label;
 }
 
 export type MorningDayLike = {
@@ -191,13 +192,33 @@ export function summarizeMorningWindow(days: ReadonlyArray<MorningDayLike>): Mor
   };
 }
 
-export function estimateReadingSummary(text: string | null | undefined): { units: number; minutes: number; label: string } | null {
-  const trimmed = text?.trim();
-  if (!trimmed) return null;
-  const cjk = (trimmed.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu) ?? []).length;
-  const words = (trimmed.replace(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu, " ").match(/[A-Za-z0-9_'-]+/gu) ?? []).length;
-  const units = cjk + words;
-  if (units === 0) return null;
-  const minutes = Math.max(1, Math.round(units / 350));
-  return { units, minutes, label: `约 ${units.toLocaleString("zh-CN")} 字词 · 预计 ${minutes} 分钟` };
+// Treat one CJK character as a unit. Elsewhere keep apostrophes and hyphens inside words only.
+const ideograph = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu;
+const word = /[\p{L}\p{N}][\p{L}\p{N}\p{M}]*(?:['’_-][\p{L}\p{N}][\p{L}\p{N}\p{M}]*)*/gu;
+
+export function estimateReadingSummary(text: string | null | undefined) {
+  if (!text) return null;
+  let cjk = 0;
+  const rest = text.replace(ideograph, () => { cjk++; return " "; });
+  const units = cjk + (rest.match(word)?.length ?? 0);
+  if (!units) return null;
+  // Keep the unrounded duration for the remaining-time calculation.
+  const duration = (cjk * 4 + (units - cjk) * 7) / 1400;
+  const minutes = Math.ceil(duration);
+  return { units, minutes, duration, label: `约 ${units.toLocaleString("zh-CN")} 字词 · 预计 ${minutes} 分钟` };
+}
+
+export function readingTimeLeft(duration: number, progress: number) {
+  if (progress <= 0 || progress >= 1) return "";
+  return ` · 还需约 ${Math.max(1,Math.ceil(duration * (1 - progress) - 1e-9))} 分钟`;
+}
+
+export function morningWeeks(days: ReadonlyArray<MorningDayLike & {wake_date:string}>, end:string) {
+  function week(first:number) {
+    return summarizeMorningWindow(days.filter(row=>{
+      const age=calendarDayDiff(row.wake_date,end);
+      return age!==null&&age>=first&&age<first+7;
+    }));
+  }
+  return [week(0),week(7)] as const;
 }

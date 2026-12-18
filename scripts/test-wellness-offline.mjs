@@ -67,6 +67,9 @@ await withOfflinePostgres(async url=>{
     await morning.getByLabel('备注').fill('保存期间补写的内容');
     release.resolve();
     await morning.getByText(/首次填写于/).waitFor();
+    const averages=morning.getByRole('table');
+    await averages.getByRole('row').filter({hasText:'近 7 天'}).getByText('0.0 (1)').waitFor();
+    await averages.getByRole('row').filter({hasText:'前 7 天'}).waitFor();
     assert.equal(await morning.getByLabel('精力（0–10）').inputValue(),'0');
     assert.equal(await morning.getByLabel('备注').inputValue(),'保存期间补写的内容');
     await morning.getByLabel('备注').fill('保留我的更正');

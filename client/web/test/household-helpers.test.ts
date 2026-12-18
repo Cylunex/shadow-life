@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { maintenanceCosts, calendarDayDiff, cardExpiryNotice, dueStatusLabel, estimateReadingSummary, formatSleepDuration, summarizeMorningWindow, summarizeRecurringPlans } from "../src/household-helpers.js";
+import { reminderPresets, parseInTimeZone } from "../src/travel-time.js";
+import { morningWeeks, readingTimeLeft, maintenanceCosts, calendarDayDiff, cardExpiryNotice, dueStatusLabel, estimateReadingSummary, formatSleepDuration, summarizeMorningWindow, summarizeRecurringPlans } from "../src/household-helpers.js";
 
 test("calendarDayDiff and dueStatusLabel handle overdue, due today, and upcoming dates", () => {
   assert.equal(calendarDayDiff("2026-12-10", "2026-12-10"), 0);
@@ -116,4 +117,34 @@ test("estimateReadingSummary estimates CJK and Latin reading length", () => {
   assert.ok(long);
   assert.equal(long.units, 1050);
   assert.equal(long.minutes, 3);
+});
+
+test("morning weeks use wake dates and keep zero scores separate from missing values",()=>{
+  const row=(wake_date:string,energy_level:number|null)=>({wake_date,sleep:null,checkin:{energy_level,sleep_quality:null}});
+  const [recent,prior]=morningWeeks([row("2026-12-26",8),row("2027-01-02",0),row("2026-12-27",null),
+    row("2026-12-20",6),row("2026-12-19",2),row("2027-01-03",2)],"2027-01-02");
+  assert.equal(recent.avgEnergy,"0.0");
+  assert.equal(recent.energyDays,1);
+  assert.equal(prior.avgEnergy,"7.0");
+  assert.equal(prior.avgQuality,null);
+});
+
+test("reading time weights scripts, ignores punctuation and rounds only after applying progress",()=>{
+  assert.equal(estimateReadingSummary("— --- ___ '' 。。。"),null);
+  assert.equal(estimateReadingSummary("François 中文 Санкт-Петербург don't")?.units,5);
+  const mixed=estimateReadingSummary("字".repeat(175)+" word".repeat(100));
+  assert.equal(mixed?.minutes,1);
+  assert.equal(estimateReadingSummary("word ".repeat(201))?.minutes,2);
+  assert.equal(readingTimeLeft(10,.7)," · 还需约 3 分钟");
+  assert.equal(readingTimeLeft(1.2,.2)," · 还需约 1 分钟");
+  assert.equal(readingTimeLeft(10,1),"");
+});
+
+test("snooze shortcuts expire at 20:00 and use the next local day even across DST",()=>{
+  const zone="America/New_York";
+  const before=reminderPresets(new Date("2026-03-08T00:59:59Z"),zone);
+  assert.equal(before.tonight,"2026-03-07T20:00");
+  assert.equal(parseInTimeZone(before.tomorrow,zone),"2026-03-08T13:00:00.000Z");
+  assert.equal(reminderPresets(new Date("2026-03-08T01:00Z"),zone).tonight,null);
+  assert.equal(reminderPresets(new Date("2026-12-31T15:59Z"),"Asia/Shanghai").tomorrow,"2027-01-01T09:00");
 });

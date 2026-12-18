@@ -1179,3 +1179,7 @@ html,body {background:#000;}
 .kitchen-day details form { display:grid; gap:.75rem; padding:.8rem 0 0; border:none; background:none; box-shadow:none; }
 .kitchen-day details label { display:grid; gap:.4rem; }
 .kitchen-day details input { width:100%; min-width:0; }
+
+.morning-averages { width:100%; border-collapse:collapse; font-size:.84rem; font-variant-numeric:tabular-nums; }
+.morning-averages caption { text-align:left; color:var(--muted); padding-bottom:.35rem; }
+.morning-averages :is(th,td) { padding:.4rem .15rem; text-align:left; border-bottom:1px solid var(--line); }
