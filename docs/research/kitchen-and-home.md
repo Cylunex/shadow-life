@@ -68,6 +68,9 @@
 | 健康与个人 | [MedTimer](https://github.com/Futsch1/medTimer#readme) | 灵活间隔提醒、依从性历史与余量跟踪 | 周期服药或补充剂可复用间隔提醒与消耗品周期，避免另建平行提醒体系。 |
 | 健康与个人 | [Fasten Health](https://github.com/fastenhealth/fasten-onprem#readme) | 个人/家庭体检报告与医疗文档时间线归档 | 体检与医疗文档通过资料库原件保存并与健康记录互链，不默认进入公共看板。 |
 | 健康与个人 | [Monica](https://github.com/monicahq/monica#readme) | 记录亲友往来、纪念日与礼物备忘 | 重要纪念日可由每年周期事项承接，送礼记录关联真实购买与物品赠予事件，暂不单建重型 CRM。 |
+| 晨评与睡眠 | [Sleep Tracker](https://github.com/ga-142/sleep-tracker#readme) / [JournalOS](https://github.com/regisfreyd/journalos#readme) / [Nightlio](https://github.com/shirsakm/nightlio#readme) | 按多日窗口汇总睡眠时长、精力与主观感受，以小时和分钟呈现睡眠趋势 | [睡眠与晨起感受](../../client/web/src/MorningCheckinPanel.tsx)补齐近 14 天概览（仅统计有记录的天数，缺测不当零值）与「小时 + 分钟」可读时长。 |
+| 项目与行动 | [Tududi](https://github.com/chrisvel/tududi#readme) / [Super Productivity](https://github.com/johannesjo/super-productivity#readme) / [Planka](https://github.com/planka-board/planka#readme) | 项目卡片直出里程碑、清晰逾期天数、按项目快捷添加行动及提醒多档快速延后 | [生活项目](../../client/web/src/LifeProjectPanel.tsx)直接展示里程碑状态与到期倒计时、行动逾期天数与「添加到此项目」入口；[提醒与静默](../../client/web/src/NotificationPanel.tsx)补充「今晚 20:00 / 明天 09:00」快捷延后。 |
+| 阅读与资料 | [Wallabag](https://github.com/wallabag/wallabag#readme) / [Omnivore](https://github.com/omnivore-app/omnivore#readme) / [Calibre-Web](https://github.com/janeczku/calibre-web#readme) | 阅读页提供正文篇幅与预计阅读时长提示，支持一键标为已读完或重设进度 | [资料库阅读器](../../client/web/src/LibraryPanel.tsx)显示中英文字词数与预计阅读分钟数，并在进度滑块旁提供一键「标记已读完 / 重设为在读 0%」。 |
 
 ## 从持有、使用到维护
 
@@ -132,3 +135,14 @@ Web 与 Android 在餐单内提供「今晚做什么」。`life.kitchen_day` 按
 在 0085 之后应用[迁移 0086](../../server/database/migrations/0086_recipe_stock.sql)。[回滚](../../server/database/migrations/down/0086_recipe_stock.sql)会删除扣减记录与修订关联，保留当前库存数量，已扣用量将无法通过记录撤销。
 
 [数据库用例](../../server/database/test/household-day.test.ts)与[浏览器流程](../../scripts/test-daily-workspaces-offline.mjs)覆盖上述功能。Android 的 LifeKitchenDayTest 覆盖实际用量与估算展示。
+
+## 晨评、项目、阅读与提醒的交互优化
+
+结合 Sleep Tracker、JournalOS、Tududi、Super Productivity、Wallabag 与 Omnivore 的日常交互模式，在不改动共享合同和数据库结构的前提下，继续优化了四项高频日常体验：
+
+- **睡眠与晨起感受**（[MorningCheckinPanel.tsx](../../client/web/src/MorningCheckinPanel.tsx)）：以「小时 + 分钟（总分钟）」显示主睡眠时长，并在近 14 天列表上方汇总已记录天数的平均睡眠、平均精力与平均睡眠质量；未记录日期不计入分母、不当零值。
+- **生活项目与里程碑**（[LifeProjectPanel.tsx](../../client/web/src/LifeProjectPanel.tsx)）：在项目卡片直接呈现里程碑状态与到期提示（计划中里程碑显示剩余或逾期天数），开放行动统一显示精确逾期天数，并在进行中项目上提供「＋ 添加到此项目」直达入口。
+- **资料库阅读器**（[LibraryPanel.tsx](../../client/web/src/LibraryPanel.tsx)）：对正文估算字词数与预计阅读分钟数，并在阅读进度条旁提供一键「标记已读完 / 重设为在读 0%」，继续经 `library.set_reading_state` 写入当前修订进度。
+- **提醒快捷延后**（[NotificationPanel.tsx](../../client/web/src/NotificationPanel.tsx)）：在原有「一小时后」与自定义时间基础上，补充「今晚 20:00」（当地 20 点前显示）与「明天 09:00」快捷按钮，按用户当地时区转换后提交 `notifications.update`。
+
+相关纯逻辑单测见 [household-helpers.test.ts](../../client/web/test/household-helpers.test.ts)。

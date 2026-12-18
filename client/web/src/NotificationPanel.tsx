@@ -126,6 +126,8 @@ export function NotificationPanel({headers,execute,capabilities}:{
         <button type="button" className="text-button" disabled={pending||loading} onClick={()=>void update(n.id,"dismiss")}>忽略</button>
         {editing===n.id&&<div className="notice-snooze">
           <button type="button" className="secondary" disabled={pending} onClick={()=>void update(n.id,"snooze",new Date(Date.now()+3600000).toISOString())}>一小时后</button>
+          {formatInTimeZone(new Date(),zone).slice(11,16)<"20:00"&&<button type="button" className="secondary" disabled={pending} onClick={()=>void update(n.id,"snooze",parseInTimeZone(formatInTimeZone(new Date(),zone).slice(0,10)+"T20:00",zone))}>今晚 20:00</button>}
+          <button type="button" className="secondary" disabled={pending} onClick={()=>void update(n.id,"snooze",parseInTimeZone(offsetDate(formatInTimeZone(new Date(),zone).slice(0,10),1)+"T09:00",zone))}>明天 09:00</button>
           <label>下次提醒时间<input type="datetime-local" value={when} onChange={e=>setWhen(e.target.value)}/></label>
           <button type="button" disabled={!when||pending} onClick={()=>void update(n.id,"snooze")}>按此时间提醒</button>
         </div>}

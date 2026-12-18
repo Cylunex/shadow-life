@@ -137,3 +137,67 @@ export function maintenanceCosts(events:ReadonlyArray<ItemCost>){
   }
   return [...totals.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([currency,amount])=>({currency,amount:formatMicros(amount)}));
 }
+
+export function formatSleepDuration(minutes: number): string {
+  const safe = Math.max(0, Math.round(minutes));
+  if (safe < 60) return `${safe} 分钟`;
+  const hours = Math.floor(safe / 60);
+  const rem = safe % 60;
+  return rem === 0 ? `${hours} 小时（${safe} 分钟）` : `${hours} 小时 ${rem} 分钟（${safe} 分钟）`;
+}
+
+export type MorningDayLike = {
+  sleep: { minutes: number } | null;
+  checkin: { energy_level: number | null; sleep_quality: number | null } | null;
+};
+
+export type MorningWindowSummary = {
+  totalDays: number;
+  sleepDays: number;
+  avgSleepMinutes: number | null;
+  energyDays: number;
+  avgEnergy: string | null;
+  qualityDays: number;
+  avgQuality: string | null;
+};
+
+/** Summarizes a morning window over recorded days only; missing days are never treated as zero. */
+export function summarizeMorningWindow(days: ReadonlyArray<MorningDayLike>): MorningWindowSummary {
+  let sleepDays = 0, sleepSum = 0;
+  let energyDays = 0, energySum = 0;
+  let qualityDays = 0, qualitySum = 0;
+  for (const row of days) {
+    if (row.sleep && Number.isFinite(row.sleep.minutes)) {
+      sleepDays += 1;
+      sleepSum += row.sleep.minutes;
+    }
+    if (row.checkin?.energy_level !== null && row.checkin?.energy_level !== undefined) {
+      energyDays += 1;
+      energySum += row.checkin.energy_level;
+    }
+    if (row.checkin?.sleep_quality !== null && row.checkin?.sleep_quality !== undefined) {
+      qualityDays += 1;
+      qualitySum += row.checkin.sleep_quality;
+    }
+  }
+  return {
+    totalDays: days.length,
+    sleepDays,
+    avgSleepMinutes: sleepDays > 0 ? Math.round(sleepSum / sleepDays) : null,
+    energyDays,
+    avgEnergy: energyDays > 0 ? (energySum / energyDays).toFixed(1) : null,
+    qualityDays,
+    avgQuality: qualityDays > 0 ? (qualitySum / qualityDays).toFixed(1) : null
+  };
+}
+
+export function estimateReadingSummary(text: string | null | undefined): { units: number; minutes: number; label: string } | null {
+  const trimmed = text?.trim();
+  if (!trimmed) return null;
+  const cjk = (trimmed.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu) ?? []).length;
+  const words = (trimmed.replace(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu, " ").match(/[A-Za-z0-9_'-]+/gu) ?? []).length;
+  const units = cjk + words;
+  if (units === 0) return null;
+  const minutes = Math.max(1, Math.round(units / 350));
+  return { units, minutes, label: `约 ${units.toLocaleString("zh-CN")} 字词 · 预计 ${minutes} 分钟` };
+}
