@@ -36,3 +36,26 @@ test("interval history uses visible live sources, calendar days and stable repla
   assert.equal(await due(),undefined);
   assert.deepEqual((await queries.intervalEvents({...context,subjectId:"subject_other_interval"},{as_of:"2026-10-15"})).events,[]);
 });
+
+test("retired owned item stops linked interval reminders while keeping history",pgOnly,async t=>{
+  const {run,queries,context}=await reviewFixture(t);
+  const time_zone="Asia/Shanghai";
+  const item=await run("life.save_owned_item",{name:"空气净化器",ownership_state:"owned"});
+  const item_id=String(item.actual_values.owned_item_id);
+  const maintenance=await run("life.record_owned_item_event",{owned_item_id:item_id,expected_revision:1,event_kind:"maintenance",occurred_on:"2026-10-01",note:"更换 HEPA 滤网"});
+  const interval=await run("life.save_interval_event",{name:"净化器换滤网",remind_after_days:30});
+  const event_id=String(interval.actual_values.event_id);
+  await run("life.record_occurrence",{event_id,time_zone,source_kind:"owned_item_event",source_id:String(maintenance.actual_values.event_id)});
+  const read=async()=>(await queries.intervalEvents(context,{event_id,as_of:"2026-10-15"})).events[0]!;
+  assert.equal((await read()).next_due_on,"2026-10-31");
+  assert.equal((await read()).history.length,1);
+  // Retiring the owned item stops future reminders while preserving past maintenance history.
+  await run("life.record_owned_item_event",{owned_item_id:item_id,expected_revision:2,event_kind:"dispose",occurred_on:"2026-10-10",note:"旧机回收"});
+  const retired=await read();
+  assert.equal(retired.next_due_on,null);
+  assert.equal(retired.history.length,1);
+  assert.equal(retired.history[0]!.occurred_on,"2026-10-01");
+  // Restoring ownership resumes the reminder schedule automatically.
+  await run("life.record_owned_item_event",{owned_item_id:item_id,expected_revision:3,event_kind:"restore",occurred_on:"2026-10-12",note:"保留作备用机"});
+  assert.equal((await read()).next_due_on,"2026-10-31");
+});

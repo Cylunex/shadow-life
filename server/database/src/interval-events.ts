@@ -51,11 +51,13 @@ export async function readIntervals(database:Database,subjectId:string,v:Interva
     with visible as (
       select o.id,o.event_id,o.note,o.source_kind,o.source_id,o.revision,
         coalesce(o.occurred_on,u.occurred_on,i.occurred_on) effective_on,coalesce(c.time_zone,o.time_zone) time_zone,
+        oi.ownership_state item_ownership_state,
         to_char(o.occurred_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') occurred_at
       from interval_occurrences o
       left join service_card_uses u on ${canReadCards} and o.source_kind='service_card_use' and u.id=o.source_id and u.subject_id=o.subject_id and u.state='active'
       left join service_cards c on c.id=u.card_id
       left join owned_item_events i on ${canReadItems} and o.source_kind='owned_item_event' and i.id=o.source_id and i.subject_id=o.subject_id
+      left join owned_items oi on oi.id=i.owned_item_id and oi.subject_id=i.subject_id
       where o.subject_id=${subjectId} and o.event_id in (${sql.join(events.map(e=>sql`${e.id}`),sql`,`)}) and not o.voided
     ), ranked as (
       select *,effective_on-lag(effective_on) over(partition by event_id order by effective_on,id) interval_days,
@@ -64,7 +66,7 @@ export async function readIntervals(database:Database,subjectId:string,v:Interva
     ), page as (
       select *,${occurrenceId ? sql`id=${occurrenceId}` : sql`seq>${v.offset} and seq<=${v.offset+v.history_limit}`} included from ranked
     ) select p.id,event_id,note,p.revision,source_kind,source_id,occurred_at,time_zone,effective_on::text occurred_on,
-      included,case when seq=1 and not e.archived and effective_on+e.remind_after_days<=date '9999-12-31'
+      included,case when seq=1 and not e.archived and coalesce(item_ownership_state,'owned')='owned' and effective_on+e.remind_after_days<=date '9999-12-31'
         then (effective_on+e.remind_after_days)::text end next_due_on,
       interval_days,${v.as_of}::date-effective_on days_ago,total from page p join interval_events e on e.id=p.event_id
       where seq=1 or included order by event_id,seq`);

@@ -371,7 +371,7 @@ function App(){
     {readError&&<aside className="error">{readError}</aside>}
     <Suspense fallback={<p role="status">正在加载页面…</p>}>
     {tab==="today"?<TodayPage reminders={<>
-      {visible.has("life.interval_events")&&<IntervalReminders key={identityKey} headers={auth} day={today()}/>}
+      {visible.has("life.interval_events")&&<IntervalReminders key={identityKey} headers={auth} day={today()} execute={command} capabilities={visible}/>}
       {visible.has("life.planning_agenda")&&<UpcomingAgenda key={identityKey+today()} day={today()} zone={zone()} headers={auth} capabilities={visible}/>}
     </>} onRetry={()=>void load("today")} training={visible.has("health.records")?<TrainingHomeCard key={identityKey} headers={auth} date={today()} onOpen={()=>navigate("record","training")}/>:undefined} loadState={loadState} data={todayData} health={healthWorkspace} timeline={timeline} raw={data} onQuick={openCapture} onOpen={navigate} onAssistant={()=>setAssistantOpen(true)} onTravel={tripId=>navigate("plan","travel",undefined,{trip:tripId})} canRecall={visible.has("life.day")} notifications={visible.has("notifications.list")?<NotificationPanel key={identityKey} headers={auth} execute={command} capabilities={visible}/>:undefined}/>:<section className="workspace">
     {tab!=="record"&&section==="quick"&&newEntry(tab)}

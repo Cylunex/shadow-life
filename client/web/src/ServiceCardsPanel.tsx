@@ -1,4 +1,5 @@
 import { intervalLink } from "./IntervalEvents.js";
+import { cardExpiryNotice } from "./household-helpers.js";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { ServiceCard } from "@shadow/contracts";
 import type { Execute } from "./command-controller.js";
@@ -9,7 +10,7 @@ const blankCard=()=>({name:"",merchant_name:"",purchase_record_id:"",total_units
 type PurchaseOption={id:string;record_id:string|null;title:string;supporting:string|null;amount:string|null;currency:string|null};
 
 export function ServiceCardsPanel({headers,capabilities,execute}:{headers:HeadersInit;capabilities:ReadonlySet<string>;execute:Execute}){
-  const [cards,setCards]=useState<ServiceCard[]>([]),[cursor,setCursor]=useState<string|null>(null),[query,setQuery]=useState("");
+  const [cards,setCards]=useState<ServiceCard[]>([]),[cursor,setCursor]=useState<string|null>(null),[query,setQuery]=useState(""),[statusFilter,setStatusFilter]=useState<"all"|"active"|"inactive">("all");
   const [selected,setSelected]=useState<ServiceCard>(),[editing,setEditing]=useState(false),[form,setForm]=useState(blankCard);
   const [useId,setUseId]=useState<string>(),[date,setDate]=useState(localToday()),[units,setUnits]=useState("1"),[note,setNote]=useState("");
   const [purchaseQuery,setPurchaseQuery]=useState(""),[purchases,setPurchases]=useState<PurchaseOption[]>([]);
@@ -53,9 +54,9 @@ export function ServiceCardsPanel({headers,capabilities,execute}:{headers:Header
   return <section className="service-cards-panel"><div className="section-heading"><div><h2>次卡与服务权益</h2><p>管理理发卡、洗车卡、课时包，按实际使用扣次。</p></div>{capabilities.has("money.save_service_card")&&<button disabled={pending} onClick={()=>edit()}>新增次卡</button>}</div>
     {error&&<p className="error" role="alert">{error}</p>}{message&&<p className="success" role="status">{message}</p>}
     {refreshId&&<button type="button" disabled={pending} onClick={()=>void refreshSaved(refreshId)}>重新读取已保存的次卡</button>}
-    <label>查找次卡<input value={query} disabled={pending} placeholder="卡名或商家" onChange={event=>setQuery(event.target.value)}/></label>
-    <div className="record-grid">{cards.map(card=><article className="stats-card" key={card.id}><h3>{card.name}</h3><p>剩余 <strong>{card.remaining_units}</strong> / {card.total_units} {card.unit_label}</p><small>已记录使用 {card.used_units} {card.unit_label} · {statusLabel[card.balance_status]}</small>{card.expires_on&&<p>有效期至 {card.expires_on}</p>}<button className="secondary" disabled={pending} onClick={()=>{setRefreshId("");setMessage(undefined);setError(undefined);void open(card.id).catch(fail);}}>查看 / 记录使用</button></article>)}</div>
-    {loadedQuery!==query&&failedQuery!==query&&<p role="status">正在读取次卡…</p>}{loadedQuery===query&&!cards.length&&<p>还没有匹配的次卡。</p>}{cursor&&<button className="secondary" disabled={pending} onClick={()=>void load(cursor).catch(fail)}>更多次卡</button>}
+    <div className="attention-toolbar"><label>查找次卡<input value={query} disabled={pending} placeholder="卡名或商家" onChange={event=>setQuery(event.target.value)}/></label><label>状态筛选<select value={statusFilter} disabled={pending} onChange={event=>setStatusFilter(event.target.value as "all"|"active"|"inactive")}><option value="all">全部次卡</option><option value="active">仅看可使用</option><option value="inactive">已用完 / 到期 / 关闭</option></select></label></div>
+    <div className="record-grid">{cards.filter(card=>statusFilter==="all"?true:statusFilter==="active"?card.balance_status==="active":card.balance_status!=="active").map(card=>{const expiryNotice=card.balance_status==="active"?cardExpiryNotice(card.expires_on,localToday()):null;return <article className="stats-card" key={card.id}><h3>{card.name}</h3><p>剩余 <strong>{card.remaining_units}</strong> / {card.total_units} {card.unit_label}</p><small>已记录使用 {card.used_units} {card.unit_label} · {statusLabel[card.balance_status]}{expiryNotice?` · ${expiryNotice}`:""}</small>{card.expires_on&&<p>有效期至 {card.expires_on}</p>}<button className="secondary" disabled={pending} onClick={()=>{setRefreshId("");setMessage(undefined);setError(undefined);void open(card.id).catch(fail);}}>查看 / 记录使用</button></article>;})}</div>
+    {loadedQuery!==query&&failedQuery!==query&&<p role="status">正在读取次卡…</p>}{loadedQuery===query&&!cards.filter(card=>statusFilter==="all"?true:statusFilter==="active"?card.balance_status==="active":card.balance_status!=="active").length&&<p>还没有匹配的次卡。</p>}{cursor&&<button className="secondary" disabled={pending} onClick={()=>void load(cursor).catch(fail)}>更多次卡</button>}
     {editing&&<form className="compact-form" onSubmit={save}><h3>{selected?"编辑次卡":"新增次卡"}</h3>
       <label>卡名<input required value={form.name} onChange={event=>setForm({...form,name:event.target.value})}/></label><label>商家<input value={form.merchant_name} onChange={event=>setForm({...form,merchant_name:event.target.value})}/></label>
       <label>总次数<input required type="number" min="1" max="1000000" step="1" value={form.total_units} onChange={event=>setForm({...form,total_units:event.target.value})}/></label><label>单位<input required maxLength={8} value={form.unit_label} onChange={event=>setForm({...form,unit_label:event.target.value})}/></label>

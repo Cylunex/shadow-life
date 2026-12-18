@@ -1,6 +1,7 @@
 import {useEffect,useState} from "react";
 import {intervalResultSchema,type IntervalEvent} from "@shadow/contracts";
 import type {Execute} from "./command-controller.js";
+import {dueStatusLabel} from "./household-helpers.js";
 
 const zone=Intl.DateTimeFormat().resolvedOptions().timeZone;
 const localDay=()=>new Intl.DateTimeFormat("en-CA",{year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
@@ -63,7 +64,7 @@ export function IntervalEvents({headers,execute,capabilities}:{headers:HeadersIn
     {selected&&<section><h3>{active?.name??"事项记录"}</h3>
       {active?.history[0]&&<p>上次 {active.history[0].occurred_on} · 距今 {active.history[0].days_ago} 天</p>}
       {active&&!active.archived&&<>
-        {active.remind_after_days&&<p>{active.next_due_on?"下次提醒 "+active.next_due_on+(active.next_due_on<=today?" · 已到期":""):"记录第一次后开始提醒"}</p>}
+        {active.remind_after_days&&<p>{active.next_due_on?`下次提醒 ${active.next_due_on} · ${dueStatusLabel(active.next_due_on,today)}`:"记录第一次后开始提醒"}</p>}
         {capabilities.has("life.save_interval_event")&&<form key={active.id+active.revision} onSubmit={e=>{
           e.preventDefault();const days=new FormData(e.currentTarget).get("days");
           void write("life.save_interval_event",{event_id:selected,name:active.name,expected_revision:active.revision,remind_after_days:days?Number(days):null});
@@ -89,8 +90,8 @@ export function intervalLink(kind:"owned_item_event"|"service_card_use",id:strin
   return `?${new URLSearchParams({tab:"record",section:"timeline",occurrence_source:kind,occurrence_source_id:id})}`;
 }
 
-export function IntervalReminders({headers,day}:{headers:HeadersInit;day:string}){
-  const [due,setDue]=useState<IntervalEvent[]>([]),[error,setError]=useState(false),[retry,setRetry]=useState(0);
+export function IntervalReminders({headers,day,execute,capabilities}:{headers:HeadersInit;day:string;execute?:Execute;capabilities?:ReadonlySet<string>}){
+  const [due,setDue]=useState<IntervalEvent[]>([]),[error,setError]=useState(false),[actionError,setActionError]=useState(""),[busyId,setBusyId]=useState(""),[retry,setRetry]=useState(0);
   useEffect(()=>{
     const controller=new AbortController();
     setError(false);setDue([]);
@@ -112,10 +113,24 @@ export function IntervalReminders({headers,day}:{headers:HeadersInit;day:string}
     void read().catch(()=>{if(!controller.signal.aborted)setError(true);});
     return()=>controller.abort();
   },[day,headers,retry]);
+  async function markDoneToday(event:IntervalEvent){
+    if(!execute)return;
+    setBusyId(event.id);setActionError("");
+    try{
+      const result=await execute("life.record_occurrence",{event_id:event.id,occurred_on:day,time_zone:zone},`interval:quick:${event.id}:${day}`);
+      if(result.status==="committed")setRetry(n=>n+1);
+    }catch(caught){
+      setActionError(caught instanceof Error?caught.message:"打卡失败");
+    }finally{
+      setBusyId("");
+    }
+  }
   if(error)return <p role="alert">间隔提醒暂时不可用。<button onClick={()=>setRetry(n=>n+1)}>重试</button></p>;
   if(!due.length)return null;
+  const canRecord=Boolean(execute&&capabilities?.has("life.record_occurrence"));
   return <section aria-label="间隔提醒"><h3>间隔提醒 · {due.length}</h3>
-    {due.map(event=><a className="feature-result" key={event.id} href={"?"+new URLSearchParams({tab:"record",section:"timeline",interval_event:event.id})}>
-      <b>{event.name}</b><small>{event.next_due_on} 到期 · 上次 {event.history[0]?.occurred_on}</small>
-    </a>)}</section>;
+    {actionError&&<p role="alert" className="inline-error">{actionError}</p>}
+    {due.map(event=><div className="feature-result" key={event.id}><a href={"?"+new URLSearchParams({tab:"record",section:"timeline",interval_event:event.id})}>
+      <b>{event.name}</b><small>{dueStatusLabel(event.next_due_on!,day)}（{event.next_due_on}） · 上次 {event.history[0]?.occurred_on}</small>
+    </a>{canRecord&&<button type="button" className="secondary" disabled={busyId===event.id} onClick={()=>void markDoneToday(event)}>{busyId===event.id?"记录中…":"今天做了"}</button>}</div>)}</section>;
 }
