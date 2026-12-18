@@ -39,9 +39,9 @@ export function travelStore(database: Database): Pick<TransactionStore, "travelR
       from trips trip where trip.id=${id} and (trip.subject_id=${subjectId} or exists(select 1 from trip_members member where member.trip_id=trip.id and member.subject_id=${subjectId}))`);
       return result.rows[0];
     },
-    async travelWorkspace(subjectId,tripId){
+    async travelWorkspace(subjectId,tripId,includeMoney=false){
       if(tripId){const visible=await database.execute(sql`select 1 from trips trip where trip.id=${tripId} and (trip.subject_id=${subjectId} or exists(select 1 from trip_members member where member.trip_id=trip.id and member.subject_id=${subjectId}))`);if(!visible.rowCount)return undefined;}
-      const [places,maps,tripList,visits,run,tracks,dayPlans,segments,checklist,clock]=await Promise.all([
+      const [places,maps,tripList,visits,run,tracks,dayPlans,segments,checklist,clock,spending]=await Promise.all([
         database.execute(sql`select id,name,address,latitude::text,longitude::text,tags,favorite,revision,to_char(created_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') created_at from places where subject_id=${subjectId} order by favorite desc,name,id limit 200`),
         database.execute(sql`select map.id,map.title,map.description,map.state,map.revision,to_char(map.updated_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') updated_at,coalesce(jsonb_agg(jsonb_build_object('place_id',item.place_id,'position',item.position,'status',item.status,'note',item.note) order by item.position) filter(where item.place_id is not null),'[]'::jsonb) items from travel_maps map left join travel_map_items item on item.map_id=map.id where map.subject_id=${subjectId} group by map.id order by map.updated_at desc,map.id limit 100`),
         database.execute(sql`select trip.id,trip.title,trip.starts_on::text,trip.ends_on::text,trip.time_zone,trip.revision,trip.subject_id=${subjectId} is_owner,member.role,member.visibility,(select version.id from trip_plan_versions version where version.trip_id=trip.id order by version.version desc limit 1) latest_plan_version_id from trips trip left join trip_members member on member.trip_id=trip.id and member.subject_id=${subjectId} where trip.subject_id=${subjectId} or member.subject_id=${subjectId} order by trip.starts_on desc,trip.id limit 50`),
@@ -59,9 +59,18 @@ export function travelStore(database: Database): Pick<TransactionStore, "travelR
         tripId?database.execute(sql`select id,trip_id,plan_date::text,items,revision,to_char(created_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') created_at from trip_day_plans where trip_id=${tripId} order by plan_date,id`):Promise.resolve({rows:[]}),
         tripId?database.execute(sql`select id,trip_id,mode,origin,destination,case when starts_at is null then null else to_char(starts_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') end starts_at,case when ends_at is null then null else to_char(ends_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') end ends_at,distance_km::text,case when subject_id=${subjectId} then note end note,visibility,revision from trip_segments where trip_id=${tripId} and voided_at is null and (subject_id=${subjectId} or visibility='shared') order by starts_at,id limit 1000`):Promise.resolve({rows:[]}),
         tripId?database.execute(sql`select id,trip_id,items,revision from trip_checklists where trip_id=${tripId} limit 1`):Promise.resolve({rows:[]}),
-        database.execute<{as_of:string}>(sql`select to_char(clock_timestamp() at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as_of`)
+        database.execute<{as_of:string}>(sql`select to_char(clock_timestamp() at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as_of`),
+        tripId&&includeMoney?database.execute(sql`
+          with linked as (
+            select money_entry_id id from trip_money_links where trip_id=${tripId} and subject_id=${subjectId}
+            union select fare_entry_id from reservations where trip_id=${tripId} and subject_id=${subjectId} and voided_at is null
+          )
+          select e.currency,sum(e.amount)::text amount,count(*)::int entries
+          from linked join money_entries e on e.id=linked.id join consumption_records r on r.id=e.record_id
+          where e.subject_id=${subjectId} and e.entry_type='expense' and r.state='confirmed'
+          group by e.currency order by e.currency`):undefined
       ]);
-      return{places:places.rows,maps:maps.rows,trips:tripList.rows,visits:visits.rows,selected_trip_id:tripId??null,active_run:(run.rows[0] as {value?:unknown}|undefined)?.value??null,tracks:tracks.rows,day_plans:dayPlans.rows,segments:segments.rows,checklist:checklist.rows[0]??null,as_of:clock.rows[0]!.as_of};
+      return{...(spending?{trip_spending:spending.rows}:{}),places:places.rows,maps:maps.rows,trips:tripList.rows,visits:visits.rows,selected_trip_id:tripId??null,active_run:(run.rows[0] as {value?:unknown}|undefined)?.value??null,tracks:tracks.rows,day_plans:dayPlans.rows,segments:segments.rows,checklist:checklist.rows[0]??null,as_of:clock.rows[0]!.as_of};
     },
     async travelExportData(subjectId,tripId){const result=await database.execute(sql`select
       jsonb_build_object('id',trip.id,'title',trip.title,'starts_on',trip.starts_on::text,'ends_on',trip.ends_on::text,'time_zone',trip.time_zone,'note',trip.note,'revision',trip.revision) trip,

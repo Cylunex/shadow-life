@@ -21,8 +21,8 @@ export async function savePriceSpec(database:Database,{subjectId,command,nextId}
   return {resources:[{type:"purchase_price_spec",id,revision}],actualValues:{purchase_item_id:v.purchase_item_id,revision}};
 }
 
-export async function readPrices(database:Database,subject:string,v:PriceQuery){
-  const data=sql`with base as (
+export function priceSamples(subject:string){
+  return sql`with base as (
     select i.id,p.record_id,p.occurred_on,p.merchant,p.currency,i.raw_name,i.line_amount,
       coalesce(s.product,a.target_value,i.raw_name) product,
       coalesce(s.unit,case lower(i.unit) when '公斤' then 'kg' when '千克' then 'kg' when 'kg' then 'kg' when '克' then 'g' when 'g' then 'g'
@@ -47,6 +47,9 @@ export async function readPrices(database:Database,subject:string,v:PriceQuery){
     select *,case when quantity>0 and line_amount>0 and line_amount>=discount+line_refund and not coalesce(unassigned,false) then nullif(round((line_amount-discount-line_refund)/quantity,6),0) end unit_price
     from priced
   )`;
+}
+export async function readPrices(database:Database,subject:string,v:PriceQuery){
+  const data=priceSamples(subject);
   // One row per order, even if an item was split across lines. Compare only matching
   // currencies, units and price bases. A calendar day does not imply an order of purchases.
   const compare=v.product&&!v.item_id&&!v.query;

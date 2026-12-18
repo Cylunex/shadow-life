@@ -1,3 +1,4 @@
+import {formatMoneyAmount} from "./money-display.js";
 import { DestinationCard } from "./DestinationCard.js";
 import { fetchDestinations } from "./travel-destination.js";
 import { fetchConnections } from "./travel-connections.js";
@@ -93,6 +94,18 @@ export function TravelPanel({headers,capabilities,execute}:{headers:HeadersInit;
   },[showItinerary,selectedPlaces,workspace,mapScope,dayPlan,tripPlans]);
   return <section className={`travel-panel ${showTools?"show-tools":""}`}><div className="panel-heading"><div><span className="eyebrow">TRAVEL</span><h2>我的旅行</h2></div><div className="panel-actions"><label>当前旅程<select value={selectedTrip} onChange={event=>{setSelectedTrip(event.target.value);setDaySelection(undefined);setMapScope("day");setMapExpanded(false);}}><option value="">仅看地点收集</option>{workspace?.trips.map(item=><option key={item.id} value={item.id}>{item.title} · {item.starts_on}</option>)}</select></label><button type="button" className="text-button" onClick={()=>{if(showTools)editMap();else setShowTools(true);}}>{showTools?"收起工具":"地图与导入工具"}</button></div></div>{error&&<p className="inline-error">{error}</p>}
     <TravelBasicsPanel key={`basics:${selectedTrip}`} workspace={workspace} selectedTrip={selectedTrip} capabilities={capabilities} execute={execute} onChanged={()=>load(selectedTrip)}/>
+    {trip&&workspace?.selected_trip_id===trip.id&&<div className="plan-grid">
+      {workspace.trip_spending&&<article className="plan-card">
+        <h3>我的旅程支出</h3>
+        {workspace.trip_spending.map(row=><p key={row.currency}><b>{formatMoneyAmount(row.amount,row.currency)} {row.currency}</b> · {row.entries} 笔</p>)}
+        <small>{workspace.trip_spending.length?"关联付款和票价按支出原额去重，未抵扣退款。":"还没有关联的已确认支出。"}</small>
+      </article>}
+      {!!workspace.tracks.length&&<article className="plan-card"><h3>导入轨迹</h3>
+        {workspace.tracks.map(track=><p key={track.id}>{track.name} · {track.points.length} 个点
+          {track.distance_m!==undefined&&` · 约 ${track.distance_m<1000?track.distance_m+" 米":(track.distance_m/1000).toFixed(2)+" 公里"}`}</p>)}
+        <small>按轨迹点估算地表距离，不会生成到访。</small>
+      </article>}
+    </div>}
     {trip&&workspace?.selected_trip_id===trip.id&&<TravelChecklist key={trip.id} tripId={trip.id} headers={headers} trips={workspace?.trips??[]} checklist={workspace?.checklist?.trip_id===trip.id?workspace.checklist:null} canWrite={capabilities.has("travel.set_checklist")&&(trip.is_owner||trip.role==="editor")} execute={execute} onChanged={()=>load(selectedTrip)}/>}
     {trip&&detail&&selectedDate&&capabilities.has("travel.destinations")&&<DestinationCard key={trip.id+selectedDate} trip={trip.id} on={selectedDate} zone={trip.time_zone} places={workspace?.places??[]} bookings={detail.reservations} headers={headers} execute={execute} canWrite={capabilities.has("travel.save_destination")} download={saveExport}/>}
     {trip&&detail&&tripPlans.filter(day=>day.plan_date===selectedDate).map(day=><TravelConnections key={day.id} headers={headers} tripId={trip.id} zone={trip.time_zone} day={day} bookings={detail.reservations} canWrite={capabilities.has("travel.save_connection")&&(trip.is_owner||trip.role==="editor")} execute={execute}/>)}

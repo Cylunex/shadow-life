@@ -25,8 +25,16 @@ export function mapScene({places,tracks,dayPlan,allPlans}:MapInput){
     const title=[label,place.name,place.address].filter(Boolean).join(" · ");
     return {latitude:Number(place.latitude),longitude:Number(place.longitude),name:place.name,title,label};
   });
-  const paths=tracks.map(track=>sampleTrack(track.points.filter(({latitude,longitude})=>
-    Number.isFinite(latitude)&&Number.isFinite(longitude)&&Math.abs(latitude)<=90&&Math.abs(longitude)<=180))).filter(path=>path.length>1);
+  const paths=tracks.flatMap(track=>{
+    const segments:MapCoordinate[][]=[];
+    for(const point of track.points){
+      if(!segments.length||point.segment_start)segments.push([]);
+      const {latitude,longitude}=point;
+      if(Number.isFinite(latitude)&&Number.isFinite(longitude)&&Math.abs(latitude)<=90&&Math.abs(longitude)<=180)
+        segments.at(-1)!.push(point);
+    }
+    return segments.filter(path=>path.length>1).map(path=>sampleTrack(path));
+  });
   return {markers,paths,routes,labels};
 }
 

@@ -327,6 +327,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -1047,6 +1048,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -1755,6 +1757,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -2465,6 +2468,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -3139,6 +3143,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -3559,6 +3564,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -6971,6 +6977,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -7455,6 +7462,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -8127,6 +8135,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -8629,6 +8638,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -9131,6 +9141,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -9636,6 +9647,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -10042,6 +10054,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -10628,6 +10641,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -11048,6 +11062,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -11810,6 +11825,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -12210,6 +12226,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -14088,6 +14105,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -14496,6 +14514,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -15004,6 +15023,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -15422,6 +15442,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -15818,6 +15839,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -16214,6 +16236,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -16722,6 +16745,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -17186,6 +17210,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -17613,6 +17638,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -19180,6 +19206,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -19576,6 +19603,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -20214,6 +20242,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -20623,6 +20652,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -22250,6 +22280,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -22961,6 +22992,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -24433,6 +24465,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -24919,6 +24952,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -25347,6 +25381,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -25987,6 +26022,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -26407,6 +26443,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -27068,6 +27105,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -27595,6 +27633,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -28025,6 +28064,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -28699,6 +28739,926 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
+              "life.set_food_stock",
+              "life.build_shopping_list",
+              "life.update_shopping_item",
+              "money.record_foreign_entry",
+              "money.settle_foreign_entry",
+              "money.update_shared_allocation"
+            ]
+          },
+          "command_id": {
+            "type": "string",
+            "pattern": "^cmd_[A-Za-z0-9][A-Za-z0-9._:-]{7,119}$",
+            "description": "Stable intent key, e.g. cmd_meal_20260922_001. Reuse the same key and identical input after a timeout; a genuinely new intent needs a new key."
+          },
+          "execution_id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{7,127}$"
+          },
+          "status": {
+            "type": "string",
+            "const": "committed"
+          },
+          "result_kind": {
+            "type": "string",
+            "enum": [
+              "record",
+              "plan",
+              "task"
+            ]
+          },
+          "resources": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "agent_intention",
+                    "agent_task",
+                    "agent_learning",
+                    "agent_subscription",
+                    "meal",
+                    "meal_template",
+                    "food",
+                    "recipe",
+                    "personal_alias",
+                    "intake_item",
+                    "consumption_record",
+                    "purchase",
+                    "purchase_item",
+                    "money_entry",
+                    "refund",
+                    "budget",
+                    "recurring_plan",
+                    "recurring_occurrence",
+                    "spending_intent",
+                    "use_cycle",
+                    "service_card",
+                    "service_card_use",
+                    "consumable_use",
+                    "money_import_file",
+                    "money_import_batch",
+                    "money_import_candidate",
+                    "money_import_rule",
+                    "health_measurement",
+                    "health_workout_session",
+                    "health_raw",
+                    "health_sync_cursor",
+                    "health_plan",
+                    "trip",
+                    "trip_segment",
+                    "reservation",
+                    "visit",
+                    "place",
+                    "travel_map",
+                    "trip_track",
+                    "trip_day_plan",
+                    "purchase_price_spec",
+                    "amount_evidence",
+                    "interval_event",
+                    "interval_occurrence",
+                    "dish_preference",
+                    "destination_card",
+                    "workout_route",
+                    "workout_rest_day",
+                    "library_saved_filter",
+                    "trip_diary_entry",
+                    "return_case",
+                    "storage_container",
+                    "lab_observation",
+                    "symptom_episode",
+                    "recording_clip",
+                    "trip_connection",
+                    "trip_checklist",
+                    "trip_member",
+                    "trip_plan_version",
+                    "trip_run",
+                    "trip_stop_outcome",
+                    "library_item",
+                    "library_annotation",
+                    "library_derivation",
+                    "library_processing_job",
+                    "library_reading_state",
+                    "library_legacy_link",
+                    "agent_context_pack",
+                    "agent_memory",
+                    "notification_preferences",
+                    "notification",
+                    "notification_installation",
+                    "notification_delivery",
+                    "owned_item",
+                    "owned_item_event",
+                    "life_review",
+                    "life_project",
+                    "action_item",
+                    "meal_plan",
+                    "shopping_list",
+                    "shopping_list_item",
+                    "food_stock_lot",
+                    "money_fx_snapshot",
+                    "money_fx_settlement",
+                    "shared_expense_allocation",
+                    "source",
+                    "activity_capture",
+                    "thread",
+                    "run",
+                    "task"
+                  ]
+                },
+                "id": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]{7,127}$"
+                },
+                "revision": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "type",
+                "id",
+                "revision"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "actual_values": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "replayed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "protocol",
+          "capability",
+          "command_id",
+          "execution_id",
+          "status",
+          "result_kind",
+          "resources",
+          "actual_values",
+          "warnings",
+          "replayed"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "life.kitchen_day": {
+      "name": "life.kitchen_day",
+      "description": "按指定日期查看全部启用餐单、逐批建议和实际扣减。可读购买与账目时附带缺口估价和月度预算。",
+      "possible_effects": [
+        "life.meal_plan.read"
+      ],
+      "idempotency": "not-applicable",
+      "status_query": "operations.get",
+      "input_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          }
+        },
+        "required": [
+          "on"
+        ],
+        "additionalProperties": false
+      },
+      "command_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          }
+        },
+        "required": [
+          "on"
+        ],
+        "additionalProperties": false
+      },
+      "result_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "meals": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "entry_id": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]{7,127}$"
+                },
+                "plan_revision": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "title": {
+                  "type": "string"
+                },
+                "meal_type": {
+                  "type": "string"
+                },
+                "servings": {
+                  "type": "string",
+                  "pattern": "^(?:0|[1-9]\\d*)(?:\\.\\d{1,6})?$"
+                },
+                "ingredients": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "unit": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "required": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^(?:0|[1-9]\\d*)(?:\\.\\d{1,6})?$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "available": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^(?:0|[1-9]\\d*)(?:\\.\\d{1,6})?$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "missing": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^(?:0|[1-9]\\d*)(?:\\.\\d{1,6})?$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "lots": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "lot_id": {
+                              "type": "string",
+                              "pattern": "^[a-z][a-z0-9_]{7,127}$"
+                            },
+                            "revision": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "quantity": {
+                              "type": "string",
+                              "pattern": "^(?:0|[1-9]\\d*)(?:\\.\\d{1,6})?$"
+                            },
+                            "expires_on": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "date",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "suggested": {
+                              "type": "string",
+                              "pattern": "^(?:0|[1-9]\\d*)(?:\\.\\d{1,6})?$"
+                            }
+                          },
+                          "required": [
+                            "lot_id",
+                            "revision",
+                            "quantity",
+                            "expires_on",
+                            "suggested"
+                          ],
+                          "additionalProperties": false
+                        }
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "unit",
+                      "required",
+                      "available",
+                      "missing",
+                      "lots"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "entry_id",
+                "plan_revision",
+                "title",
+                "meal_type",
+                "servings",
+                "ingredients"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "needs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "unit": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "required": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^(?:0|[1-9]\\d*)(?:\\.\\d{1,6})?$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "available": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^(?:0|[1-9]\\d*)(?:\\.\\d{1,6})?$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "missing": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^(?:0|[1-9]\\d*)(?:\\.\\d{1,6})?$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "quote": {
+                  "type": "object",
+                  "properties": {
+                    "currency": {
+                      "type": "string",
+                      "pattern": "^[A-Z]{3}$"
+                    },
+                    "merchant": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "occurred_on": {
+                      "type": "string",
+                      "format": "date",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                    },
+                    "record_id": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9_]{7,127}$"
+                    },
+                    "price_basis": {
+                      "type": "string",
+                      "enum": [
+                        "listed",
+                        "paid"
+                      ]
+                    },
+                    "base_unit": {
+                      "type": "string"
+                    },
+                    "unit_price": {
+                      "type": "string",
+                      "pattern": "^(?:0|[1-9]\\d*)(?:\\.\\d{1,6})?$"
+                    },
+                    "amount": {
+                      "type": "string",
+                      "pattern": "^(?:0|[1-9]\\d*)(?:\\.\\d{1,6})?$"
+                    }
+                  },
+                  "required": [
+                    "currency",
+                    "merchant",
+                    "occurred_on",
+                    "record_id",
+                    "price_basis",
+                    "base_unit",
+                    "unit_price",
+                    "amount"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "name",
+                "unit",
+                "required",
+                "available",
+                "missing"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "estimates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "currency": {
+                  "type": "string",
+                  "pattern": "^[A-Z]{3}$"
+                },
+                "amount": {
+                  "type": "string",
+                  "pattern": "^(?:0|[1-9]\\d*)(?:\\.\\d{1,6})?$"
+                },
+                "budget": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^(?:0|[1-9]\\d*)(?:\\.\\d{1,6})?$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "spent": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^(?:0|[1-9]\\d*)(?:\\.\\d{1,6})?$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "currency",
+                "amount",
+                "budget",
+                "spent"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "takes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "take_id": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]{7,127}$"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "entry_id": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]{7,127}$"
+                },
+                "lots": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "lot_id": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9_]{7,127}$"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "quantity": {
+                        "type": "string",
+                        "pattern": "^(?:0|[1-9]\\d*)(?:\\.\\d{1,6})?$"
+                      },
+                      "unit": {
+                        "type": "string"
+                      },
+                      "expires_on": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "date",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "lot_id",
+                      "name",
+                      "quantity",
+                      "unit",
+                      "expires_on"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "take_id",
+                "title",
+                "entry_id",
+                "lots"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "on",
+          "meals",
+          "needs",
+          "takes"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "life.recipe_stock": {
+      "name": "life.recipe_stock",
+      "description": "take 按餐单食谱实际扣减，传 entry_id、on、expected_plan_revision 和 lots。undo 只传 take_id。两者均不产生摄入或付款。",
+      "possible_effects": [
+        "life.meal_plan.write",
+        "life.meal_plan.read"
+      ],
+      "idempotency": "required",
+      "status_query": "operations.get",
+      "input_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "take",
+              "undo"
+            ]
+          },
+          "entry_id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{7,127}$"
+          },
+          "on": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "expected_plan_revision": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "lots": {
+            "minItems": 1,
+            "maxItems": 200,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "lot_id": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]{7,127}$"
+                },
+                "expected_revision": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "quantity": {
+                  "type": "string",
+                  "pattern": "^(?:0|[1-9]\\d*)(?:\\.\\d{1,6})?$"
+                }
+              },
+              "required": [
+                "lot_id",
+                "expected_revision",
+                "quantity"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "take_id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{7,127}$"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "additionalProperties": false
+      },
+      "command_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "protocol": {
+            "type": "string",
+            "const": "shadow.command"
+          },
+          "capability": {
+            "type": "string",
+            "const": "life.recipe_stock"
+          },
+          "command_id": {
+            "type": "string",
+            "pattern": "^cmd_[A-Za-z0-9][A-Za-z0-9._:-]{7,119}$",
+            "description": "Stable intent key, e.g. cmd_meal_20260922_001. Reuse the same key and identical input after a timeout; a genuinely new intent needs a new key."
+          },
+          "input": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "take",
+                  "undo"
+                ]
+              },
+              "entry_id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{7,127}$"
+              },
+              "on": {
+                "type": "string",
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+              },
+              "expected_plan_revision": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "lots": {
+                "minItems": 1,
+                "maxItems": 200,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "lot_id": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9_]{7,127}$"
+                    },
+                    "expected_revision": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "quantity": {
+                      "type": "string",
+                      "pattern": "^(?:0|[1-9]\\d*)(?:\\.\\d{1,6})?$"
+                    }
+                  },
+                  "required": [
+                    "lot_id",
+                    "expected_revision",
+                    "quantity"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "take_id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{7,127}$"
+              }
+            },
+            "required": [
+              "action"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "protocol",
+          "capability",
+          "command_id",
+          "input"
+        ],
+        "additionalProperties": false
+      },
+      "result_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "protocol": {
+            "type": "string",
+            "const": "shadow.execution-result"
+          },
+          "capability": {
+            "type": "string",
+            "enum": [
+              "life.restore_recording",
+              "life.restore_screenshot",
+              "life.set_capture_policy",
+              "life.classify_activity",
+              "life.reclassify_activities",
+              "life.set_capture_goal",
+              "life.protect_capture",
+              "life.restore_activities",
+              "life.cleanup_captures",
+              "agent.restore",
+              "agent.set_intention",
+              "agent.save_task",
+              "agent.save_learning",
+              "agent.set_subscription",
+              "agent.ack_changes",
+              "life.record_meal",
+              "life.record_dining",
+              "life.correct_meal",
+              "life.void_meal",
+              "life.add_intake",
+              "life.remove_intake",
+              "life.add_meal_payment",
+              "life.attach_meal_source",
+              "life.set_personal_alias",
+              "life.record_purchase",
+              "life.enrich_purchase",
+              "life.correct_intake",
+              "life.set_price_spec",
+              "life.save_amount_evidence",
+              "life.save_interval_event",
+              "life.record_occurrence",
+              "life.save_dish_preference",
+              "life.correct_purchase",
+              "life.update_purchase_items",
+              "life.void_purchase",
+              "life.link_meal_consumption",
+              "life.save_meal_template",
+              "life.record_meal_from_template",
+              "life.save_food",
+              "life.save_recipe",
+              "life.record_meal_from_recipe",
+              "money.record_entry",
+              "money.record_refund",
+              "money.correct_entry",
+              "money.void_entry",
+              "money.set_budget",
+              "money.set_recurring_plan",
+              "money.set_spending_intent",
+              "money.set_use_cycle",
+              "money.record_consumable_use",
+              "money.save_service_card",
+              "money.record_service_card_use",
+              "money.set_occurrence_state",
+              "money.import_file",
+              "money.stage_import",
+              "money.resolve_import_candidate",
+              "money.set_import_rule",
+              "health.record_measurement",
+              "health.correct_measurement",
+              "health.save_morning_checkin",
+              "health.record_workout",
+              "health.ingest_raw",
+              "health.ingest_batch",
+              "health.set_source_state",
+              "health.set_plan",
+              "travel.create_trip",
+              "travel.correct_trip",
+              "travel.add_reservation",
+              "travel.correct_reservation",
+              "travel.void_reservation",
+              "travel.record_segment",
+              "travel.correct_visit",
+              "travel.void_visit",
+              "health.void_measurement",
+              "travel.record_visit",
+              "travel.save_place",
+              "travel.save_destination",
+              "health.set_workout_route",
+              "health.set_rest_day",
+              "library.save_filter",
+              "travel.save_diary_entry",
+              "life.remember_merchant_dish",
+              "money.save_return_case",
+              "life.save_container",
+              "life.place_item",
+              "health.save_lab_result",
+              "health.save_episode",
+              "life.save_clip",
+              "life.save_offline_interval",
+              "travel.save_connection",
+              "travel.set_day_plan",
+              "travel.set_checklist",
+              "travel.set_member",
+              "travel.publish_plan",
+              "travel.start_run",
+              "travel.set_stop_outcome",
+              "travel.save_map",
+              "travel.import_track",
+              "travel.restore_bundle",
+              "life.ingest_activity",
+              "life.record_captured_expenses",
+              "life.capture_screenshot",
+              "life.register_recording",
+              "life.claim_recording",
+              "life.complete_recording",
+              "life.fail_recording",
+              "life.retry_recording",
+              "life.delete_recording",
+              "life.revise_transcript",
+              "life.set_order_capture",
+              "life.generate_activity_review",
+              "life.delete_activity",
+              "life.archive_activity",
+              "library.capture",
+              "library.revise",
+              "library.annotate",
+              "library.register_derivation",
+              "library.queue_processing",
+              "library.retry_processing",
+              "library.claim_processing",
+              "library.renew_processing",
+              "library.fail_processing",
+              "library.complete_processing",
+              "library.set_reading_state",
+              "agent.create_context_pack",
+              "agent.revoke_context_pack",
+              "agent.set_memory",
+              "notifications.set_preferences",
+              "notifications.update",
+              "notifications.register_device",
+              "notifications.set_delivery_state",
+              "life.save_owned_item",
+              "life.record_owned_item_event",
+              "life.generate_review",
+              "life.save_project",
+              "life.save_action_item",
+              "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -29421,6 +30381,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -30427,6 +31388,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -31114,6 +32076,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -31615,6 +32578,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -32384,6 +33348,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -33130,6 +34095,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -33802,6 +34768,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -34223,6 +35190,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -34658,6 +35626,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -35318,6 +36287,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -36136,6 +37106,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -36672,6 +37643,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -37390,6 +38362,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -37874,6 +38847,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -38486,6 +39460,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -39040,6 +40015,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -39606,6 +40582,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -40026,6 +41003,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -40484,6 +41462,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -41090,6 +42069,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -41586,6 +42566,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -42119,6 +43100,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -42599,6 +43581,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -43385,6 +44368,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -44005,6 +44989,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -44551,6 +45536,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -45022,6 +46008,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -45494,6 +46481,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -46154,6 +47142,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -46668,6 +47657,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -47254,6 +48244,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -47804,6 +48795,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -48362,6 +49354,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -48972,6 +49965,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -49728,6 +50722,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -50202,6 +51197,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -50836,6 +51832,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -51280,6 +52277,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -51758,6 +52756,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -52650,6 +53649,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -53309,6 +54309,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -53729,6 +54730,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -54332,6 +55334,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -54790,6 +55793,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -55210,6 +56214,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -55630,6 +56635,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -56213,6 +57219,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -56691,6 +57698,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -57181,6 +58189,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -57645,6 +58654,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -58252,6 +59262,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -58680,6 +59691,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -59586,6 +60598,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -60094,6 +61107,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -61444,6 +62458,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -62808,6 +63823,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -63628,6 +64644,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -64060,6 +65077,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -64897,6 +65915,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -65435,6 +66454,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -66301,6 +67321,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -66753,6 +67774,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -67850,6 +68872,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -68543,6 +69566,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -68981,6 +70005,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -69397,6 +70422,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -69801,6 +70827,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -70253,6 +71280,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -70773,6 +71801,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -71191,6 +72220,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -71599,6 +72629,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -72156,6 +73187,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -72686,6 +73718,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -73168,6 +74201,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -73608,6 +74642,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -74046,6 +75081,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -74442,6 +75478,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -74850,6 +75887,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -75258,6 +76296,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -75678,6 +76717,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -76398,6 +77438,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -76908,6 +77949,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -77417,6 +78459,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -77813,6 +78856,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -78436,6 +79480,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -78858,6 +79903,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -79286,6 +80332,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -79720,6 +80767,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -80172,6 +81220,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -80850,6 +81899,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -81358,6 +82408,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -81849,6 +82900,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -82553,6 +83605,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -83097,6 +84150,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -83684,6 +84738,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -84195,6 +85250,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -84684,6 +85740,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -85119,6 +86176,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -85919,6 +86977,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -86359,6 +87418,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -86795,6 +87855,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -95026,6 +96087,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -108008,6 +109070,10 @@
                           "minimum": -180,
                           "maximum": 180
                         },
+                        "segment_start": {
+                          "type": "boolean",
+                          "const": true
+                        },
                         "elevation_m": {
                           "type": "number"
                         },
@@ -108032,6 +109098,11 @@
                     "type": "string",
                     "format": "date-time",
                     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  "distance_m": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
                   }
                 },
                 "required": [
@@ -108791,6 +109862,33 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
+          "trip_spending": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "currency": {
+                  "type": "string",
+                  "pattern": "^[A-Z]{3}$"
+                },
+                "amount": {
+                  "type": "string",
+                  "pattern": "^(?:0|[1-9]\\d*)(?:\\.\\d{1,6})?$"
+                },
+                "entries": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "currency",
+                "amount",
+                "entries"
+              ],
+              "additionalProperties": false
+            }
+          },
           "places": {
             "maxItems": 200,
             "type": "array",
@@ -109458,6 +110556,10 @@
                         "minimum": -180,
                         "maximum": 180
                       },
+                      "segment_start": {
+                        "type": "boolean",
+                        "const": true
+                      },
                       "elevation_m": {
                         "type": "number"
                       },
@@ -109482,6 +110584,11 @@
                   "type": "string",
                   "format": "date-time",
                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                },
+                "distance_m": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
                 }
               },
               "required": [
@@ -110018,7 +111125,7 @@
     },
     "library.records": {
       "name": "library.records",
-      "description": "按类型和当前修订的阅读状态分页检索资料，可搜索标题、正文和标签。",
+      "description": "按类型、精确标签、常用文档、资料日期区间和当前修订的阅读状态分页检索资料，可搜索标题、正文和标签。",
       "possible_effects": [
         "library.item.read"
       ],
@@ -110076,6 +111183,30 @@
           "cursor": {
             "type": "string",
             "maxLength": 1000
+          },
+          "tag": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "document_from": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "document_to": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "document_kind": {
+            "type": "string",
+            "enum": [
+              "发票",
+              "合同",
+              "体检报告",
+              "说明书"
+            ]
           },
           "reading_status": {
             "type": "string",
@@ -110143,6 +111274,30 @@
           "cursor": {
             "type": "string",
             "maxLength": 1000
+          },
+          "tag": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "document_from": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "document_to": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "document_kind": {
+            "type": "string",
+            "enum": [
+              "发票",
+              "合同",
+              "体检报告",
+              "说明书"
+            ]
           },
           "reading_status": {
             "type": "string",
@@ -117236,6 +118391,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -117607,6 +118763,7 @@
               "life.save_project",
               "life.save_action_item",
               "life.save_meal_plan",
+              "life.recipe_stock",
               "life.set_food_stock",
               "life.build_shopping_list",
               "life.update_shopping_item",
@@ -117810,8 +118967,9 @@
         "library.processor.write",
         "money.plan.write",
         "travel.visit.write",
-        "life.meal.read",
         "life.meal_plan.read",
+        "life.meal_plan.write",
+        "life.meal.read",
         "life.project.read",
         "life.item.read",
         "money.refund.write",
@@ -117825,7 +118983,6 @@
         "life.item.write",
         "notifications.write",
         "life.review.write",
-        "life.meal_plan.write",
         "money.summary.read",
         "library.asset.read",
         "notifications.read",
@@ -118155,8 +119312,9 @@
         "library.processor.write",
         "money.plan.write",
         "travel.visit.write",
-        "life.meal.read",
         "life.meal_plan.read",
+        "life.meal_plan.write",
+        "life.meal.read",
         "life.project.read",
         "life.item.read",
         "money.refund.write",
@@ -118170,7 +119328,6 @@
         "life.item.write",
         "notifications.write",
         "life.review.write",
-        "life.meal_plan.write",
         "money.summary.read",
         "library.asset.read",
         "notifications.read",
@@ -118353,8 +119510,9 @@
         "library.processor.write",
         "money.plan.write",
         "travel.visit.write",
-        "life.meal.read",
         "life.meal_plan.read",
+        "life.meal_plan.write",
+        "life.meal.read",
         "life.project.read",
         "life.item.read",
         "money.refund.write",
@@ -118368,7 +119526,6 @@
         "life.item.write",
         "notifications.write",
         "life.review.write",
-        "life.meal_plan.write",
         "money.summary.read",
         "library.asset.read",
         "notifications.read",
@@ -118505,8 +119662,9 @@
         "library.processor.write",
         "money.plan.write",
         "travel.visit.write",
-        "life.meal.read",
         "life.meal_plan.read",
+        "life.meal_plan.write",
+        "life.meal.read",
         "life.project.read",
         "life.item.read",
         "money.refund.write",
@@ -118520,7 +119678,6 @@
         "life.item.write",
         "notifications.write",
         "life.review.write",
-        "life.meal_plan.write",
         "money.summary.read",
         "library.asset.read",
         "notifications.read",

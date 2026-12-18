@@ -46,3 +46,4 @@ export type { DietEvidence, MealDietEvidence } from "./diet-review.js";
 export * from "./order-screenshot.js";
 export * from "./library-order.js";
 export * from "./shopping-stock.js";
+export * from "./kitchen-day.js";

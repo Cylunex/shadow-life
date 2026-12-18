@@ -1169,3 +1169,13 @@ html,body {background:#000;}
 .meal-planning .stock-attention-list details article { display:grid; gap:.55rem; overflow-wrap:anywhere; }
 .meal-planning .stock-attention-list details ul { padding:0; }
 .meal-planning .stock-attention-list details button { justify-self:start; }
+
+.kitchen-day { border-block:1px solid var(--line); padding-block:1rem; margin-block:1rem; }
+.kitchen-day .panel-heading h3 { margin:0; }
+.kitchen-day .plan-card { min-width:0; align-content:start; overflow-wrap:anywhere; }
+.kitchen-day .plan-card .kitchen-estimate { display:grid; gap:.3rem; margin:.5rem 0; }
+.kitchen-day .kitchen-estimate strong { font-size:1.15rem; color:var(--primary); font-variant-numeric:tabular-nums; }
+.kitchen-day details summary { cursor:pointer; color:var(--primary); }
+.kitchen-day details form { display:grid; gap:.75rem; padding:.8rem 0 0; border:none; background:none; box-shadow:none; }
+.kitchen-day details label { display:grid; gap:.4rem; }
+.kitchen-day details input { width:100%; min-width:0; }

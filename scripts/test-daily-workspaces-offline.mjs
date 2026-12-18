@@ -473,8 +473,50 @@ await withOfflinePostgres(async url=>{
     await linkedMaintenance.getByText(/还有 90 天/).waitFor();
     assert.equal(await linkedMaintenance.getByRole('button',{name:'今天做了'}).count(),0);
     console.log('PASS multiple repair documents, related reminder and original expense without double booking');
+    const timeZone='Asia/Shanghai';
+    const sourceDoc=await run('library.capture',{item_type:'document',title:'测试单据',text:'电子原件',tags:[]});
+    await run('library.revise',{item_id:sourceDoc.actual_values.library_item_id,expected_revision:1,title:'合成单据',category:'发票',
+      document_date:date,tags:['报销'],text:'电子原件',reason:'整理'});
+    await navigate('library','browse');
+    await page.getByRole('button',{name:'发票',exact:true}).click();
+    await page.getByLabel('资料日期从').fill(date);
+    await page.getByLabel('资料日期至').fill(date);
+    await page.getByLabel('精确标签').fill('报销');
+    await page.getByRole('button',{name:'按标签筛选'}).click();
+    await page.getByText('合成单据',{exact:true}).waitFor();
+    assert.equal(await page.locator('.library-list li').count(),1);
+
+    const journey=await run('travel.create_trip',{title:'合成轨迹行程',starts_on:date,ends_on:date,time_zone:timeZone});
+    const tripId=journey.actual_values.trip_id;
+    await run('travel.import_track',{trip_id:tripId,name:'离线轨迹',gpx:'<gpx><trk><trkseg><trkpt lat="0" lon="0"/><trkpt lat="0" lon="1"/></trkseg></trk></gpx>'});
+    await pool.query('insert into trip_money_links(trip_id,money_entry_id,subject_id) values($1,$2,$3)',[tripId,expense.actual_values.money_entry_id,ctx.subjectId]);
+    await page.goto(`${origin}?tab=plan&section=travel&trip=${tripId}`);
+    await page.getByText(/离线轨迹 · 2 个点/).waitFor();
+    await page.getByText('123.45 CNY',{exact:true}).first().waitFor();
+    console.log('PASS library document filters, trip spending and GPX distance');
+
+    const mealDish=await run('life.save_recipe',{title:'合成燕麦粥',servings:'1',state:'active',items:[{name:'燕麦片',quantity:'100',unit:'g',estimate:false}]});
+    await run('life.set_food_stock',{name:'燕麦片',quantity:'80',unit:'g',expires_on:date});
+    await run('life.save_meal_plan',{title:'合成晚饭',starts_on:date,ends_on:date,time_zone:timeZone,state:'active',
+      entries:[{plan_date:date,title:'合成燕麦粥',meal_type:'dinner',servings:'1',recipe_id:mealDish.actual_values.recipe_id,recipe_revision:1}]});
+    await run('life.record_purchase',{occurred_on:date,time_zone:timeZone,scene:'offline_purchase',merchant_name_raw:'合成商店',items:[{raw_name:'燕麦片',quantity:'1',unit:'kg',line_amount:'20.00'}]});
+    await navigate('plan','meals');
+    const kitchenDay=page.getByRole('region',{name:'今晚做什么'});
+    const dailyOats=kitchenDay.locator('article').filter({hasText:'合成燕麦粥'});
+    await kitchenDay.getByText(/可估部分约 0.40 CNY/).waitFor();
+    await dailyOats.locator('summary').click();
+    await dailyOats.getByLabel(/燕麦片批次 1/).fill('35.5');
+    await screenshot('cook-narrow');
+    await dailyOats.getByRole('button',{name:'扣减所填用量'}).click();
+    await dailyOats.getByRole('button',{name:'撤销本次扣减'}).waitFor();
+    const dailyOatsLeft=async()=>(await pool.query("select quantity::text from food_stock_lots where name='燕麦片'")).rows[0].quantity;
+    assert.equal(await dailyOatsLeft(),'44.500000');
+    await dailyOats.getByRole('button',{name:'撤销本次扣减'}).click();
+    await kitchenDay.getByText(/可估部分约 0.40 CNY/).waitFor();
+    assert.equal(await dailyOatsLeft(),'80.000000');
+    console.log('PASS daily kitchen gaps, estimate, batch deduction and undo');
     const itinerary=renderOfflineItinerary({trip:{title:'合成离线旅行',starts_on:'2026-10-22',ends_on:'2026-10-23',time_zone:'Asia/Shanghai'},day_plans:[],segments:[{origin:'出发点',destination:'目的地',mode:'rail',starts_at:'2026-10-21T08:00:00Z',ends_at:'2026-10-21T10:00:00Z'}],reservations:[{title:'两晚住宿',reservation_type:'hotel',state:'confirmed',starts_at:'2026-10-21T06:00:00Z',ends_at:'2026-10-23T04:00:00Z',origin:null,destination:null,confirmation_code:'EXAMPLE'}],visits:[]},{id:'list_export',trip_id:'trip_export',revision:1,items:[{id:'check_export',title:'证件',state:'packed',note:null}]});
     await writeFile(`${output}/travel-offline.html`,itinerary);await page.setContent(itinerary);await context.setOffline(true);await page.getByText('☑ 证件（已备好）',{exact:true}).waitFor();await screenshot('travel-narrow');await page.setViewportSize({width:1440,height:1000});await screenshot('travel-desktop');console.log('PASS standalone itinerary stays readable without network');
-    assert.deepEqual(errors,[]);assert.deepEqual(external,[]);await writeFile(`${output}/result.json`,JSON.stringify({passed:true,cases:['custom plan pause/resume/edit','card expiry search','home check-in','repair documents, costs and reminder','expiry and stock correction','canteen quick-entry serving and manual weight','backdated canteen and recipe meals in the selected diary','multi-food catalog meal and partial serving','item deadline and location filters','gross budget and revision','occurrence evidence preservation','unknown recurring amount','plan panel routes','overdue bill opens its original month','payment method capture and correction','week navigation and template meal','meal intake correction and void','server timeline filter and back navigation','65-row pagination and retry','query binding and search race','reader response race and automatic reading position','desktop and 390px layouts','standalone offline itinerary'],pageErrors:errors,externalRequests:external},null,2));console.log(`Browser artifacts: ${output}`);
+    assert.deepEqual(errors,[]);assert.deepEqual(external,[]);await writeFile(`${output}/result.json`,JSON.stringify({passed:true,cases:['library tags and dates','travel spending and GPX','kitchen day estimates, stock take and undo','custom plan pause/resume/edit','card expiry search','home check-in','repair documents, costs and reminder','expiry and stock correction','canteen quick-entry serving and manual weight','backdated canteen and recipe meals in the selected diary','multi-food catalog meal and partial serving','item deadline and location filters','gross budget and revision','occurrence evidence preservation','unknown recurring amount','plan panel routes','overdue bill opens its original month','payment method capture and correction','week navigation and template meal','meal intake correction and void','server timeline filter and back navigation','65-row pagination and retry','query binding and search race','reader response race and automatic reading position','desktop and 390px layouts','standalone offline itinerary'],pageErrors:errors,externalRequests:external},null,2));console.log(`Browser artifacts: ${output}`);
   }catch(error){if(debugPage){await debugPage.screenshot({path:`${output}/failure.png`,fullPage:true}).catch(()=>{});await writeFile(`${output}/failure.html`,await debugPage.content()).catch(()=>{});console.log(`Failure artifacts: ${output}`);}throw error;}finally{await web?.close();await unitOfWork.close();}
 });

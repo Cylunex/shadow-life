@@ -14,7 +14,7 @@ import { activityOrderResultSchema, activityActionInputSchema, recordCapturedExp
 import { dietReviewInputSchema, dietReviewResultSchema, mealDietReviewInputSchema, mealDietReviewResultSchema } from "./diet-review-schemas.js";
 import { wellnessReviewInputSchema, wellnessReviewResultSchema } from "./wellness-schemas.js";
 import { agentContextInputSchema, agentContextResultSchema } from "./agent-context-schemas.js";
-import { stockRecipeQuerySchema,stockRecipesResultSchema } from "./schemas.js";
+import { kitchenDayInputSchema,kitchenDaySchema,recipeStockInputSchema,stockRecipeQuerySchema,stockRecipesResultSchema } from "./schemas.js";
 import { purchasePriceSpecSchema,pricesInputSchema,pricesResultSchema } from "./schemas.js";
 import { saveAmountEvidenceSchema,amountEvidenceInputSchema,amountEvidenceResultSchema } from "./schemas.js";
 import { intervalEventSchema,intervalOccurrenceSchema,intervalQuerySchema,intervalResultSchema } from "./schemas.js";
@@ -141,6 +141,7 @@ type DomainCapabilityName=keyof typeof captureCompletionWrites|keyof typeof capt
   "life.correct_intake"|
   "life.correct_meal"|
   "life.void_meal"|
+  "life.kitchen_day"|"life.recipe_stock"|
   "life.stock_recipes"|
   "life.set_price_spec"|"life.purchase_prices"|
   "life.save_amount_evidence"|"life.amount_evidence"|
@@ -350,6 +351,8 @@ const domainCapabilityRegistry:Record<DomainCapabilityName,DomainCapability> = {
   "life.attach_meal_source":write("life.attach_meal_source","为既有餐次关联原图；source.asset_version_id 来自上传结果，使用最新 expected_meal_revision。餐照用 meal_photo、订单用 order_screenshot，其余证据用 evidence。",attachMealSourceInputSchema,["life.meal.write","library.source.link"]),
   "life.set_personal_alias":write("life.set_personal_alias","保存个人食物、商家、模板或支付方式别名。",setPersonalAliasInputSchema,["life.meal.write"]),
   "life.correct_intake": write("life.correct_intake", "先 life.get_record 查摄入条目与当前版本。只改实际食用比例时提交 consumed_fraction（半份填 0.5）；其他更正提交完整 item。", correctIntakeInputSchema, ["life.meal.write"]),
+  "life.kitchen_day":{name:"life.kitchen_day",description:"按指定日期查看全部启用餐单、逐批建议和实际扣减。可读购买与账目时附带缺口估价和月度预算。",inputSchema:kitchenDayInputSchema,commandSchema:kitchenDayInputSchema,resultSchema:kitchenDaySchema,possibleEffects:["life.meal_plan.read"] as const,idempotency:"not-applicable" as const,statusQuery:"operations.get",resolveEffects:()=>["life.meal_plan.read"] as const},
+  "life.recipe_stock":write("life.recipe_stock","take 按餐单食谱实际扣减，传 entry_id、on、expected_plan_revision 和 lots。undo 只传 take_id。两者均不产生摄入或付款。",recipeStockInputSchema,["life.meal_plan.write","life.meal_plan.read"]),
   "life.stock_recipes":{name:"life.stock_recipes",description:"从本人现有食品批次查找用得上的食谱、可做份数基准和当前缺项。",inputSchema:stockRecipeQuerySchema,commandSchema:stockRecipeQuerySchema,resultSchema:stockRecipesResultSchema,possibleEffects:["life.meal.read","life.meal_plan.read"] as const,idempotency:"not-applicable" as const,statusQuery:"operations.get",resolveEffects:()=>["life.meal.read","life.meal_plan.read"] as const},
   "life.set_price_spec":write("life.set_price_spec","为本人确认的商品行补充同款名称、包装规格、已知行优惠和价格口径。",purchasePriceSpecSchema,["life.purchase.write","life.meal.read","money.entry.read"]),
   "life.purchase_prices":{name:"life.purchase_prices",description:"按 query 查找商品或原名。仅指定 product 时，按币种、单位和行价口径返回全历史的最近价、最低价与更早订单中位价。",inputSchema:pricesInputSchema,commandSchema:pricesInputSchema,resultSchema:pricesResultSchema,possibleEffects:["life.meal.read","money.entry.read"] as const,idempotency:"not-applicable" as const,statusQuery:"operations.get",resolveEffects:()=>["life.meal.read","money.entry.read"] as const},
@@ -526,7 +529,7 @@ const domainCapabilityRegistry:Record<DomainCapabilityName,DomainCapability> = {
   "travel.workspace":{name:"travel.workspace",description:"读取个人主题地图、地点收集和可见旅程的在途状态。",inputSchema:travelWorkspaceInputSchema,commandSchema:travelWorkspaceInputSchema,resultSchema:travelWorkspaceResultSchema,possibleEffects:["travel.trip.read"] as const,idempotency:"not-applicable" as const,statusQuery:"operations.get",resolveEffects:()=>["travel.trip.read"] as const},
   "travel.export":{name:"travel.export",description:"以脱敏后的 Bundle、GPX 或 ICS 导出可见旅程。",inputSchema:travelExportInputSchema,commandSchema:travelExportInputSchema,resultSchema:travelExportResultSchema,possibleEffects:["travel.trip.read"] as const,idempotency:"not-applicable" as const,statusQuery:"operations.get",resolveEffects:()=>["travel.trip.read"] as const},
   "travel.preview_portable":{name:"travel.preview_portable",description:"只读验证 GPX 或 Travel Bundle 并返回有界摘要，不写入事实。",inputSchema:previewTravelPortableInputSchema,commandSchema:previewTravelPortableInputSchema,resultSchema:previewTravelPortableResultSchema,possibleEffects:["travel.trip.read"] as const,idempotency:"not-applicable" as const,statusQuery:"operations.get",resolveEffects:()=>["travel.trip.read"] as const},
-  "library.records":{name:"library.records",description:"按类型和当前修订的阅读状态分页检索资料，可搜索标题、正文和标签。",inputSchema:libraryRecordsInputSchema,commandSchema:libraryRecordsInputSchema,resultSchema:domainRecordsResultSchema,possibleEffects:["library.item.read"] as const,idempotency:"not-applicable" as const,statusQuery:"operations.get",resolveEffects:()=>["library.item.read"] as const},
+  "library.records":{name:"library.records",description:"按类型、精确标签、常用文档、资料日期区间和当前修订的阅读状态分页检索资料，可搜索标题、正文和标签。",inputSchema:libraryRecordsInputSchema,commandSchema:libraryRecordsInputSchema,resultSchema:domainRecordsResultSchema,possibleEffects:["library.item.read"] as const,idempotency:"not-applicable" as const,statusQuery:"operations.get",resolveEffects:()=>["library.item.read"] as const},
   "library.get_item":{name:"library.get_item",description:"读取资料的修订、批注、派生产物和内容证明。",inputSchema:resourceDetailInputSchema,commandSchema:resourceDetailInputSchema,resultSchema:libraryItemResultSchema,possibleEffects:["library.item.read"] as const,idempotency:"not-applicable" as const,statusQuery:"operations.get",resolveEffects:()=>["library.item.read"] as const},
   "library.processing_queue":{name:"library.processing_queue",description:"让获准处理器读取当前主体的有界待处理任务和固定原件元数据。",inputSchema:libraryProcessingQueueInputSchema,commandSchema:libraryProcessingQueueInputSchema,resultSchema:libraryProcessingQueueResultSchema,possibleEffects:["library.processor.write","library.asset.read"] as const,idempotency:"not-applicable" as const,statusQuery:"operations.get",resolveEffects:()=>["library.processor.write","library.asset.read"] as const},
   "agent.context":{name:"agent.context",description:"按显式任务条件读取获准的当前生活事实、相关偏好和有效聚合；来源带修订，UTF-8 JSON 有界。缺失保持未知，购买、进餐和支付分开；日期端点需完整。",inputSchema:agentContextInputSchema,commandSchema:agentContextInputSchema,resultSchema:agentContextResultSchema,possibleEffects:["agent.run"] as const,idempotency:"not-applicable" as const,statusQuery:"operations.get",resolveEffects:()=>["agent.run"] as const},

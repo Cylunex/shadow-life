@@ -56,13 +56,13 @@
 | 周期家务与任务 | [Donetick](https://github.com/donetick/donetick#readme) | 周期家务按完成时间推进下次到期，逾期项直接展示逾期天数并支持一键打卡 | 本轮在首页「间隔提醒」显示「今天到期 / 已逾期 N 天」，支持一键「今天做了」直接写入发生记录；详情页同步展示逾期或剩余天数。 |
 | 周期家务与任务 | [Vikunja](https://github.com/go-vikunja/vikunja#readme) | 项目任务支持多条件筛选、截止日期聚焦与进度统计 | 复用「生活项目」的到期筛选与行动进度，不额外复制复杂看板视图。 |
 | 旅行与足迹 | [AdventureLog](https://github.com/seanmorley15/AdventureLog#readme) | 按天串联行程、住宿预订、清单与足迹地图 | 已有按天日程、预订、打包清单、主题地图与离线行程单；后续补齐跨旅程地点与花费串联。 |
-| 旅行与足迹 | [TREK](https://github.com/liketrek/TREK#readme) | 行程内收纳凭证文件、行李清单与旅行预算，支持离线查看 | 离线 HTML 行程单已含日程、预订、交通衔接和清单；后续支持在旅程内汇总关联消费。 |
-| 旅行与足迹 | [Wanderer](https://github.com/open-wanderer/wanderer#readme) | 管理 GPX 轨迹并展示里程、爬升等路线指标 | 已有 GPX 导入与地图叠加；后续可从已导入轨迹直接展示里程与点位摘要，仍不自动生成到访。 |
+| 旅行与足迹 | [TREK](https://github.com/liketrek/TREK#readme) | 行程内收纳凭证文件、行李清单与旅行预算，支持离线查看 | 离线 HTML 行程单包含日程、预订、交通衔接和清单。旅程内按币种汇总本人关联支出。 |
+| 旅行与足迹 | [Wanderer](https://github.com/open-wanderer/wanderer#readme) | 管理 GPX 轨迹并展示里程、爬升等路线指标 | GPX 导入后可看地图、里程和点数。到访仍需明确记录。 |
 | 旅行与足迹 | [Dawarich](https://github.com/Freika/dawarich#readme) | 私人历史位置时间线与常去地点回顾 | 复用独立到访记录与日历回看，避免无边界后台定位采集。 |
-| 资料与文档 | [Readeck](https://github.com/readeck/readeck#readme) | 无干扰阅读队列、高亮摘录、标签筛选与阅读进度 | 已有阅读状态筛选、正文提取与分修订进度；后续可补充标签筛选与轻量摘录视图。 |
+| 资料与文档 | [Readeck](https://github.com/readeck/readeck#readme) | 无干扰阅读队列、高亮摘录、标签筛选与阅读进度 | 可按阅读状态与精确标签筛选，保留正文提取与分修订进度。 |
 | 资料与文档 | [Linkwarden](https://github.com/linkwarden/linkwarden#readme) | 网页同时保留原件与可读正文，按集合归档防止链接失效 | 已采用固定原件 + 本地提取纯文本；保持原件只读保护与可更正修订分离。 |
 | 资料与文档 | [Karakeep](https://github.com/karakeep-app/karakeep#readme) | 链接、笔记、图片统一收件箱，配合全文搜索与自动标签 | 已有统一录入、视觉识别与全局搜索；自动识别结果保留为可更正修订。 |
-| 资料与文档 | [Paperless-ngx](https://github.com/paperless-ngx/paperless-ngx#readme) | 扫描件、发票、说明书 OCR 归档与按类型/日期检索 | 已有资料类型筛选、资料日期与视觉理解；与物品凭证/说明书/保修单直接互链。 |
+| 资料与文档 | [Paperless-ngx](https://github.com/paperless-ngx/paperless-ngx#readme) | 扫描件、发票、说明书 OCR 归档与按类型/日期检索 | 按资料日期与常用文档筛选，可关联物品凭证、说明书和保修单。 |
 | 健康与个人 | [wger](https://github.com/wger-project/wger#readme) | 训练计划、动作库、实际组数与体测趋势结合 | 已有居家力量动作菜单、实际组数记录与体测趋势。 |
 | 健康与个人 | [SparkyFitness](https://github.com/CodeWithCJ/SparkyFitness#readme) | 饮食、运动、睡眠、体测在同周期内联合复盘 | 已有 7/30/90 天至三年的健康饮食联合复盘与穿戴同步入口。 |
 | 健康与个人 | [MedTimer](https://github.com/Futsch1/medTimer#readme) | 灵活间隔提醒、依从性历史与余量跟踪 | 周期服药或补充剂可复用间隔提醒与消耗品周期，避免另建平行提醒体系。 |
@@ -107,9 +107,28 @@
 
 相关回归覆盖[提醒归属和并发](../../server/database/test/interval-events.test.ts)、[跨月汇总和维修费用权限](../../server/database/test/planning-and-reading.test.ts)、[次卡分页](../../server/database/test/service-cards.test.ts)、[金额精度](../../server/kernel/test/planning-health.test.ts)与[浏览器操作](../../scripts/test-daily-workspaces-offline.mjs)。
 
-## 后续优先顺序
+## 资料检索和旅行回顾
 
-1. **资料库标签筛选与常用文档快捷入口。** 参考 Readeck 与 Paperless-ngx，在资料页支持按标签和资料日期区间筛选，方便快速定位发票、合同、体检报告与说明书。
-2. **旅行消费汇总与 GPX 轨迹指标。** 参考 TREK 与 Wanderer，在旅程内按币种汇总关联支出，并为已导入 GPX 展示里程/点位摘要（仍不自动生成到访）。
-3. **今晚做什么与食谱按实扣减。** 从当天有效餐单和未过期批次汇总缺口与待核对项；参考 [Yuvomi 的食谱扣减](https://github.com/ulsklyc/yuvomi/blob/main/server/services/pantry-take.js) 做逐批按实扣减与精确撤销。
-4. **缺口估价与预算联动。** 用[可比历史单价](review-prices-search-2026-12-12.md)估算采购缺口，保留门店、币种和日期，未知金额不当零元，不自动写账。
+- 在[资料库](../../client/web/src/LibraryPanel.tsx)选择「发票」「合同」「体检报告」或「说明书」，可叠加标签和资料日期。`library.records` 的 `document_kind` 匹配标题或分类包含该词、或标签等于该词的资料。`tag` 精确匹配当前版本的标签，区分大小写。`document_from` 和 `document_to` 包含首尾两天，缺少资料日期的记录不参与日期筛选。条件变化时从第一页重查。
+- 在[旅行](../../client/web/src/TravelPanel.tsx)选定旅程后，`travel.workspace` 按币种列出本人已确认的支出原额和笔数。直接关联和有效预订票价指向同一笔时只计一次。汇总不换汇、不抵扣退款。无账目读取权限时省略 `trip_spending`。
+- GPX 展示点数和按球面距离计算的里程。新导入保留分段标记，地图和距离均跳过段间空隙。旧记录若已丢失分段信息，按连续点列估算。轨迹不会生成到访。
+
+## 今晚做什么
+
+Web 与 Android 在餐单内提供「今晚做什么」。`life.kitchen_day` 按备餐日期读取全部启用的餐单，晚餐优先。每道菜独立试算，全天合并同名同单位需求后只计算一次库存。例如两道菜各需 50 克，只有一批 80 克时，单做任一道都够，全天还缺 20 克。到期当天和未标到期日的批次可用。没有匹配批次时显示库存未知，明确记为零的批次才按零计算。
+
+### 实际用量和撤销
+
+参考 [Yuvomi 的食谱扣减](https://github.com/ulsklyc/yuvomi/blob/main/server/services/pantry-take.js)，用餐单保存的食谱快照预填用量，临期批次优先。实际做完后再展开「按实际用量扣库存」，可以逐批修改，留空或填零跳过该批。当天或过去的餐次可提交一次，提交后整餐移出待备清单。若漏填，先撤销再重新填写。
+
+`life.recipe_stock` 在同一事务内检查餐单和批次版本、归属、有效期、单位与余量。任一批次不符时整笔不扣。撤销按原记录逐批加回，其他餐次的扣减仍然有效。后续已手工盘点的批次需要人工核对，禁止自动加回。入库、扣减和撤销均不生成摄入或账目。
+
+### 估算还要花多少钱
+
+有购买与账目读取权限时，已知缺口按截至备餐日最近一笔[可比历史单价](review-prices-search-2026-12-12.md)估算。重量、容量可按标准单位换算，按件的只匹配件。保留订单、商户、日期、实付或标价口径与币种。缺少可比价或数量未知的项目单列。各币种分别用当月总预算减去已确认支出原额和可估部分，没有总预算时只展示估价。
+
+### 升级与回归
+
+在 0085 之后应用[迁移 0086](../../server/database/migrations/0086_recipe_stock.sql)。[回滚](../../server/database/migrations/down/0086_recipe_stock.sql)会删除扣减记录与修订关联，保留当前库存数量，已扣用量将无法通过记录撤销。
+
+[数据库用例](../../server/database/test/household-day.test.ts)与[浏览器流程](../../scripts/test-daily-workspaces-offline.mjs)覆盖上述功能。Android 的 LifeKitchenDayTest 覆盖实际用量与估算展示。

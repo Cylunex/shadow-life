@@ -53,7 +53,7 @@ export interface TransactionStore {
   foodCatalog(subjectId:string,query:string|undefined,limit:number,recipeId?:string):Promise<unknown>;
   summarizeMoney(subjectId: string, period?:string): Promise<MoneySummary>;
   executeDomainWrite(value: { subjectId: string; command: UniversalCommandEnvelope; context?: RequestContext; requirePaidMealConsumption?: boolean; nextId(type: string): string }): Promise<{ resources: ExecutionResult["resources"]; actualValues: ExecutionResult["actual_values"]; warnings?: string[] }>;
-  listDomain(subjectId:string,domain:"money"|"health"|"travel"|"library",options:{id?:string;view?:"events"|"facts";includePurchase?:boolean;query?:string;period?:string;currency?:string;entryType?:string;itemTypes?:string[];readingStatus?:"unread"|"active"|"completed";on?:string;category?:string;orderByOccurrence?:boolean;limit:number;asOf?:string;before?:{on?:string;at:string;kind:string;id:string}}):Promise<{items:readonly DomainRecordPageItem[];hasMore:boolean;asOf:string}>;
+  listDomain(subjectId:string,domain:"money"|"health"|"travel"|"library",options:{id?:string;view?:"events"|"facts";includePurchase?:boolean;query?:string;period?:string;currency?:string;entryType?:string;itemTypes?:string[];tag?:string;documentKind?:string;documentFrom?:string;documentTo?:string;readingStatus?:"unread"|"active"|"completed";on?:string;category?:string;orderByOccurrence?:boolean;limit:number;asOf?:string;before?:{on?:string;at:string;kind:string;id:string}}):Promise<{items:readonly DomainRecordPageItem[];hasMore:boolean;asOf:string}>;
   captureCompletion?(subjectId:string,name:string,input:unknown,context:RequestContext):Promise<unknown>;
   captureRecord?(subject:string,kind:"recording"|"capture_order",id:string):Promise<unknown|undefined>;
   captureWorkspace?(subjectId:string,input:{date:string;time_zone:string;recordings_before_id?:string|undefined},canReadMeals?:boolean):Promise<unknown>;
@@ -62,6 +62,7 @@ export interface TransactionStore {
   activities?(subjectId:string,input:import("@shadow/contracts").ActivitiesInput):Promise<unknown>;
   healthReleaseHistory(subjectId:string,input:{from:string;to:string;limit:number}):Promise<unknown>;
   morningWindow(subjectId:string, to:string, timeZone:string):Promise<unknown>;
+  kitchenDay(subjectId:string,on:string,includePrices:boolean):Promise<unknown>;
   stockRecipes(subjectId:string,input:import("@shadow/contracts").StockRecipeQuery):Promise<unknown>;
   purchasePrices(subjectId:string,input:import("@shadow/contracts").PriceQuery):Promise<unknown>;
   amountEvidence(subjectId:string,recordId:string,canReadLibrary:boolean,id?:string):Promise<unknown>;
@@ -114,7 +115,7 @@ export interface TransactionStore {
   travelTrip(subjectId:string,id:string):Promise<unknown|undefined>;
   assistantHistory(subjectId:string,id:string,threadId?:string):Promise<{title:string;text:string|null;updated_at:string}|undefined>;
   travelRecord(subjectId:string,input:import("@shadow/contracts").TravelRecordInput,effects:ReadonlySet<string>):Promise<unknown|undefined>;
-  travelWorkspace(subjectId:string,tripId?:string):Promise<unknown|undefined>;
+  travelWorkspace(subjectId:string,tripId?:string,includeMoney?:boolean):Promise<unknown|undefined>;
   travelExportData(subjectId:string,tripId:string):Promise<unknown|undefined>;
   screenshotSource?(subjectId:string,itemId:string):Promise<{app_package:string|null;text:string|null}|undefined>;
   screenshotRecord?(subjectId:string,itemId:string,transactionId:string):Promise<string|null>;

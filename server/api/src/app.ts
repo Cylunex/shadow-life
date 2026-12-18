@@ -233,6 +233,7 @@ export function createApp(dependencies: { unitOfWork: PostgresUnitOfWork; execut
     ...(context.req.query("view")?{view:context.req.query("view")}:{}),date:context.req.query("date"),time_zone:context.req.query("time_zone")})));
   app.get("/api/money/summary", async (context) => context.json(await dependencies.queries.summarizeMoney(context.get("requestContext"),context.req.query())));
   app.get("/api/health/releases",async context=>context.json(await dependencies.queries.healthReleaseHistory(context.get("requestContext"),healthReleaseHistoryInputSchema.parse({from:context.req.query("from"),to:context.req.query("to"),limit:Number(context.req.query("limit")??"1000")}))));
+  app.get("/api/life/kitchen-day",async c=>{c.header("Cache-Control","no-store");return c.json(await dependencies.queries.kitchenDay(c.get("requestContext"),c.req.query()));});
   app.get("/api/life/stock-recipes",async context=>context.json(await dependencies.queries.stockRecipes(context.get("requestContext"),context.req.query())));
   app.get("/api/life/purchase-prices",async context=>context.json(await dependencies.queries.purchasePrices(context.get("requestContext"),context.req.query())));
   app.get("/api/life/amount-evidence",async context=>context.json(await dependencies.queries.amountEvidence(context.get("requestContext"),context.req.query())));
@@ -350,10 +351,11 @@ export function createApp(dependencies: { unitOfWork: PostgresUnitOfWork; execut
     }));
   });
   app.get("/api/:domain{money|health|travel|library}", async context => {
-    const {id,q,cursor,period,currency,entry_type,item_types,reading_status,limit,on,category}=context.req.query();
+    const {id,q,cursor,period,currency,entry_type,item_types,reading_status,tag,document_kind,document_from,document_to,limit,on,category}=context.req.query();
     return context.json(await dependencies.queries.listDomain(context.get("requestContext"),context.req.param("domain") as "money"|"health"|"travel"|"library",{
       limit:Number(limit??"50"),...(id===undefined?{}:{id}),...(q?{query:q}:{}),...(cursor?{cursor}:{}),...(period?{period}:{}),
-      ...(currency?{currency}:{}),...(on?{on}:{}),...(category===undefined?{}:{category}),...(entry_type?{entry_type}:{}),...(item_types?{item_types:item_types.split(",")}:{}),...(reading_status?{reading_status}:{})
+      ...(currency?{currency}:{}),...(on?{on}:{}),...(category===undefined?{}:{category}),...(entry_type?{entry_type}:{}),...(item_types?{item_types:item_types.split(",")}:{}),...(reading_status?{reading_status}:{}),
+      ...(tag?{tag}:{}),...(document_kind?{document_kind}:{}),...(document_from?{document_from}:{}),...(document_to?{document_to}:{})
     }));
   });
   app.get("/api/threads", async (context) => context.json(agentThreadsResultSchema.parse({ items: dependencies.agent ? await dependencies.agent.repository.listThreads(context.get("requestContext").subjectId) : [] })));
@@ -424,6 +426,7 @@ export function createApp(dependencies: { unitOfWork: PostgresUnitOfWork; execut
         if(capabilityName==="money.summarize")return dependencies.queries.summarizeMoney(requestContext,parsed);
         if(capabilityName==="money.records"||capabilityName==="health.records"||capabilityName==="travel.records"||capabilityName==="library.records")return dependencies.queries.listDomain(requestContext,capabilityName.split(".")[0] as "money"|"health"|"travel"|"library",parsed as {query?:string|undefined;limit?:number|undefined;cursor?:string|undefined});
         if(capabilityName==="health.release_history")return dependencies.queries.healthReleaseHistory(requestContext,parsed);
+        if(capabilityName==="life.kitchen_day")return dependencies.queries.kitchenDay(requestContext,parsed);
         if(capabilityName==="life.stock_recipes")return dependencies.queries.stockRecipes(requestContext,parsed);
         if(capabilityName==="life.purchase_prices")return dependencies.queries.purchasePrices(requestContext,parsed);
         if(capabilityName==="life.amount_evidence")return dependencies.queries.amountEvidence(requestContext,parsed);

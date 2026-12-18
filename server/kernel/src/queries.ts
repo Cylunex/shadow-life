@@ -1,3 +1,4 @@
+import {trackDistanceMeters} from "./travel-portable.js";
 import {
   activitiesInputSchema, activitiesResultSchema, activityActionInputSchema, activityOrderResultSchema,
   activitySourceResultSchema, agentContextPackInputSchema, agentContextPackResultSchema,
@@ -36,7 +37,7 @@ import {
   recordPartInputSchema, recordPartResultSchema, recurringSuggestionsResultSchema, resourceDetailInputSchema,
   returnCasesInputSchema, returnCasesResultSchema, routeComparisonInputSchema, routeComparisonResultSchema,
   savedFiltersInputSchema, savedFiltersResultSchema, serviceCardsInputSchema, serviceCardsResultSchema,
-  stableId, standaloneVisitResultSchema, stockRecipeQuerySchema, stockRecipesResultSchema, travelBundleSchema,
+  stableId, standaloneVisitResultSchema, kitchenDayInputSchema,kitchenDaySchema,stockRecipeQuerySchema, stockRecipesResultSchema, travelBundleSchema,
   travelExportInputSchema, travelExportResultSchema, travelRecordInputSchema, travelRecordResultSchema,
   travelTripResultSchema, travelWorkspaceInputSchema, travelWorkspaceResultSchema, tripConnectionsInputSchema,
   tripConnectionsResultSchema, tripDiaryInputSchema, tripDiaryResultSchema, type DomainRecordSummary,
@@ -176,18 +177,21 @@ export class QueryService {
       : domain === "library" ? {...libraryRecordsInputSchema.parse(input), id:undefined}
       : {...domainRecordsInputSchema.parse(input), id:undefined, reading_status:undefined};
     const readingStatus=options.reading_status;
+    const library="tag" in options||"document_kind" in options||"document_from" in options||"document_to" in options?options:undefined;
+    const {tag,document_from:documentFrom,document_to:documentTo,document_kind:documentKind}=library??{};
     const {period,currency,entry_type:entryType,item_types:itemTypes,on,category}=options;
     if((domain!=="money"&&(period||currency||entryType||on||category!==undefined))||(domain!=="library"&&domain!=="health"&&itemTypes))throw invalidInput("filters do not match this domain",["filters"]);
     const filters=[period,currency,entryType,itemTypes?.slice().sort()];
     if(on||category!==undefined)filters.push(on,category);
     if(options.id)filters.push(options.id);
     if(readingStatus)filters.push(readingStatus);
+    if(tag||documentKind||documentFrom||documentTo)filters.push(JSON.stringify({tag,documentKind,documentFrom,documentTo}));
     const filter=filters.some(value=>value!==undefined)?JSON.stringify(filters):undefined;
     const limit=options.limit;
     const query=options.query?.trim().toLocaleLowerCase()??"";
     const monthlyMoney=domain==="money"&&period!==undefined;
     // Free text can exceed the cursor limit once encoded. Accept existing literal filters on read.
-    const signature=query||category||itemTypes
+    const signature=query||category||itemTypes||tag||documentKind||documentFrom||documentTo
       ? sha256Fingerprinter.fingerprint({domain,query,filter:filter??null,subject:context.subjectId})
       : undefined;
     const before=decodeCursor<DomainCursor>(options.cursor,"cursor does not match this query",value=>
@@ -199,6 +203,7 @@ export class QueryService {
     const page=await this.unitOfWork.read(store=>store.listDomain(context.subjectId,domain,{
       includePurchase:context.effects.has("life.meal.read"), ...(options.id ? {id:options.id} : {}),
       ...(query?{query}:{}),...(period?{period}:{}),...(currency?{currency}:{}),...(entryType?{entryType}:{}),
+      ...(tag?{tag}:{}),...(documentKind?{documentKind}:{}),...(documentFrom?{documentFrom}:{}),...(documentTo?{documentTo}:{}),
       ...(itemTypes?{itemTypes}:{}),...(readingStatus?{readingStatus}:{}),...(on?{on}:{}),...(category===undefined?{}:{category}),
       orderByOccurrence,limit,
       ...(before?{asOf:before.as_of,before:{at:before.at,kind:before.kind,id:before.id,...(before.on?{on:before.on}:{})}}:{})
@@ -213,6 +218,12 @@ export class QueryService {
     return domainRecordsResultSchema.parse({items,next_cursor:next,as_of:page.asOf});
   }
   async healthReleaseHistory(context:RequestContext,input:unknown){if(!context.effects.has("health.measurement.read"))throw permissionDenied("health.measurement.read");const parsed=healthReleaseHistoryInputSchema.parse(input);return healthReleaseHistoryResultSchema.parse(await this.unitOfWork.read(store=>store.healthReleaseHistory(context.subjectId,parsed)));}
+  async kitchenDay(context:RequestContext,input:unknown){
+    if(!context.effects.has("life.meal_plan.read"))throw permissionDenied("life.meal_plan.read");
+    const {on}=kitchenDayInputSchema.parse(input);
+    const prices=context.effects.has("life.meal.read")&&context.effects.has("money.entry.read");
+    return kitchenDaySchema.parse(await this.unitOfWork.read(store=>store.kitchenDay(context.subjectId,on,prices)));
+  }
   async stockRecipes(context:RequestContext,input:unknown){
     for(const effect of ["life.meal.read","life.meal_plan.read"])if(!context.effects.has(effect))throw permissionDenied(effect);
     const filters=stockRecipeQuerySchema.parse(input);
@@ -639,7 +650,11 @@ export class QueryService {
     if(value.record.id!==q.id||("trip_id" in value.record&&value.record.trip_id!==q.trip_id))throw notFound("travel record was not found");
     return value;
   }
-  async travelWorkspace(context:RequestContext,input:unknown={}){if(!context.effects.has("travel.trip.read"))throw permissionDenied("travel.trip.read");const parsed=travelWorkspaceInputSchema.safeParse(input);if(!parsed.success)throw invalidInput("travel workspace query is invalid",parsed.error.issues.map(issue=>issue.path.join(".")));const value=await this.unitOfWork.read(store=>store.travelWorkspace(context.subjectId,parsed.data.trip_id));if(value===undefined)throw notFound("trip was not found");return travelWorkspaceResultSchema.parse(value);}
+  async travelWorkspace(context:RequestContext,input:unknown={}){if(!context.effects.has("travel.trip.read"))throw permissionDenied("travel.trip.read");const parsed=travelWorkspaceInputSchema.safeParse(input);if(!parsed.success)throw invalidInput("travel workspace query is invalid",parsed.error.issues.map(issue=>issue.path.join(".")));const value=await this.unitOfWork.read(store=>store.travelWorkspace(context.subjectId,parsed.data.trip_id,context.effects.has("money.entry.read")));if(value===undefined)throw notFound("trip was not found");const workspace=travelWorkspaceResultSchema.parse(value);
+    if(!context.effects.has("money.entry.read"))delete workspace.trip_spending;
+    for(const track of workspace.tracks)track.distance_m=trackDistanceMeters(track.points);
+    return workspace;
+  }
   async travelExport(context:RequestContext,input:unknown){if(!context.effects.has("travel.trip.read"))throw permissionDenied("travel.trip.read");const parsed=travelExportInputSchema.safeParse(input);if(!parsed.success)throw invalidInput("travel export query is invalid",parsed.error.issues.map(issue=>issue.path.join(".")));const raw=await this.unitOfWork.read(store=>store.travelExportData(context.subjectId,parsed.data.trip_id)) as {trip:{id:string;title:string;starts_on:string;ends_on:string;note?:string|null};tracks:Array<{name:string;points:TravelTrackPoint[]}>}|undefined;if(!raw)throw notFound("trip was not found");let content:string,mimeType:string,extension:string;if(parsed.data.format==="bundle"){content=serializeTravelBundle({format:"shadow-life.travel-bundle.v1",exported_trip:raw});mimeType="application/json";extension="json";}else if(parsed.data.format==="gpx"){content=serializeGpx(raw.trip.title,raw.tracks);mimeType="application/gpx+xml";extension="gpx";}else{content=serializeTripIcs(raw.trip);mimeType="text/calendar";extension="ics";}return travelExportResultSchema.parse(portableDocument(parsed.data.format,`${raw.trip.id}.${extension}`,mimeType,content));}
   async previewTravelPortable(context:RequestContext,input:unknown){if(!context.effects.has("travel.trip.read"))throw permissionDenied("travel.trip.read");const parsed=previewTravelPortableInputSchema.safeParse(input);if(!parsed.success)throw invalidInput("portable travel input is invalid",parsed.error.issues.map(issue=>issue.path.join(".")));if(Buffer.byteLength(parsed.data.content,"utf8")>900_000)throw invalidInput("portable travel input exceeds 900000 bytes",["content"]);if(parsed.data.format==="gpx"){let track;try{track=parseGpx(parsed.data.content);}catch(error){throw invalidInput(error instanceof Error?error.message:"GPX is invalid",["content"]);}const latitudes=track.points.map(point=>point.latitude),longitudes=track.points.map(point=>point.longitude);return previewTravelPortableResultSchema.parse({format:"gpx",sha256:portableDocument("gpx","preview.gpx","application/gpx+xml",parsed.data.content).sha256,name:track.name,points:track.points.length,bounds:{south:Math.min(...latitudes),west:Math.min(...longitudes),north:Math.max(...latitudes),east:Math.max(...longitudes)}});}let decoded:unknown;try{decoded=JSON.parse(parsed.data.content);}catch{throw invalidInput("Travel Bundle is not valid JSON",["content"]);}const bundle=travelBundleSchema.safeParse(decoded);if(!bundle.success)throw invalidInput("Travel Bundle structure is invalid",bundle.error.issues.map(issue=>`content.${issue.path.join(".")}`));try{validateTravelBundleSemantics(bundle.data);}catch(error){throw invalidInput(error instanceof Error?error.message:"Travel Bundle semantics are invalid",["content"]);}const value=bundle.data.exported_trip;return previewTravelPortableResultSchema.parse({format:"bundle",sha256:portableDocument("bundle","preview.json","application/json",parsed.data.content).sha256,trip:{id:value.trip.id,title:value.trip.title,starts_on:value.trip.starts_on,ends_on:value.trip.ends_on,time_zone:value.trip.time_zone},counts:{places:value.places.length,maps:value.maps.length,reservations:value.reservations.length,segments:value.segments.length,visits:value.visits.length,day_plans:value.day_plans.length,plan_versions:value.plan_versions.length,tracks:value.tracks.length}});}
   async libraryItem(context:RequestContext,id:string){

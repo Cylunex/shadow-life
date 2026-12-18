@@ -289,6 +289,10 @@ provided by the user. The existing source-specific tools continue to supply evid
 - 查常购价用 `life.purchase_prices`，返回可比行、原单与可换算覆盖。购买行缺少整行包装数量、净含量或优惠依据时可用 `life.set_price_spec` 补充。整单券不摊派，价格按同款、币种、单位和行价口径呈现。
 
 - 从批次找菜用 `life.stock_recipes`，传批次和计划日期。已过期批次不计，未知数量或不兼容单位保留未知。选定食谱后沿用餐单，生成购物清单时带 `shortfall_on` 才按当日全部库存扣减，餐单与采购不会改变食材库存。
+- 查今晚做什么用 `life.kitchen_day`，传 `on`。单道菜的建议量独立计算，全日采购看 `needs`。`missing=null` 需核对，`estimates` 只合计可估部分。没有报价时不可推断为免费。
+- 明确要求扣库存时用 `life.recipe_stock`，传 `action=take`、`on`、`entry_id`、餐次的 `plan_revision` 作为 `expected_plan_revision`，以及 `lots` 中各批的 `lot_id`、`expected_revision` 和实际正数 `quantity`。每餐一次，跳过未使用的批次。撤销用 `action=undo` 和回执或当天 `takes` 中的 `take_id`。手工盘点冲突时重新核对，勿强行覆盖余量。
+- 查资料用 `library.records` 的 `tag` 精确筛选，`document_kind` 可选发票、合同、体检报告、说明书。`document_from` 和 `document_to` 均含当天。
+- `travel.workspace` 传 `trip_id` 后可查本人 `trip_spending`。按币种分别报告支出原额。无字段时不可推断为零。轨迹 `distance_m` 以米计，点数取 `points` 长度，不能据此登记到访。
 - 用户明确要求把已买项入库时，从 `life.kitchen_record` 读取购物清单。已有 `stock_lot_id` 时回读原批次。用户只说买到时仅更新购物状态，不推断入库、付款或进餐。
 - 新入库用 `life.set_food_stock`，传 `shopping_item_id`、`expected_shopping_item_revision` 和原项已关联的 `purchase_item_id`（如有）。使用用户给出的实际正数量和单位，缺少时只追问缺失事实。普通清单数量是总需求，缺项清单是采购计划。遇到 `reused=true` 时报告原批次余量，不说又增加了库存。
 

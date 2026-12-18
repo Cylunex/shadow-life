@@ -462,6 +462,38 @@ export const recordVisitInputSchema = datedFactSchema.extend({
 });
 export const savePlaceInputSchema=z.object({place_id:stableId.optional(),expected_revision:z.number().int().positive().optional(),name:z.string().trim().min(1).max(200),address:z.string().trim().min(1).max(500).optional(),latitude:z.number().min(-90).max(90).optional(),longitude:z.number().min(-180).max(180).optional(),tags:z.array(z.string().trim().min(1).max(64)).max(30).default([]),favorite:z.boolean().default(false)}).strict().superRefine((value,context)=>{if((value.place_id===undefined)!==(value.expected_revision===undefined))context.addIssue({code:"custom",message:"place_id and expected_revision must be supplied together"});if((value.latitude===undefined)!==(value.longitude===undefined))context.addIssue({code:"custom",message:"latitude and longitude must be supplied together"});});
 export const tripPlanItemSchema=z.object({stop_id:stableId.optional(),title:z.string().trim().min(1).max(200),starts_at:instant.optional(),place_id:stableId.optional(),note:z.string().max(1000).optional()}).strict();
+export const kitchenDayInputSchema=z.object({on:localDate}).strict();
+const kitchenIngredient=z.object({
+  name:z.string(),unit:z.string().nullable(),required:canonicalDecimal.nullable(),
+  available:canonicalDecimal.nullable(),missing:canonicalDecimal.nullable(),
+  lots:z.array(z.object({lot_id:stableId,revision:z.number().int().positive(),quantity:canonicalDecimal,
+    expires_on:localDate.nullable(),suggested:canonicalDecimal}).strict())
+}).strict();
+export const kitchenDaySchema=z.object({
+  on:localDate,
+  meals:z.array(z.object({entry_id:stableId,plan_revision:z.number().int().positive(),title:z.string(),meal_type:z.string(),
+    servings:positiveDecimal,ingredients:z.array(kitchenIngredient)}).strict()),
+  needs:z.array(kitchenIngredient.omit({lots:true}).extend({
+    quote:z.object({currency:currencyCode,merchant:z.string().nullable(),occurred_on:localDate,record_id:stableId,
+      price_basis:z.enum(["listed","paid"]),base_unit:z.string(),unit_price:positiveDecimal,amount:canonicalDecimal}).strict().optional()
+  })),
+  estimates:z.array(z.object({currency:currencyCode,amount:canonicalDecimal,budget:canonicalDecimal.nullable(),
+    spent:canonicalDecimal.nullable()}).strict()).optional(),
+  takes:z.array(z.object({take_id:stableId,title:z.string(),entry_id:stableId,
+    lots:z.array(z.object({lot_id:stableId,name:z.string(),quantity:positiveDecimal,unit:z.string(),expires_on:localDate.nullable()}).strict())}).strict())
+}).strict();
+export type KitchenDay=z.infer<typeof kitchenDaySchema>;
+const recipeStockLot=z.object({lot_id:stableId,expected_revision:z.number().int().positive(),quantity:positiveDecimal}).strict();
+const recipeStockLines=z.array(recipeStockLot).min(1).max(200)
+  .refine(lots=>new Set(lots.map(l=>l.lot_id)).size===lots.length,"同一批次只能填写一次");
+export const recipeStockInputSchema=z.object({
+  action:z.enum(["take","undo"]),
+  entry_id:stableId.optional(),on:localDate.optional(),expected_plan_revision:z.number().int().positive().optional(),
+  lots:recipeStockLines.optional(),take_id:stableId.optional()
+}).strict().refine(v=>v.action==="take"
+  ?!!(v.entry_id&&v.on&&v.expected_plan_revision&&v.lots&&!v.take_id)
+  :!!(v.take_id&&!v.entry_id&&!v.on&&!v.expected_plan_revision&&!v.lots),
+  "扣减需传餐单条目、日期、计划版本及逐批用量，撤销只传原扣减编号");
 export const stockRecipeQuerySchema=z.object({lot_id:stableId,on:localDate,offset:z.coerce.number().int().min(0).default(0),limit:z.coerce.number().int().min(1).max(50).default(15)}).strict();
 export type StockRecipeQuery=z.infer<typeof stockRecipeQuerySchema>;
 export const stockRecipesResultSchema=z.object({
@@ -756,16 +788,17 @@ export const standaloneVisitResultSchema = portableVisitSchema.omit({ source_id:
 const workspaceVisitSchema=z.object({id:stableId,can_edit:z.boolean().optional(),trip_id:stableId.nullable(),place_name:z.string(),latitude:coordinateDecimal.nullable(),longitude:coordinateDecimal.nullable(),occurred_on:localDate,occurred_at:instant.nullable(),time_zone:ianaTimeZone,visibility:z.enum(["shared","private"]),revision:z.number().int().positive()}).strict().refine(value=>(value.latitude===null)===(value.longitude===null),{message:"workspace visit coordinates must be supplied together"});
 const portableDayPlanSchema=z.object({id:stableId,trip_id:stableId,plan_date:localDate,items:z.array(tripPlanItemSchema.extend({stop_id:stableId})).max(100),revision:z.number().int().positive(),created_at:instant}).strict();
 const portablePlanVersionSchema=z.object({id:stableId,trip_id:stableId,version:z.number().int().positive(),label:z.string().nullable(),note:z.string().nullable(),snapshot:z.unknown(),content_hash:z.string().regex(/^[0-9a-f]{64}$/u),created_at:instant}).strict();
-const portableTrackSchema=z.object({id:stableId,trip_id:stableId,name:z.string().trim().min(1).max(200),points:z.array(z.object({latitude:z.number().min(-90).max(90),longitude:z.number().min(-180).max(180),elevation_m:z.number().finite().optional(),recorded_at:instant.optional()}).strict()).min(1).max(10_000),original_sha256:z.string().regex(/^[0-9a-f]{64}$/u),created_at:instant}).strict();
+const portableTrackSchema=z.object({id:stableId,trip_id:stableId,name:z.string().trim().min(1).max(200),points:z.array(z.object({latitude:z.number().min(-90).max(90),longitude:z.number().min(-180).max(180),segment_start:z.literal(true).optional(),elevation_m:z.number().finite().optional(),recorded_at:instant.optional()}).strict()).min(1).max(10_000),original_sha256:z.string().regex(/^[0-9a-f]{64}$/u),created_at:instant}).strict();
 const publishedTripPlanSchema=z.object({days:z.array(z.object({plan_date:localDate,items:z.array(tripPlanItemSchema.extend({stop_id:stableId})).max(100)}).strict()).max(366),stop_count:z.number().int().positive()}).strict();
 export const travelWorkspaceResultSchema=z.object({
+  trip_spending:z.array(z.object({currency:currencyCode,amount:canonicalDecimal,entries:z.number().int().positive()}).strict()).optional(),
   places:z.array(portablePlaceSchema).max(200),maps:z.array(portableMapSchema).max(100),
   visits:z.array(workspaceVisitSchema).max(1_000),
   trips:z.array(z.object({id:stableId,title:z.string(),starts_on:localDate,ends_on:localDate,time_zone:ianaTimeZone,revision:z.number().int().positive(),is_owner:z.boolean(),role:z.enum(["owner","editor","viewer"]).nullable(),visibility:z.enum(["shared","private"]).nullable(),latest_plan_version_id:stableId.nullable()}).strict()).max(50),
   selected_trip_id:stableId.nullable(),
   checklist:z.object({id:stableId,trip_id:stableId,revision:z.number().int().positive(),items:z.array(z.object({id:stableId,title:z.string(),state:z.enum(["needed","packed","skipped"]),note:z.string().nullable()}).strict()).max(200)}).strict().nullable(),
   active_run:z.object({id:stableId,trip_id:stableId,plan_version_id:stableId,state:z.literal("active"),started_at:instant,completed_at:instant.nullable(),plan_snapshot:publishedTripPlanSchema,plan_version:z.number().int().positive(),outcomes:z.array(z.object({stop_id:stableId,state:z.enum(["arrived","skipped"]),occurred_at:instant.nullable(),note:z.string().nullable(),revision:z.number().int().positive(),updated_at:instant}).strict()).max(1_000)}).strict().nullable(),
-  tracks:z.array(portableTrackSchema).max(100),day_plans:z.array(portableDayPlanSchema).max(366),
+  tracks:z.array(portableTrackSchema.extend({distance_m:z.number().int().nonnegative().optional()})).max(100),day_plans:z.array(portableDayPlanSchema).max(366),
   segments:z.array(z.object({id:stableId,trip_id:stableId,mode:z.enum(["walk","bike","taxi","car","bus","metro","rail","flight","ferry","other"]),origin:z.string(),destination:z.string(),starts_at:instant.nullable(),ends_at:instant.nullable(),distance_km:canonicalDecimal.nullable(),note:z.string().nullable(),visibility:z.enum(["shared","private"]),revision:z.number().int().positive()}).strict()).max(1_000),
   as_of:instant
 }).strict();
@@ -1105,6 +1138,7 @@ export const writeCommandSchemas = {
   ,"life.save_project":saveLifeProjectInputSchema
   ,"life.save_action_item":saveActionItemInputSchema
   ,"life.save_meal_plan":saveMealPlanInputSchema
+  ,"life.recipe_stock":recipeStockInputSchema
   ,"life.set_food_stock":setFoodStockInputSchema
   ,"life.build_shopping_list":buildShoppingListInputSchema
   ,"life.update_shopping_item":updateShoppingItemInputSchema
@@ -1226,8 +1260,11 @@ export const domainRecordsInputSchema=z.object({
   item_types:z.array(z.string().regex(/^[a-z_]+$/u)).min(1).max(12).optional(),
   query:z.string().trim().min(1).max(200).optional(),limit:z.number().int().min(1).max(100).default(50),cursor:z.string().max(1_000).optional()}).strict();
 export const libraryRecordsInputSchema = domainRecordsInputSchema.extend({
+  tag:z.string().trim().min(1).max(64).optional(),
+  document_from:localDate.optional(),document_to:localDate.optional(),
+  document_kind:z.enum(["发票","合同","体检报告","说明书"]).optional(),
   reading_status:z.enum(["unread","active","completed"]).optional()
-});
+}).refine(v=>!v.document_from||!v.document_to||v.document_from<=v.document_to,"资料起始日期不能晚于结束日期");
 export const healthRecordsInputSchema = domainRecordsInputSchema.extend({id:stableId.optional()});
 export const domainRecordSummarySchema=z.object({
   kind:z.string().min(1).max(80),
