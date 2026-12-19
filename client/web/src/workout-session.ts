@@ -16,6 +16,23 @@ export function validWorkoutSet(set:WorkoutSetDraft,exercise:WorkoutExercise):bo
   return /^\d+$/u.test(set.value)&&Number(set.value)>0&&Number(set.value)<=(exercise.unit==="reps"?1000:7200)&&
     (exercise.equipment!=="dumbbell"||!set.load.trim()||/^(?:0|[1-9]\d{0,2})(?:\.\d{1,3})?$/u.test(set.load.trim()));
 }
+export function workoutTotals(draft:WorkoutDraft){
+  let exercises=0,sets=0,reps=0,seconds=0,unconfirmed=0;
+  for(const row of draft.exercises){
+    let used=false;
+    for(const set of row.sets){
+      if(!set.completed||!validWorkoutSet(set,row.exercise)){
+        if(set.value.trim())unconfirmed++;
+        continue;
+      }
+      used=true;sets++;
+      if(row.exercise.unit==="reps")reps+=Number(set.value);
+      else seconds+=Number(set.value);
+    }
+    if(used)exercises++;
+  }
+  return {exercises,sets,reps,seconds,unconfirmed};
+}
 export function completedSetCount(draft:WorkoutDraft):number{return draft.exercises.reduce((sum,row)=>sum+row.sets.filter(set=>set.completed).length,0);}
 export function replaceSessionExercise(draft:WorkoutDraft, sourceId:string, replacement:WorkoutExercise):WorkoutDraft {
   const source = draft.exercises.find(row => row.exercise.id === sourceId);

@@ -33,6 +33,18 @@ test("item deadlines apply before pagination and stock pages prioritize availabl
   assert.equal(b.stock_truncated,false);
   assert.deepEqual(b.stock_lots.map(lot=>lot.name),["合成食材101","合成食材0"]);
   assert.equal(b.stock_attention?.items[1]?.state,"empty");
+  const filtered=async(stock_state:string,stock_q?:string)=>queries.mealPlanning(context,{on,time_zone,stock_state,stock_q});
+  const match=await queries.mealPlanning(context,{on,time_zone,stock_q:"食材１０１"});
+  assert.deepEqual(match.stock_lots.map(lot=>lot.name),["合成食材101"]);
+  assert.equal(match.stock_truncated,false);
+  assert.equal((await filtered("soon")).stock_lots.length,7);
+  assert.equal((await filtered("empty","食材0")).stock_lots.length,1);
+  assert.equal((await filtered("past")).stock_lots.length,0);
+  assert.equal((await filtered("unknown")).stock_lots.length,0);
+  assert.equal((await filtered("urgent","%")).stock_lots.length,0);
+  assert.equal((await queries.mealPlanning({...context,subjectId:"subject_other"},{on,time_zone,stock_q:"食材101"})).stock_lots.length,0);
+  await assert.rejects(()=>filtered("bad"));
+  await assert.rejects(()=>filtered("soon","x".repeat(201)));
   await assert.rejects(()=>queries.mealPlanning(context,{stock_offset:0.5}));
 
   const plan=await run("life.save_meal_plan",{title:"餐单",starts_on:on,ends_on:on,time_zone,entries:[{title:"用餐",plan_date:on,meal_type:"lunch",servings:"1"}]});

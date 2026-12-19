@@ -31,7 +31,7 @@ test("CLI search, paging and reading filters reach the query service intact",asy
     "life.projects":{query:"打包",action_due:"overdue",on:"2026-12-12",state:"active",offset:20,limit:20},
     "notifications.list":{read_state:"unread",timing:"due",limit:20},
     "life.owned_items":{query:"书房 & 100%",deadline:"warranty",offset:100,time_zone:"Asia/Shanghai",limit:5},
-    "life.meal_planning":{stock_offset:200,time_zone:"Asia/Shanghai",limit:1},
+    "life.meal_planning":{stock_offset:200,stock_q:"牛奶 & 50%",stock_state:"soon",time_zone:"Asia/Shanghai",limit:1},
     "life.planning_agenda":{from_on:"2026-12-12",to_on_exclusive:"2026-12-19",time_zone:"Asia/Shanghai",view:"open",offset:20,limit:20},
     "health.records":{item_types:["workout_session","workout_plan"],limit:8},
     "library.records":{query:"片段",reading_status:"active",item_types:["note","document"],limit:50}

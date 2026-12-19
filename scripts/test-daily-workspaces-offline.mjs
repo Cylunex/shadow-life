@@ -55,7 +55,7 @@ await withOfflinePostgres(async url=>{
       await page.locator('summary').getByText(label,{exact:true}).waitFor();
     }
     await navigate('plan','meals');await page.locator('summary').getByText('门店食品库',{exact:true}).waitFor();
-    await page.getByLabel('筛选已加载批次').selectOption('soon');await page.getByText('临期牛奶 · 1 份',{exact:true}).waitFor();assert.equal(await page.locator('.stock-attention-list li').count(),1);
+    await page.getByLabel('筛选库存批次').selectOption('soon');await page.getByText('临期牛奶 · 1 份',{exact:true}).waitFor();assert.equal(await page.locator('.stock-attention-list li').count(),1);
     const recipes=page.locator('.stock-attention-list details');
     await recipes.getByText('用这批食材找菜',{exact:true}).click();
     await recipes.getByRole('heading',{name:'牛奶粥 · 1 份'}).waitFor();
@@ -84,9 +84,9 @@ await withOfflinePostgres(async url=>{
     await list.getByText('已入库 · 查看批次').waitFor();
     assert.equal(await list.getByRole('button',{name:'记录实际入库'}).count(),0);
     await page.setViewportSize({width:1440,height:1000});
-    await page.getByLabel('筛选已加载批次').selectOption('soon');
-    await page.locator('.stock-attention-list').getByRole('button',{name:'校正'}).click();await page.getByLabel('实际数量').fill('0');await page.getByRole('button',{name:'保存库存批次',exact:true}).click();await page.getByText('当前筛选下没有已加载批次。',{exact:true}).waitFor();
-    await page.getByLabel('筛选已加载批次').selectOption('empty');await page.waitForFunction(()=>document.querySelectorAll('.stock-attention-list li').length===2);assert.equal((await pool.query("select note from food_stock_lots where name='临期牛奶'")).rows[0].note,'保留批次备注');await screenshot('food-desktop');console.log('PASS food expiry filter, zero stock and visible edit form');
+    await page.getByLabel('筛选库存批次').selectOption('soon');
+    await page.locator('.stock-attention-list').getByRole('button',{name:'校正'}).click();await page.getByLabel('实际数量').fill('0');await page.getByRole('button',{name:'保存库存批次',exact:true}).click();await page.getByText('当前筛选下没有库存批次。',{exact:true}).waitFor();
+    await page.getByLabel('筛选库存批次').selectOption('empty');await page.waitForFunction(()=>document.querySelectorAll('.stock-attention-list li').length===2);assert.equal((await pool.query("select note from food_stock_lots where name='临期牛奶'")).rows[0].note,'保留批次备注');await screenshot('food-desktop');console.log('PASS food expiry filter, zero stock and visible edit form');
     await navigate('record','food');
     const diary=page.locator('.meal-diary');
     const diaryDate=diary.getByLabel('查看日期');
@@ -560,13 +560,17 @@ await withOfflinePostgres(async url=>{
     const config=join(output,`offline-${randomUUID()}.json`);
     await writeFile(config,JSON.stringify({api:origin,token:`dev:${ctx.subjectId}`}),{mode:0o600});
     try{
+      const stock=await runSkill(config,'call','life.meal_planning',{stock_q:'牛奶',stock_state:'empty',limit:1});
+      assert.deepEqual(stock.stock_lots?.map(lot=>lot.name),['临期牛奶']);
+      assert.equal(stock.stock_attention?.items.length,1);
+      assert.equal(stock.stock_truncated,false);
       const low=await runSkill(config,'call','money.use_cycles',{q:'洗衣液',balance_status:'replenish',limit:1});
       assert.equal(low.items?.[0]?.id,supplyId,JSON.stringify(low));
       const home=await runSkill(config,'call','life.daily_attention',{section:'training',time_zone:'Asia/Shanghai'});
       assert.equal(home.training?.plans.length,2,JSON.stringify(home));
       assert.equal(home.supplies,undefined);
     }finally{await unlink(config);}
-    console.log('PASS local skill queries for supplies and daily training');
+    console.log('PASS local skill queries for filtered stock, supplies and daily training');
     console.log('PASS cross-zone supplies, manual threshold, focused record, home attention and training');
     const itinerary=renderOfflineItinerary({trip:{title:'合成离线旅行',starts_on:'2026-10-22',ends_on:'2026-10-23',time_zone:'Asia/Shanghai'},day_plans:[],segments:[{origin:'出发点',destination:'目的地',mode:'rail',starts_at:'2026-10-21T08:00:00Z',ends_at:'2026-10-21T10:00:00Z'}],reservations:[{title:'两晚住宿',reservation_type:'hotel',state:'confirmed',starts_at:'2026-10-21T06:00:00Z',ends_at:'2026-10-23T04:00:00Z',origin:null,destination:null,confirmation_code:'EXAMPLE'}],visits:[]},{id:'list_export',trip_id:'trip_export',revision:1,items:[{id:'check_export',title:'证件',state:'packed',note:null}]});
     await writeFile(`${output}/travel-offline.html`,itinerary);await page.setContent(itinerary);await context.setOffline(true);await page.getByText('☑ 证件（已备好）',{exact:true}).waitFor();await screenshot('travel-narrow');await page.setViewportSize({width:1440,height:1000});await screenshot('travel-desktop');console.log('PASS standalone itinerary stays readable without network');

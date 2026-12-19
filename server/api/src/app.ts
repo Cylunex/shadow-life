@@ -347,6 +347,8 @@ export function createApp(dependencies: { unitOfWork: PostgresUnitOfWork; execut
   app.get("/api/planning/agenda",async context=>context.json(await dependencies.queries.planningAgenda(context.get("requestContext"),planningAgendaInputSchema.parse({view:context.req.query("view"),offset:Number(context.req.query("offset")??0),from_on:context.req.query("from_on"),to_on_exclusive:context.req.query("to_on_exclusive"),time_zone:context.req.query("time_zone"),limit:Number(context.req.query("limit")??"100")}))));
   app.get("/api/life/kitchen-records/:kind/:id",async c=>{c.header("Cache-Control","no-store");return c.json(await dependencies.queries.kitchenRecord(c.get("requestContext"),{kind:c.req.param("kind"),id:c.req.param("id")}));});
   app.get("/api/life/meal-planning",async context=>context.json(await dependencies.queries.mealPlanning(context.get("requestContext"),{
+    ...(context.req.query("stock_q")!==undefined?{stock_q:context.req.query("stock_q")}:{}),
+    ...(context.req.query("stock_state")!==undefined?{stock_state:context.req.query("stock_state")}:{}),
     ...(context.req.query("stock_offset")?{stock_offset:Number(context.req.query("stock_offset"))}:{}),
     ...(context.req.query("on")?{on:context.req.query("on")}:{}),...(context.req.query("time_zone")?{time_zone:context.req.query("time_zone")}:{}),...(context.req.query("plan_date")?{plan_date:context.req.query("plan_date")}:{}),...(context.req.query("after_plan_id")?{after_plan_id:context.req.query("after_plan_id")}:{}),limit:Number(context.req.query("limit")??"20")})));
   app.get("/api/life/purchase-items",async context=>context.json(await dependencies.queries.purchaseItems(context.get("requestContext"),context.req.query("q"),Number(context.req.query("limit")??"50"))));

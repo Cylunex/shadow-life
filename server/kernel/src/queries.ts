@@ -57,7 +57,7 @@ import { invalidInput, notFound, permissionDenied } from "./errors.js";
 import { queryFoundation } from "./foundation.js";
 import { inspectLibraryOrder } from "./library-order.js";
 import {
-  assessmentDate, buildItemAttention, buildStockAttention, returnDays, warrantyDays
+  assessmentDate, buildItemAttention, buildStockAttention, stockSoonDays, returnDays, warrantyDays
 } from "./planning-attention.js";
 import { type RequestContext, type TransactionStore, type UnitOfWork } from "./ports.js";
 import { healthDailyWire, healthRecordWire, lifeRecordWire, travelTripWire } from "./record-projections.js";
@@ -763,8 +763,10 @@ export class QueryService {
     return kitchenRecordResultSchema.parse({kind,record:row});
   }
   async mealPlanning(context:RequestContext,input:unknown={}){if(!context.effects.has("life.meal_plan.read"))throw permissionDenied("life.meal_plan.read");const parsed=mealPlanningInputSchema.safeParse(input);if(!parsed.success)throw invalidInput("meal planning query is invalid",parsed.error.issues.map(issue=>issue.path.join(".")));const {plan_date,after_plan_id,limit}=parsed.data;
-    const raw=mealPlanningResultSchema.parse(await this.unitOfWork.read(store=>store.mealPlanning(context.subjectId,plan_date?limit+1:limit,undefined,plan_date?{date:plan_date,after:after_plan_id}:undefined,parsed.data.stock_offset)));
-    const attention=buildStockAttention(raw.stock_lots,raw.as_of,parsed.data.time_zone,parsed.data.on);
+    const {stock_q:q,stock_state:state,stock_offset:offset,time_zone}=parsed.data;
+    const on=assessmentDate(new Date().toISOString(),time_zone,parsed.data.on);
+    const raw=mealPlanningResultSchema.parse(await this.unitOfWork.read(store=>store.mealPlanning(context.subjectId,plan_date?limit+1:limit,undefined,plan_date?{date:plan_date,after:after_plan_id}:undefined,offset,{q,state,on,soonDays:stockSoonDays})));
+    const attention=buildStockAttention(raw.stock_lots,raw.as_of,time_zone,on);
     if(!plan_date) return {...raw,stock_attention:attention};
     const plans=raw.meal_plans.slice(0,limit),ids=new Set(plans.map(plan=>plan.id));
     return {...raw,meal_plans:plans,shopping_lists:raw.shopping_lists.filter(list=>ids.has(list.meal_plan_id)),stock_attention:attention,

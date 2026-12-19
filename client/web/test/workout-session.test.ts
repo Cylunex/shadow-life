@@ -1,3 +1,4 @@
+import {workoutTotals} from "../src/workout-session.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { homeWorkoutMenu, strengthSessionSchema } from "@shadow/contracts";
@@ -59,4 +60,13 @@ test("replacement retains performed sets and resets the remaining inputs for the
   const back=replaceSessionExercise(next,timed.id,press);
   assert.equal(back.exercises.length,1);
   assert.deepEqual(back.exercises[0]!.sets,[input.exercises[0]!.sets[0],blankSet()]);
+});
+
+test("session feedback counts only confirmed movements, keeps seconds apart, and flags entered sets",()=>{
+  const input=draft();
+  input.exercises[0]!.sets=[{value:"10",load:"4.5",completed:true},{value:"9",load:"",completed:false}];
+  input.exercises.push({exercise:timed,sets:[{value:"45",load:"",completed:true},blankSet()]});
+  assert.deepEqual(workoutTotals(input),{exercises:2,sets:2,reps:10,seconds:45,unconfirmed:1});
+  input.exercises[0]!.sets[0]!.completed=false;
+  assert.deepEqual(workoutTotals(input),{exercises:1,sets:1,reps:0,seconds:45,unconfirmed:2});
 });

@@ -265,11 +265,16 @@ ${date} 13:00:00,商户消费,合成批量乙,样品,支出,4.50,零钱,支付�
     await cards.getByRole('button',{name:'新增次卡'}).click();
     await cards.getByLabel('卡名',{exact:true}).fill('测试次卡');
     await cards.getByLabel('总次数').fill('5');
+    const endCard=new Date(date+'T12:00Z');endCard.setUTCDate(endCard.getUTCDate()+6);
+    await cards.getByLabel(/有效期至/).fill(endCard.toISOString().slice(0,10));
     await page.route('**/api/money/service-cards?**',route=>route.fulfill({status:503,json:{message:'合成回读失败'}}),{times:1});
     await cards.getByRole('button',{name:'保存次卡'}).click();
     await cards.getByText('次卡已保存',{exact:true}).waitFor();
     assert.equal(await cards.getByRole('button',{name:'保存次卡'}).count(),0);
     await cards.getByRole('button',{name:'重新读取已保存的次卡'}).click();
+    await cards.getByText('试排使用日 · 有效期内还剩 7 天').click();
+    await cards.getByRole('button',{name:'周一',exact:true}).click();
+    await cards.getByText('可安排 1 天 · 到期仍剩 4 次').waitFor();
     await cards.getByRole('button',{name:'记录使用',exact:true}).click();
     await cards.locator('.service-card-detail').getByText(/剩余 4 次/).waitFor();
     assert.equal(await cards.locator('.record-grid article').count(),1);

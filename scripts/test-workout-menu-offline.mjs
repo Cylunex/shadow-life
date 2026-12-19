@@ -64,8 +64,10 @@ await withOfflinePostgres(async url=>{
     assert.equal(await menu.getByRole('button',{name:'结束并保存'}).isDisabled(),true);
     await press.getByLabel('哑铃地板卧推第1组次数',{exact:true}).fill('10');await press.getByLabel('哑铃地板卧推第1组每只哑铃公斤',{exact:true}).fill('4.5');
     // A populated input alone is not a completed set.
+    await menu.getByText(/另有 1 组已填写但未确认/).waitFor();
     assert.equal(await menu.getByRole('button',{name:'结束并保存'}).isDisabled(),true);
     await press.getByRole('button',{name:'哑铃地板卧推第1组完成',exact:true}).click();
+    await menu.getByText("已确认 1 个动作 · 1 组 · 10 次").waitFor();
     await menu.getByRole('complementary',{name:'组间休息'}).waitFor();
     await press.getByRole('button',{name:'加一组'}).click();
     assert.equal(await press.getByLabel('哑铃地板卧推第2组次数',{exact:true}).inputValue(),'10');

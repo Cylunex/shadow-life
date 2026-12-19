@@ -131,7 +131,8 @@ export interface TransactionStore {
   lifeReviews(subjectId:string,limit:number,authorizedDomains:readonly string[],id?:string,filters?:Omit<import("@shadow/contracts").ReviewQuery,"id"|"limit">):Promise<unknown>;
   lifeProjects(subjectId:string,state:string|undefined,limit:number,authorizedKinds:readonly string[],id?:string,filter?:{offset:number;query?:string;actionDue?:"open"|"overdue"|"today"|"undated";on?:string}):Promise<unknown>;
   planningAgenda(subjectId:string,input:{openOnly:boolean;offset:number;fromOn:string;toOnExclusive:string;timeZone:string;limit:number;includeProjects:boolean;includeMoney:boolean;includeHealth:boolean}):Promise<{items:readonly PlanningAgendaItem[];truncated:boolean;asOf:string}>;
-  mealPlanning(subjectId:string,limit:number,exact?:{kind:"meal_plan"|"shopping_list"|"food_stock_lot";id:string},day?:{date:string;after?:string|undefined},stockOffset?:number):Promise<unknown>;
+  mealPlanning(subjectId:string,limit:number,exact?:{kind:"meal_plan"|"shopping_list"|"food_stock_lot";id:string},day?:{date:string;after?:string|undefined},stockOffset?:number,
+    stock?:{q:string|undefined;state:"urgent"|"soon"|"past"|"unknown"|"empty"|undefined;on:string;soonDays:number}):Promise<unknown>;
   purchaseItems(subjectId:string,query:string|undefined,limit:number):Promise<unknown>;
   foreignEntries(subjectId:string,tripId:string|undefined,limit:number,includeTrip:boolean,settlementState?:"pending"|"settled",id?:string):Promise<unknown>;
   agentPersonalContext(subjectId:string,aliasKinds:readonly string[],includeMealTemplates:boolean,includeArchivedTemplates?:boolean):Promise<{aliases:readonly Record<string,unknown>[];mealTemplates:readonly Record<string,unknown>[]}>;

@@ -4,7 +4,7 @@ import {StockRecipes} from "./StockRecipes.js";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { positiveDecimal, type mealPlanEntryInputSchema, type mealPlanningResultSchema } from "@shadow/contracts";
 import type { Execute } from "./command-controller.js";
-import { deadlineLabel, isUpcoming, type StockAttention } from "./planning-attention.js";
+import { deadlineLabel, type StockAttention } from "./planning-attention.js";
 import { ShoppingListCard } from "./ShoppingListCard.js";
 
 type Recipe={id:string;title:string;revision:number};
@@ -22,37 +22,62 @@ export function MealPlanningPanel({headers,capabilities,execute}:{headers:Header
   const [stockSearch,setStockSearch]=useState(""),[paging,setPaging]=useState(false);
   const stockPage=useRef<AbortController|null>(null);
   const stockStates=new Map(stockAttention?.items.map(item=>[item.lot_id,item]));
-  const visibleStock=stockLots.filter(lot=>{const state=stockStates.get(lot.id);return lot.name.toLocaleLowerCase().includes(stockSearch.trim().toLocaleLowerCase())
-    &&(stockFilter==="all"||stockFilter==="soon"&&isUpcoming(state)||stockFilter===state?.state);});
+  type StockPage={stock_lots:StockLot[];stock_truncated:boolean;stock_attention?:StockAttention};
+  const [firstPage,setFirstPage]=useState<StockPage>();
+  const [stockError,setStockError]=useState("");
+  const filterKey=useRef("");
+  const retryFromStart=useRef(false);
+  const visibleStock=stockLots;
   const [listState,setListState]=useState<"loading"|"loaded"|"error">("loading");
-  async function loadMoreStock(){
+  async function loadMoreStock(reset=false){
     stockPage.current?.abort();
     const request=new AbortController();stockPage.current=request;
-    const query=new URLSearchParams({limit:"1",stock_offset:String(stockLots.length),
-      time_zone:stockAttention?.time_zone??Intl.DateTimeFormat().resolvedOptions().timeZone});
-    if(stockAttention)query.set("on",stockAttention.on);
-    setPaging(true);setError(undefined);
+    const attention=reset?firstPage?.stock_attention:stockAttention;
+    const query=new URLSearchParams({limit:"1",stock_offset:String(reset?0:stockLots.length),
+      time_zone:attention?.time_zone??Intl.DateTimeFormat().resolvedOptions().timeZone});
+    if(attention)query.set("on",attention.on);
+    if(stockSearch.trim())query.set("stock_q",stockSearch.trim());
+    if(stockFilter!=="all")query.set("stock_state",stockFilter);
+    retryFromStart.current=reset;
+    setPaging(true);setStockError("");
     try{
       const response=await fetch(`/api/life/meal-planning?${query}`,{headers,signal:request.signal});
       if(!response.ok)throw new Error(`读取库存失败（HTTP ${response.status}）`);
       const page=await response.json() as {stock_lots:StockLot[];stock_truncated:boolean;stock_attention:StockAttention};
       if(request.signal.aborted)return;
-      const known=new Set(stockLots.map(lot=>lot.id));
+      const known=new Set(reset?[]:stockLots.map(lot=>lot.id));
       if(page.stock_lots.some(lot=>known.has(lot.id))){
         await load();
         setError("库存有变动，已从第一页重新读取。");
         return;
       }
-      setStockLots([...stockLots,...page.stock_lots]);
-      setStockAttention({...page.stock_attention,items:[...stockAttention?.items??[],...page.stock_attention.items]});
+      setStockLots(reset?page.stock_lots:[...stockLots,...page.stock_lots]);
+      setStockAttention(reset?page.stock_attention:{...page.stock_attention,items:[...stockAttention?.items??[],...page.stock_attention.items]});
       setStockTruncated(page.stock_truncated);
     }catch(caught){
-      if(!request.signal.aborted)setError(caught instanceof Error?caught.message:"读取库存失败");
+      if(!request.signal.aborted)setStockError(caught instanceof Error?caught.message:"读取库存失败");
     }finally{if(!request.signal.aborted)setPaging(false);}
   }
+  useEffect(()=>{
+    if(!firstPage)return;
+    stockPage.current?.abort();
+    setStockError("");
+    const key=JSON.stringify([stockFilter,stockSearch.trim()]);
+    const changed=filterKey.current!==key;
+    filterKey.current=key;
+    if(!stockSearch.trim()&&stockFilter==="all"){
+      setStockLots(firstPage.stock_lots);setStockAttention(firstPage.stock_attention);
+      setStockTruncated(firstPage.stock_truncated);setPaging(false);return;
+    }
+    // Keep expanded recipe actions mounted when an edit refreshes the same filtered page.
+    if(changed){setStockLots([]);setStockTruncated(false);}
+    setPaging(true);
+    const timer=setTimeout(()=>void loadMoreStock(true),stockSearch.trim()?220:0);
+    return ()=>{clearTimeout(timer);stockPage.current?.abort();};
+  },[firstPage,stockSearch,stockFilter]);
   async function load(signal:AbortSignal|null=null){
     stockPage.current?.abort();setPaging(false);
-    const [workspace,catalog]=await Promise.all([fetch(`/api/life/meal-planning?limit=20&time_zone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`,{headers,signal}),fetch("/api/life/foods?limit=100",{headers,signal})]);if(!workspace.ok)throw new Error(`读取餐单失败（HTTP ${workspace.status}）`);const value=await workspace.json() as {meal_plans:MealPlan[];shopping_lists:ShoppingList[];stock_lots:StockLot[];stock_truncated:boolean;stock_attention?:StockAttention};if(signal?.aborted)return;setListState("loaded");setStockAttention(value.stock_attention);setPlans(value.meal_plans);setLists(value.shopping_lists);setStockLots(value.stock_lots);setStockTruncated(value.stock_truncated);if(catalog.ok){const values=await catalog.json() as {recipes:Recipe[]};if(signal?.aborted)return;setRecipes(values.recipes);}}
+    const [workspace,catalog]=await Promise.all([fetch(`/api/life/meal-planning?limit=20&time_zone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`,{headers,signal}),fetch("/api/life/foods?limit=100",{headers,signal})]);if(!workspace.ok)throw new Error(`读取餐单失败（HTTP ${workspace.status}）`);const value=await workspace.json() as {meal_plans:MealPlan[];shopping_lists:ShoppingList[];stock_lots:StockLot[];stock_truncated:boolean;stock_attention?:StockAttention};if(signal?.aborted)return;setListState("loaded");setFirstPage(value);setPlans(value.meal_plans);setLists(value.shopping_lists);if(catalog.ok){const values=await catalog.json() as {recipes:Recipe[]};if(signal?.aborted)return;setRecipes(values.recipes);}}
   useEffect(()=>{
     const request=new AbortController();
     void load(request.signal).catch(caught=>{
@@ -90,7 +115,7 @@ export function MealPlanningPanel({headers,capabilities,execute}:{headers:Header
     {plans.length>0&&<fieldset className="extra-items"><legend>购物清单额外项目</legend>{extras.map((item,index)=><div className="ingredient-row" key={index}><label>名称<input value={item.name} onChange={event=>setExtras(current=>current.map((value,position)=>position===index?{...value,name:event.target.value}:value))}/></label><label>数量<input inputMode="decimal" value={item.quantity} onChange={event=>setExtras(current=>current.map((value,position)=>position===index?{...value,quantity:event.target.value}:value))}/></label><label>单位<input value={item.unit} onChange={event=>setExtras(current=>current.map((value,position)=>position===index?{...value,unit:event.target.value}:value))}/></label><button type="button" className="icon-button" aria-label={`移除第 ${index+1} 项`} disabled={extras.length===1} onClick={()=>setExtras(current=>current.filter((_,position)=>position!==index))}>×</button></div>)}<button type="button" className="secondary" onClick={()=>setExtras(current=>[...current,{name:"",quantity:"",unit:""}])}>＋ 添加项目</button></fieldset>}
     {lists.map(list=><ShoppingListCard key={list.id} list={list} plan={plans.find(p=>p.id===list.meal_plan_id)} headers={headers} capabilities={capabilities}
       execute={execute} pending={pending} setPending={setPending} reload={load}/>)}
-    {capabilities.has("life.set_food_stock")&&showStockEditor&&<form className="compact-form stock-form" onSubmit={saveStock}><h3>{stockEditing?"更新食品库存":"显式记录食品库存"}</h3><p>填写实际持有量；买到、下单和购物清单状态不会自动改变库存。数量为 0 表示已核实没有。</p><label>食品<input required value={stockName} onChange={event=>setStockName(event.target.value)}/></label><label>实际数量<input required inputMode="decimal" value={stockQuantityValue} onChange={event=>setStockQuantityValue(event.target.value)}/></label><label>单位<input required value={stockUnit} onChange={event=>setStockUnit(event.target.value)}/></label><label>到期日<input type="date" value={stockExpiry} onChange={event=>setStockExpiry(event.target.value)}/></label><button disabled={pending}>保存库存批次</button></form>}<div className="attention-toolbar"><h3>食品期限</h3>{capabilities.has("life.set_food_stock")&&<button type="button" className="secondary" onClick={()=>{setStockEditing(undefined);setStockName("");setStockQuantityValue("");setStockUnit("");setStockExpiry("");setShowStockEditor(value=>!value);}}>{showStockEditor?"收起库存编辑":"＋ 记录库存"}</button>}<label>搜索已加载食品<input type="search" value={stockSearch} onChange={event=>setStockSearch(event.target.value)} placeholder="食品名称"/></label><label>筛选已加载批次<select value={stockFilter} onChange={event=>setStockFilter(event.target.value)}><option value="all">全部批次</option><option value="soon">未来 7 天内到期（含今天）</option><option value="past">已过到期日</option><option value="unknown">未记录日期</option><option value="empty">已用完</option></select></label><small>{stockAttention?`按 ${stockAttention.on} · ${stockAttention.time_zone} 判断`:"期限状态未载入"} · 已加载 {stockLots.length} 个批次</small></div>{listState==="loaded"&&!visibleStock.length&&<p>当前筛选下没有已加载批次。</p>}{visibleStock.length>0&&<ul className="action-list stock-attention-list">{visibleStock.map(lot=><li key={lot.id}><b>{lot.name} · {lot.quantity} {lot.unit}</b><small>{lot.expires_on?`到期 ${lot.expires_on} · `:""}{deadlineLabel(stockStates.get(lot.id))}</small>{capabilities.has("life.stock_recipes")&&<StockRecipes lot={lot.id} on={localDate()} headers={headers} execute={execute} capabilities={capabilities} onChanged={load}/>}{capabilities.has("life.set_food_stock")&&<button type="button" className="secondary" onClick={()=>{setShowStockEditor(true);setStockEditing(lot);setStockName(lot.name);setStockQuantityValue(lot.quantity);setStockUnit(lot.unit);setStockExpiry(lot.expires_on??"");}}>校正</button>}</li>)}</ul>}{stockTruncated&&<div className="attention-toolbar"><small>还有更多库存批次，清单已按全部批次核对。</small>
+    {capabilities.has("life.set_food_stock")&&showStockEditor&&<form className="compact-form stock-form" onSubmit={saveStock}><h3>{stockEditing?"更新食品库存":"显式记录食品库存"}</h3><p>填写实际持有量；买到、下单和购物清单状态不会自动改变库存。数量为 0 表示已核实没有。</p><label>食品<input required value={stockName} onChange={event=>setStockName(event.target.value)}/></label><label>实际数量<input required inputMode="decimal" value={stockQuantityValue} onChange={event=>setStockQuantityValue(event.target.value)}/></label><label>单位<input required value={stockUnit} onChange={event=>setStockUnit(event.target.value)}/></label><label>到期日<input type="date" value={stockExpiry} onChange={event=>setStockExpiry(event.target.value)}/></label><button disabled={pending}>保存库存批次</button></form>}<div className="attention-toolbar"><h3>食品期限</h3>{capabilities.has("life.set_food_stock")&&<button type="button" className="secondary" onClick={()=>{setStockEditing(undefined);setStockName("");setStockQuantityValue("");setStockUnit("");setStockExpiry("");setShowStockEditor(value=>!value);}}>{showStockEditor?"收起库存编辑":"＋ 记录库存"}</button>}<label>搜索全部食品库存<input type="search" maxLength={200} value={stockSearch} onChange={event=>setStockSearch(event.target.value)} placeholder="食品名称"/></label><label>筛选库存批次<select value={stockFilter} onChange={event=>setStockFilter(event.target.value)}><option value="all">全部批次</option><option value="urgent">已过期和临期</option><option value="soon">未来 7 天内到期（含今天）</option><option value="past">已过到期日</option><option value="unknown">未记录日期</option><option value="empty">已用完</option></select></label><small>{stockAttention?`按 ${stockAttention.on} · ${stockAttention.time_zone} 判断`:"期限状态未载入"} · 已加载 {stockLots.length} 个批次</small></div>{stockError?<p role="alert">{stockError} <button type="button" onClick={()=>void loadMoreStock(retryFromStart.current)}>重试库存查询</button></p>:paging?<p role="status">正在查询库存…</p>:listState==="loaded"&&!visibleStock.length&&<p>当前筛选下没有库存批次。</p>}{visibleStock.length>0&&<ul className="action-list stock-attention-list">{visibleStock.map(lot=><li key={lot.id}><b>{lot.name} · {lot.quantity} {lot.unit}</b><small>{lot.expires_on?`到期 ${lot.expires_on} · `:""}{deadlineLabel(stockStates.get(lot.id))}</small>{capabilities.has("life.stock_recipes")&&<StockRecipes lot={lot.id} on={localDate()} headers={headers} execute={execute} capabilities={capabilities} onChanged={load}/>}{capabilities.has("life.set_food_stock")&&<button type="button" className="secondary" onClick={()=>{setShowStockEditor(true);setStockEditing(lot);setStockName(lot.name);setStockQuantityValue(lot.quantity);setStockUnit(lot.unit);setStockExpiry(lot.expires_on??"");}}>校正</button>}</li>)}</ul>}{stockTruncated&&!stockError&&<div className="attention-toolbar"><small>还有更多库存批次，清单已按全部批次核对。</small>
       <button type="button" className="secondary" disabled={paging||pending} onClick={()=>void loadMoreStock()}>{paging?"加载中…":"继续加载库存"}</button></div>}
   </section>;
 }

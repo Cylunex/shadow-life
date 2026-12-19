@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { homeWorkoutMenu, workoutThemeForDate, workoutDifficultyLabels, workoutFocusLabels, type WorkoutFocus, type WorkoutMenu, type WorkoutExercise } from "@shadow/contracts";
 import type { Execute } from "./command-controller.js";
 import { buildMenuPlan, loadMenuPlans, menuForPlan, type MenuPlan } from "./workout-menu.js";
-import { blankSet, nextWorkoutSet, replaceSessionExercise, buildSessionWorkout, completedSetCount, emptyWorkout, planWeekdays, readWorkoutDraft, restSeconds, suggestedPlan, validWorkoutSet, workoutDraftKey, type SessionExercise, type WorkoutDraft } from "./workout-session.js";
+import { blankSet, nextWorkoutSet, replaceSessionExercise, buildSessionWorkout, workoutTotals, emptyWorkout, planWeekdays, readWorkoutDraft, restSeconds, suggestedPlan, validWorkoutSet, workoutDraftKey, type SessionExercise, type WorkoutDraft } from "./workout-session.js";
 import { WorkoutPanel } from "./WorkoutPanel.js";
 import "./workout-menu.css";
 
@@ -110,7 +110,7 @@ function WorkoutMenuPanel({headers,capabilities,execute,date,timeZone,onChanged,
     setError("");setDraft(current=>({...current,restUntil:set.completed?current.restUntil:Date.now()+restLength*1000,exercises:current.exercises.map(item=>item.exercise.id===row.exercise.id?{...item,sets:item.sets.map((value,i)=>i===index?{...value,completed:!value.completed}:value)}:item)}));
   }
   const visible=menu.exercises.filter(item=>(query.trim()?item.name.includes(query.trim()):item.focus===focus)&&(difficulty==="all"||item.difficulty===difficulty)&&(equipment==="all"||item.equipment===equipment));
-  const completed=completedSetCount(draft),remaining=restSeconds(draft.restUntil,now);
+  const totals=workoutTotals(draft),completed=totals.sets,remaining=restSeconds(draft.restUntil,now);
   return <section className="workout-menu editor-card" aria-label="自选训练动作菜单">
     <header className="training-hero"><div><span className="eyebrow">{draft.started?"训练进行中":"今天练什么"}</span><h2>{workoutFocusLabels[draft.focus]}<small>自选训练</small></h2><p>{selected?.title??(draft.planId?"已保留原计划的训练草稿":"自由训练 · 徒手 / 哑铃")}</p></div><div className="training-count"><strong>{completed}</strong><span>已完成组数</span></div></header>
     <nav className="training-tabs" aria-label="训练导航">{[["today","今日训练"],["library","动作库"],["plans","我的计划"]].map(([key,label])=><button key={key} type="button" aria-current={tab===key?"page":undefined} onClick={()=>setTab(key!)}>{label}</button>)}</nav>
@@ -145,7 +145,14 @@ function WorkoutMenuPanel({headers,capabilities,execute,date,timeZone,onChanged,
           </select></label>}
           <div className="training-row-actions"><button type="button" className="secondary" disabled={pending||index===0} onClick={()=>moveExercise(index,-1)}>上移</button><button type="button" className="secondary" disabled={pending||index===draft.exercises.length-1} onClick={()=>moveExercise(index,1)}>下移</button><button type="button" className="secondary" disabled={pending||row.sets.some(set=>set.completed)} onClick={()=>removeExercise(index)}>移除</button></div>
         </article>)}
-        {draft.started&&<><p className="menu-tip">只有点过“完成”的组会保存。重量按每只哑铃填写；单侧动作按每侧次数记录。</p>{canWrite&&<button type="button" disabled={pending||!completed} onClick={()=>void record()}>结束并保存 · {completed} 组</button>}</>}
+        {draft.started&&<>
+          <p className="menu-tip">重量按每只哑铃填写，单侧动作按每侧次数记录。点过“完成”的组才会保存。</p>
+          <div className="training-summary" role="status" aria-label="本次训练汇总">
+            <strong>已确认 {totals.exercises} 个动作 · {completed} 组{totals.reps>0?` · ${totals.reps} 次`:""}{totals.seconds>0?` · ${totals.seconds} 秒`:""}</strong>
+            {totals.unconfirmed>0&&<small>另有 {totals.unconfirmed} 组已填写但未确认，保存时将跳过。</small>}
+          </div>
+          {canWrite&&<button type="button" disabled={pending||!completed} onClick={()=>void record()}>结束并保存 · {completed} 组</button>}
+        </>}
         <button type="button" className="secondary" disabled={pending||completed>0} onClick={()=>{setDraft(emptyWorkout(date,timeZone,draft.focus,draft.planId));setError("");}}>清空未完成的组合</button>
       </>}
     </section>}

@@ -47,6 +47,7 @@ await withOfflinePostgres(async url=>{
   assert.equal(suggestions.items[0].previous_amount,"4.00");
   assert.equal(suggestions.items[0].next_due_on,"2027-01-04");
   await run("money.set_budget",{period:"2026-12",category:null,amount:"100.00",currency:"CNY"});
+  await run("money.set_budget",{period:"2026-12",category:"合成测试",amount:"200.00",currency:"CNY"});
   const project=await run("life.save_project",{title:"合成行前准备",goal:"核对行李",state:"active",links:[],milestones:[]});
   for(const [title,due_on,extra] of [
     ["合成取票",date,{scheduled_at:"2026-12-12T09:30:00Z",scheduled_time_zone:time_zone}],
@@ -94,7 +95,8 @@ await withOfflinePostgres(async url=>{
   await page.getByText(/下次提醒 2026-12-22/).waitFor();
   await page.goto(origin+'?tab=plan&section=budget&period=2026-12');
   await page.locator(".budget-balance").getByText("超出 6.00 CNY · 已用 106%").waitFor();
-  await page.getByRole("link",{name:"查看支出明细"}).click();
+  await page.getByText("含今天还剩 20 天 · 日均可用 10 CNY").waitFor();
+  await page.locator(".plan-card").filter({hasText:"总预算"}).getByRole("link",{name:"查看支出明细"}).click();
   await page.waitForURL(url=>url.searchParams.get("period")==="2026-12"&&url.searchParams.get("entry_type")==="expense"&&url.searchParams.get("money_currency")==="CNY");
   await page.locator(".money-records li").nth(1).waitFor();
   assert.equal(await page.locator(".money-records li").count(),2);
@@ -237,10 +239,18 @@ async function testPlanningLists({page,origin,pool,run,ctx,date}){
   await page.evaluate(()=>Object.defineProperty(navigator,"clipboard",{value:undefined,configurable:true}));
   await total.getByRole("button",{name:/复制采购缺口/}).click();
   assert.match(await total.getByLabel("请手动复制").inputValue(),/^合成食材101 · 1(?:\.0+)? 份$/);
-  await page.getByLabel("搜索已加载食品").fill("合成食材101");
-  await page.getByRole("button",{name:"继续加载库存"}).click();
+  await page.getByRole("button",{name:"继续加载库存"}).waitFor();
+  const searchStock=page.getByLabel("搜索全部食品库存");
+  await searchStock.fill("合成食材1");
+  const lookup=page.waitForRequest(request=>new URL(request.url()).searchParams.get("stock_q")==="合成食材101");
+  await searchStock.fill("合成食材101");
+  await lookup;
   await page.locator(".stock-attention-list").getByText("合成食材101 · 1 份").waitFor();
   assert.equal(await page.locator(".stock-attention-list li").count(),1);
+  assert.equal(await page.getByRole("button",{name:"继续加载库存"}).count(),0);
+  await searchStock.fill("");
+  await page.getByRole("button",{name:"继续加载库存"}).click();
+  await page.locator(".stock-attention-list").getByText("合成食材101 · 1 份").waitFor();
   assert.doesNotMatch(await short.innerText(),/已有库存足够|缺口 0/);
   assert.match(await total.innerText(),/可用 1 份 · 缺口 1 份/);
 

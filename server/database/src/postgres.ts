@@ -1901,10 +1901,23 @@ function storeFor(database: Database | Transaction): TransactionStore {
           due_on,agenda.due_at nulls last,source_key limit ${input.limit+1} offset ${input.offset}`);
       const rows=result.rows.slice(0,input.limit).map(row=>({source_kind:row.source_kind,source_id:row.source_id,source_key:row.source_key,title:row.title,state:row.state,due_on:row.due_on,due_at:row.due_at,target:{kind:row.target_kind,id:row.target_id,project_id:row.project_id,...(row.original_due_on?{original_due_on:row.original_due_on}:{})},primary_action:row.action_capability&&row.action_target_id&&row.expected_revision?{capability:row.action_capability,target_id:row.action_target_id,expected_revision:row.expected_revision}:null}));return{items:rows,truncated:result.rows.length>input.limit,asOf:new Date().toISOString()};
     },
-    async mealPlanning(subjectId,limit,exact,day,stockOffset=0){
+    async mealPlanning(subjectId,limit,exact,day,stockOffset=0,filter){
       const dayFilter=day?sql`and exists(select 1 from meal_plan_entries entry where entry.meal_plan_id=meal_plans.id and entry.plan_date=${day.date}::date) ${day.after?sql`and id>${day.after}`:sql``}`:sql``;
       const planOrder=day?sql`id asc`:sql`updated_at desc,id desc`;
-      const stockFilter=!exact?sql``:exact.kind==="food_stock_lot"?sql`and lot.id=${exact.id}`:sql`and false`;
+      let stockFilter=exact?.kind==="food_stock_lot"?sql`and lot.id=${exact.id}`:exact?sql`and false`:sql``;
+      if(!exact&&filter){
+        const {q,state,on,soonDays}=filter;
+        if(q)stockFilter.append(sql` and strpos(lower(normalize(lot.name,NFKC)),lower(normalize(${q}::text,NFKC)))>0`);
+        // Limit only the lot list. Shopping deficits must continue to include all valid lots.
+        if(state==="empty")stockFilter.append(sql` and lot.quantity=0`);
+        else if(state){
+          stockFilter.append(sql` and lot.quantity>0`);
+          if(state==="unknown")stockFilter.append(sql` and lot.expires_on is null`);
+          if(state==="past")stockFilter.append(sql` and lot.expires_on<${on}::date`);
+          if(state==="soon")stockFilter.append(sql` and lot.expires_on>=${on}::date`);
+          if(state==="urgent"||state==="soon")stockFilter.append(sql` and lot.expires_on<=${on}::date+${soonDays}::int`);
+        }
+      }
       const planFilter=!exact?sql``:exact.kind==="meal_plan"?sql`and id=${exact.id}`:exact.kind==="shopping_list"?
         sql`and id=(select meal_plan_id from shopping_lists where subject_id=${subjectId} and id=${exact.id})`:sql`and false`;
       const listFilter=!exact?sql``:exact.kind==="shopping_list"?sql`and id=${exact.id}`:sql`and false`;

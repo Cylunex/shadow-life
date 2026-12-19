@@ -117732,7 +117732,7 @@
     },
     "life.meal_planning": {
       "name": "life.meal_planning",
-      "description": "读取餐单快照、购物清单与显式食品库存；按 on/time_zone 给出未来 7 天到期、已过期、未知日期和用完状态。stock_offset 仅翻页库存，stock_truncated 标明是否还有批次。普通清单按 required_on 核对全部库存，shortfall_on 表示已扣库存的缺口，两者均空时保留旧数量。",
+      "description": "读取餐单快照、购物清单与显式食品库存；按 on/time_zone 给出未来 7 天到期、已过期、未知日期和用完状态。库存分页前可用 stock_q 按名称搜索、stock_state 按状态筛选，urgent 包含过期和临期。stock_offset 仅翻页库存，stock_truncated 标明是否还有批次。普通清单按 required_on 核对全部库存，shortfall_on 表示已扣库存的缺口，两者均空时保留旧数量。",
       "possible_effects": [
         "life.meal_plan.read"
       ],
@@ -117742,6 +117742,21 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
+          "stock_q": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "stock_state": {
+            "type": "string",
+            "enum": [
+              "urgent",
+              "soon",
+              "past",
+              "unknown",
+              "empty"
+            ]
+          },
           "stock_offset": {
             "type": "integer",
             "minimum": 0,
@@ -117784,6 +117799,21 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
+          "stock_q": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "stock_state": {
+            "type": "string",
+            "enum": [
+              "urgent",
+              "soon",
+              "past",
+              "unknown",
+              "empty"
+            ]
+          },
           "stock_offset": {
             "type": "integer",
             "minimum": 0,

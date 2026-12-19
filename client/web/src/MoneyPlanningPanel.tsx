@@ -1,3 +1,5 @@
+import {budgetPace} from "./planning-tools.js";
+import {localDay} from "./travel-time.js";
 import { useEffect, useState, type FormEvent } from "react";
 import { moneyPlanningResultSchema, moneyPlanningRecordResultSchema } from "@shadow/contracts";
 import type { Execute } from "./command-controller.js";
@@ -9,7 +11,7 @@ import { cadenceText, summarizeRecurringPlans } from "./household-helpers.js";
 type Planning = ReturnType<typeof moneyPlanningResultSchema.parse>;
 type Budget = Planning["budgets"][number];
 type RecurringPlan = Planning["recurring_plans"][number];
-const currentMonth = () => new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()).slice(0, 7);
+const currentMonth = () => localDay().slice(0,7);
 const occurrenceLabels = { pending: "待处理", reminded: "已提醒", handled: "已处理", dismissed: "已跳过", snoozed: "已延后" };
 function RecurringCosts({data}:{data:Planning}){
   const summaries=data.recurring_summary?.map(row=>({
@@ -34,12 +36,15 @@ function RecurringCosts({data}:{data:Planning}){
 
 function BudgetBalance({budget,period,canRead}:{budget:Budget;period:string;canRead:boolean}){
   const usage=budgetUsage(budget.amount,budget.spent);
+  const pace=budgetPace(period,localDay(),budget.amount,budget.spent);
   const query=new URLSearchParams({tab:"record",section:"money",period,entry_type:"expense",money_currency:budget.currency});
   if(budget.category!==null)query.set("category",budget.category);
   return <div className={usage.over?"budget-balance over":"budget-balance"}>
     {usage.bar!==null&&<progress max={100} value={usage.bar} aria-label={`${budget.category??"总预算"}已用比例`}/>}
     <span>{usage.over?"超出":"剩余"} {formatMoneyAmount(usage.difference,budget.currency)} {budget.currency}
       {usage.percent!==null?` · 已用 ${usage.percent}%`:""}</span>
+    {pace&&<small>含今天还剩 {pace.left} 天 · 日均可用 {pace.daily} {budget.currency}
+      {pace.ahead&&<span>按全月均摊，截至今天多用 {pace.ahead} {budget.currency}</span>}</small>}
     {canRead&&<a href={`?${query}`}>查看支出明细</a>}
   </div>;
 }

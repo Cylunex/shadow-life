@@ -29,3 +29,6 @@
 .training-exercise-nav button{min-height:48px;flex-shrink:0}
 .training-next-set{position:sticky;bottom:84px;z-index:2;padding:8px;background:var(--surface)}
 .training-next-set button{width:100%;min-height:48px;background:var(--green);color:var(--surface)}
+
+.training-summary { display:grid; gap:.35rem; padding:.7rem 0; color:var(--text); font-variant-numeric:tabular-nums; }
+.training-summary small { color:var(--muted); }

@@ -19,6 +19,7 @@
 | Owned goods / replenishment | `life.owned_items`, `life.save_owned_item`, `money.use_cycles`, `money.set_use_cycle` | Actual acquisition, package size and comparable units |
 | Budget / recurring expense | `money.set_budget`, `money.set_recurring_plan` | Plans do not automatically create paid transactions |
 | Life project or next action | `life.projects`, `life.save_project`, `life.save_action_item`, `life.planning_agenda` | Read current references before editing the complete structure |
+| Food stock | `life.meal_planning` | Use `stock_q` for a name and `stock_state` for `soon`, `past`, `urgent` (both), `unknown` or `empty`. Keep `on` and `time_zone` fixed across pages. Advance `stock_offset` by the number of lots while `stock_truncated` is true. |
 | Meal plan / shopping list | `life.meal_planning`, `life.save_meal_plan`, `life.build_shopping_list` | Planning, buying and eating are distinct states |
 | Health fact / goal | `health.record_measurement`, `health.set_plan` | Manual fact/explicit goal, not synthetic device readings |
 | Travel map / day plan | `travel.workspace`, `travel.save_place`, `travel.save_map`, `travel.set_day_plan` | Actual visits require a separate explicit fact |

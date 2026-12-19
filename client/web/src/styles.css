@@ -1228,3 +1228,10 @@ html,body {background:#000;}
 .morning-dates button[aria-pressed=true] { box-shadow:inset 0 0 0 2px var(--primary); color:var(--primary); }
 .morning-dates small { display:block; color:inherit; font-size:.75rem; margin-top:.25rem; }
 @media(max-width:530px){ .morning-dates { grid-template-columns:repeat(4,minmax(0,1fr)); } }
+
+.budget-balance small { line-height:1.6; color:var(--muted); }
+.budget-balance small span { display:block; color:var(--tone-money); }
+.card-schedule { margin:.8rem 0; padding:.75rem; border:1px solid var(--line); border-radius:12px; }
+.card-schedule summary { font-weight:600; cursor:pointer; }
+.card-schedule .list-tools button { flex:1 0 3.5rem; padding:.55rem; }
+.card-schedule p:last-child { margin-bottom:0; font-variant-numeric:tabular-nums; }
