@@ -27,6 +27,7 @@ await withOfflinePostgres(async url=>{
     await reserve('候补住宿',{state:'waitlisted'});
     await reserve('取消的酒店',{state:'cancelled'});
     await reserve('夜间列车',{reservation_type:'rail',starts_at:'2026-10-27T15:00:00Z',ends_at:'2026-10-28T00:30:00Z',origin:'上海',destination:'杭州',service_number:'T100',seat:'05A'});
+    await reserve('早间入场',{reservation_type:'activity',starts_at:'2026-10-28T00:00:00Z',ends_at:'2026-10-28T01:00:00Z'});
     await reserve('出发前一晚',{starts_at:'2026-10-26T07:00:00Z',ends_at:'2026-10-27T03:00:00Z'});
     await reserve('待定活动',{reservation_type:'activity',starts_at:undefined,ends_at:undefined,state:'pending'});
     const wrong=await reserve('不应显示的误录');await run('travel.void_reservation',{reservation_id:wrong.actual_values.reservation_id,expected_revision:1,reason:'合成回归作废'});
@@ -46,6 +47,8 @@ await withOfflinePostgres(async url=>{
     await panel.getByText('湖畔两晚住宿',{exact:true}).waitFor();
     await page.getByLabel('行程日期').selectOption('2026-10-28');
     await panel.getByText('夜间列车',{exact:true}).waitFor();
+    await panel.getByText('与「早间入场」时间重叠 30 分钟',{exact:true}).waitFor();
+    await panel.getByText('与「夜间列车」时间重叠 30 分钟',{exact:true}).waitFor();
     const destination=page.getByRole('region',{name:'目的地卡'});
     await destination.getByRole('button',{name:'编辑目的地卡'}).click();
     await destination.getByLabel('当地名称').fill('Lake Inn');await destination.getByLabel('街道地址').fill('湖畔路8号');
@@ -97,7 +100,7 @@ await withOfflinePostgres(async url=>{
 
     await page.setViewportSize({width:390,height:844});await page.getByLabel('行程日期').selectOption('2026-10-28');await panel.getByLabel('预订范围').selectOption('day');await panel.getByText('夜间列车',{exact:true}).waitFor();await screenshot('reservations-narrow');await panel.screenshot({path:`${output}/reservation-panel-narrow.png`});
     const downloadPromise=page.waitForEvent('download');await page.getByRole('button',{name:'下载离线行程单',exact:true}).click();const download=await downloadPromise;await download.saveAs(`${output}/trip.html`);
-    const {readFile}=await import('node:fs/promises');const offline=await readFile(`${output}/trip.html`,'utf8');assert.ok(!offline.includes('不应显示的误录'));assert.ok(offline.includes('退房日'));assert.ok(offline.includes('新候补车票'));assert.ok(offline.includes('来不及，差 10 分钟'));
+    const {readFile}=await import('node:fs/promises');const offline=await readFile(`${output}/trip.html`,'utf8');assert.ok(!offline.includes('不应显示的误录'));assert.ok(offline.includes('退房日'));assert.ok(offline.includes('与「夜间列车」时间重叠 30 分钟'));assert.ok(offline.includes('新候补车票'));assert.ok(offline.includes('来不及，差 10 分钟'));
     const offlinePage=await context.newPage();await offlinePage.setContent(offline);await context.setOffline(true);await offlinePage.getByRole('heading',{name:'江南双城行',exact:true}).waitFor();assert.ok(await offlinePage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await offlinePage.screenshot({path:`${output}/offline-narrow.png`,fullPage:true});await context.setOffline(false);await offlinePage.close();
     console.log('PASS desktop/390px layout and real download usable offline');
 

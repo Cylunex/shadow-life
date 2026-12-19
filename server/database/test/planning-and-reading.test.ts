@@ -178,3 +178,69 @@ test("item costs accept confirmed expenses only and reflect voids and permission
   await run("money.void_entry",{record_id:expense.actual_values.record_id,expected_revision:1,reason:"重复记录"});
   assert.equal((await read()).cost_amount,null);
 });
+
+test("holding cost uses confirmed per-piece price, keeps manual overrides and separates currency",pgOnly,async t=>{
+  const {run,queries,context}=await reviewFixture(t);
+  const time_zone="Asia/Shanghai",on="2026-12-10";
+  const purchase=await run("life.record_purchase",{occurred_on:"2026-12-01",time_zone,scene:"offline_purchase",
+    items:[{raw_name:"耳机",quantity:"2",unit:"件",line_amount:"210.00"}]});
+  const purchase_item_id=purchase.resources.find(r=>r.type==="purchase_item")!.id;
+  const item=await run("life.save_owned_item",{name:"耳机",purchase_item_id});
+  const id=String(item.actual_values.owned_item_id);
+  const read=async(ctx=context)=>(await queries.ownedItems(ctx,{id,on,time_zone})).items[0]!;
+  assert.equal((await read()).holding_cost?.totals[0]?.daily,"10.5");
+  await run("life.set_price_spec",{purchase_item_id,product:"耳机",pack_count:"2",pack_size:"1",unit:"件",price_basis:"listed",discount:"10"});
+  assert.equal((await read()).holding_cost?.totals[0]?.daily,"10");
+  const restricted=await read({...context,effects:new Set(["life.item.read","life.meal.read"])});
+  assert.equal(restricted.holding_cost,undefined);
+  assert.equal(restricted.purchase?.pricing,undefined);
+  const edit={owned_item_id:id,name:"耳机",reason:"核对单件实付"};
+  await run("life.save_owned_item",{...edit,expected_revision:1,acquisition_cost:{amount:"60",currency:"USD"}});
+  await run("life.save_owned_item",{...edit,expected_revision:2,location:"桌面"});
+  const payment=await run("money.record_entry",{entry_type:"expense",amount:"8.00",currency:"CNY",occurred_on:"2026-12-02",time_zone});
+  const event={owned_item_id:id,note:"更换耳垫",occurred_on:"2026-12-02"};
+  for(const expected_revision of [3,4])await run("life.record_owned_item_event",{...event,expected_revision,event_kind:"repair",cost_entry_id:payment.actual_values.money_entry_id});
+  assert.deepEqual((await read()).holding_cost?.totals,[
+    {currency:"USD",maintenance:"0",total:"60",daily:"6"},{currency:"CNY",maintenance:"8",total:"8",daily:"0.8"}]);
+  await run("life.record_owned_item_event",{...event,expected_revision:5,event_kind:"lost",occurred_on:"2026-12-03"});
+  assert.equal((await read()).holding_cost?.days,3);
+  await run("life.record_owned_item_event",{...event,expected_revision:6,event_kind:"restore",occurred_on:"2026-12-09"});
+  assert.equal((await read()).holding_cost?.days,5);
+  await run("life.save_owned_item",{...edit,expected_revision:7,acquisition_cost:null});
+  assert.equal((await read()).holding_cost?.basis,"purchase");
+  await run("money.void_entry",{record_id:payment.actual_values.record_id,expected_revision:1,reason:"重复记录"});
+  assert.deepEqual((await read()).holding_cost?.totals,[{currency:"CNY",maintenance:"0",total:"100",daily:"20"}]);
+  assert.equal((await queries.ownedItems(context,{id,on:"2026-11-30"})).items[0]?.cost_unavailable,"future");
+  assert.equal((await queries.ownedItems({...context,subjectId:"subject_unrelated"},{id})).items.length,0);
+});
+
+test("item cost distinguishes free from unknown and never double charges its own purchase",pgOnly,async t=>{
+  const {pool,run,queries,context}=await reviewFixture(t);
+  const date={occurred_on:"2024-02-29",time_zone:"America/Los_Angeles"};
+  const purchase=await run("life.record_purchase",{...date,scene:"offline_purchase",
+    items:[{raw_name:"设备",quantity:"1",unit:"台",line_amount:"30.00"},{raw_name:"配件",line_amount:"10.00"}],
+    payment:{...date,amount:"40.00",currency:"CNY"}});
+  const lines=purchase.resources.filter(r=>r.type==="purchase_item");
+  for(const line of lines)await run("life.save_owned_item",{name:"设备及配件",purchase_item_id:line.id});
+  const read=async()=>(await queries.ownedItems(context,{on:date.occurred_on,time_zone:date.time_zone})).items;
+  const first=await read(),device=first.find(i=>i.purchase?.raw_name==="设备")!,accessory=first.find(i=>i.purchase?.raw_name==="配件")!;
+  assert.equal(accessory.cost_unavailable,"quantity");
+  assert.equal(device.holding_cost?.days,1);
+  const entry=(await pool.query("select id from money_entries")).rows[0].id;
+  await run("life.record_owned_item_event",{owned_item_id:device.id,expected_revision:1,note:"同一笔付款",event_kind:"maintenance",
+    occurred_on:date.occurred_on,cost_entry_id:entry});
+  await run("life.save_owned_item",{owned_item_id:accessory.id,expected_revision:1,name:"赠品",reason:"随设备赠送",
+    acquisition_cost:{amount:"0",currency:"CNY"}});
+  const updated=await read();
+  assert.equal(updated.find(i=>i.id===device.id)?.holding_cost?.totals[0]?.daily,"30");
+  assert.equal(updated.find(i=>i.id===accessory.id)?.holding_cost?.totals[0]?.daily,"0");
+});
+
+test("manual cost migration rolls back and reapplies without dropping old items",pgOnly,async t=>{
+  const {pool,run}=await reviewFixture(t);
+  await run("life.save_owned_item",{name:"无金额旧物品"});
+  for(const prefix of ["down/",""])await pool.query(await readFile(new URL(`../migrations/${prefix}0088_owned_item_cost.sql`,import.meta.url),"utf8"));
+  assert.deepEqual((await pool.query("select name,acquisition_amount,acquisition_currency from owned_items")).rows,
+    [{name:"无金额旧物品",acquisition_amount:null,acquisition_currency:null}]);
+  await assert.rejects(pool.query("update owned_items set acquisition_amount=1"),/owned_item_acquisition_pair/u);
+});

@@ -21,6 +21,15 @@ export async function savePriceSpec(database:Database,{subjectId,command,nextId}
   return {resources:[{type:"purchase_price_spec",id,revision}],actualValues:{purchase_item_id:v.purchase_item_id,revision}};
 }
 
+// Shared by price history and owned items. p and i are the purchase and line aliases.
+export function lineRefunds(){
+  return sql`    left join lateral(select sum(f.amount) total,bool_or(f.amount<>alloc.total) unassigned,sum(alloc.item_total) line_refund
+      from active_purchase_refunds f cross join lateral(select coalesce(sum(a.amount),0) total,
+        coalesce(sum(a.amount) filter(where c.purchase_item_id=i.id),0) item_total from return_allocations a join return_cases c on c.id=a.case_id
+        where a.refund_entry_id=f.refund_entry_id) alloc where f.subject_id=p.subject_id and f.record_id=p.record_id) ref on true
+`;
+}
+
 export function priceSamples(subject:string){
   return sql`with base as (
     select i.id,p.record_id,p.occurred_on,p.merchant,p.currency,i.raw_name,i.line_amount,
@@ -32,10 +41,7 @@ export function priceSamples(subject:string){
       coalesce(ref.total,0)>0 has_refund,ref.unassigned,coalesce(ref.line_refund,0) line_refund
     from purchases p join consumption_records r on r.id=p.record_id and r.state='confirmed'
     join purchase_items i on i.purchase_id=p.id and i.detail_role<>'folded_summary'
-    left join lateral(select sum(f.amount) total,bool_or(f.amount<>alloc.total) unassigned,sum(alloc.item_total) line_refund
-      from active_purchase_refunds f cross join lateral(select coalesce(sum(a.amount),0) total,
-        coalesce(sum(a.amount) filter(where c.purchase_item_id=i.id),0) item_total from return_allocations a join return_cases c on c.id=a.case_id
-        where a.refund_entry_id=f.refund_entry_id) alloc where f.subject_id=p.subject_id and f.record_id=p.record_id) ref on true
+    ${lineRefunds()}
     left join purchase_price_specs s on s.purchase_item_id=i.id and s.subject_id=p.subject_id
     left join personal_aliases a on a.subject_id=p.subject_id and a.target_kind='food' and a.alias=i.raw_name
     where p.subject_id=${subject}

@@ -82,6 +82,11 @@ await withOfflinePostgres(async url=>{
   await agenda.getByRole("link",{name:"合成月费"}).click();
   await page.waitForURL(url=>url.searchParams.get("period")==="2026-11"&&url.searchParams.get("focus")===occ.id);
   await page.locator(".occurrence-list").getByText(/调整至 2026-12-15/).waitFor();
+  await page.getByRole("button",{name:"查看本月全部期次"}).click();
+  await page.getByLabel("筛选期次").selectOption("closed");
+  await page.getByText("已加载的期次中没有符合条件的记录。").waitFor();
+  await page.getByLabel("筛选期次").selectOption("open");
+  await page.locator(".occurrence-list").getByText(/调整至 2026-12-15/).waitFor();
   await page.goto(origin);
   await page.getByRole("link",{name:/合成换滤芯/}).waitFor();
   const cards=await page.locator('.key-summaries').innerText();

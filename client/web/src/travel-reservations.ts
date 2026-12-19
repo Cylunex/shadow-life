@@ -53,3 +53,25 @@ export function reservationsForDay<T extends TravelReservation>(items: readonly 
 
 export function reservationStateLabel(state: string): string { return reservationStates[state as keyof typeof reservationStates] ?? state; }
 export function reservationTypeLabel(type: string): string { return reservationTypes[type as keyof typeof reservationTypes] ?? type; }
+
+// Keep a single example for each booking. Comparing against the furthest end
+// also catches short visits nested inside a longer one without listing every pair.
+export function bookingOverlaps<T extends TravelReservation>(items:readonly T[]){
+  const hints=new Map<T,string>();
+  for(const lodging of [true,false]){
+    const spans=items.filter(r=>r.state==="confirmed"&&(r.reservation_type==="hotel")===lodging)
+      .map(row=>({row,start:Date.parse(row.starts_at??""),end:Date.parse(row.ends_at??"")}))
+      .filter(r=>r.start<r.end).sort((a,b)=>a.start-b.start||b.end-a.end);
+    let active:typeof spans[number]|undefined;
+    for(const current of spans){
+      if(active&&current.start<active.end){
+        const minutes=Math.ceil((Math.min(active.end,current.end)-current.start)/60000);
+        const hint=(other:T)=>`与「${other.title}」时间重叠 ${minutes} 分钟`;
+        if(!hints.has(active.row))hints.set(active.row,hint(current.row));
+        hints.set(current.row,hint(active.row));
+      }
+      if(!active||current.end>active.end)active=current;
+    }
+  }
+  return hints;
+}

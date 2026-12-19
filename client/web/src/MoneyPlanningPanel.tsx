@@ -1,4 +1,4 @@
-import {budgetPace} from "./planning-tools.js";
+import {budgetPace,occurrenceDue} from "./planning-tools.js";
 import {localDay} from "./travel-time.js";
 import { useEffect, useState, type FormEvent } from "react";
 import { moneyPlanningResultSchema, moneyPlanningRecordResultSchema } from "@shadow/contracts";
@@ -75,7 +75,7 @@ export function MoneyPlanningPanel({ headers, capabilities, execute }: { headers
     return () => controller.abort();
   }, [period, refresh, focus, headers]);
   function clearFocus(){
-    setFocus(null);
+    setFocus(null);setScope("all");
     const url=new URL(location.href);url.searchParams.delete("focus");
     history.replaceState(history.state,"",url);
   }
@@ -149,6 +149,14 @@ export function MoneyPlanningPanel({ headers, capabilities, execute }: { headers
       setRefresh(value => value + 1);
     } catch (caught) { setError(caught instanceof Error ? caught.message : "更新周期事项失败"); } finally { setPending(false); }
   }
+  const [scope,setScope]=useState("all");
+  const plans=new Map(data?.recurring_plans.map(plan=>[plan.id,plan]));
+  const occurrences=data?.occurrences.map(row=>{
+    const plan=plans.get(row.plan_id);
+    return {row,plan,...occurrenceDue(row,plan,data.as_of)};
+  }).sort((a,b)=>a.row.effective_due_on.localeCompare(b.row.effective_due_on))??[];
+  const visible=occurrences.filter(({row,group})=>focus?row.id===focus:
+    scope==="all"||scope===group||(scope==="open"&&group==="overdue"));
   return <section className="wide money-planning"><div className="panel-heading"><div><span className="eyebrow">BUDGET & RECURRING</span><h2>预算与周期事项</h2></div><label>查看月份<input type="month" required value={period} disabled={pending} onChange={event => { if (event.target.value) { clearFocus();setPeriod(event.target.value); setBudgetEditor(false); } }}/></label></div>
     <p>预算按确认的支出原额对照，退款不冲减这里的已用金额。周期事项标记只更新安排状态。</p>
     <div className="actions">{capabilities.has("money.set_budget") && <button type="button" disabled={pending || loading} onClick={() => editBudget()}>＋ 设置预算</button>}{capabilities.has("money.set_recurring_plan") && <button type="button" className="secondary" disabled={pending} onClick={() => recurringEditor ? (setRecurringEditor(false), setEditingPlan(undefined)) : openRecurringEditor()}>{recurringEditor ? "收起周期事项" : "＋ 周期事项"}</button>}<button type="button" className="secondary" disabled={loading || pending} onClick={() => setRefresh(value => value + 1)}>刷新</button></div>
@@ -170,6 +178,15 @@ export function MoneyPlanningPanel({ headers, capabilities, execute }: { headers
       <RecurringCosts data={data}/>
       <h3>本月周期事项</h3><p>列出下次日期或原定期次在本月的事项，延后日期单独显示。</p>
       <ul className="action-list">{data.recurring_plans.map(plan => <li key={plan.id}><b>{plan.title}</b><small>{cadenceText(plan.cadence,plan.recurrence_rule,plan.interval_days)} · 下次 {plan.next_due_on} · {plan.time_zone} · {({ active: "进行中", paused: "已暂停", ended: "已结束" })[plan.state]}</small><span>{plan.amount === null ? "金额未记录" : `${formatMoneyAmount(plan.amount, plan.currency)} ${plan.currency}`}</span>{capabilities.has("money.set_recurring_plan") && plan.currency === "CNY" && <div className="actions"><button type="button" className="secondary" disabled={pending||recurringEditor} onClick={() => openRecurringEditor(plan)}>编辑</button>{plan.state === "active" && <button type="button" className="secondary" disabled={pending||recurringEditor} onClick={() => void togglePlanState(plan, "paused")}>暂停</button>}{plan.state === "paused" && <button type="button" className="secondary" disabled={pending||recurringEditor} onClick={() => void togglePlanState(plan, "active")}>恢复</button>}</div>}</li>)}</ul>{!data.recurring_plans.length && <p>当前月份没有已加载的周期事项。</p>}{data.truncated.recurring_plans && <p>周期事项仅显示前 {data.limits.recurring_plans} 条。</p>}
-      <h3>本月原定期次</h3><ul className="action-list occurrence-list">{data.occurrences.filter(occurrence=>!focus||occurrence.id===focus).map(occurrence => <li key={occurrence.id}><b>{data.recurring_plans.find(plan => plan.id === occurrence.plan_id)?.title ?? "周期事项（详情未载入）"}</b><small>原定 {occurrence.original_due_on}{occurrence.effective_due_on !== occurrence.original_due_on ? ` · 调整至 ${occurrence.effective_due_on}` : ""}{occurrence.snoozed_until ? ` · 提醒延后至 ${new Date(occurrence.snoozed_until).toLocaleString()}` : ""}</small><span>{occurrenceLabels[occurrence.state]}{occurrence.linked_record_id ? " · 已关联记录" : ""}</span>{capabilities.has("money.set_occurrence_state") && <div className="actions">{occurrence.state !== "handled" && <button type="button" disabled={pending} onClick={() => void mark(occurrence, "handled")}>标记已处理</button>}{occurrence.state !== "dismissed" && <button type="button" className="secondary" disabled={pending} onClick={() => void mark(occurrence, "dismissed")}>跳过本期</button>}{occurrence.state !== "pending" && <button type="button" className="secondary" disabled={pending} onClick={() => void mark(occurrence, "pending")}>恢复待处理</button>}</div>}</li>)}</ul>{!data.occurrences.length && <p>本月没有已生成的期次。</p>}{data.truncated.occurrences && <p>期次仅显示前 {data.limits.occurrences} 条。</p>}</>}
+      <h3>本月原定期次</h3>
+      {!focus&&occurrences.length>0&&<div className="list-tools"><label>筛选期次<select value={scope} onChange={e=>setScope(e.target.value)}>
+        <option value="all">全部期次</option><option value="open">仍需跟进（含逾期）</option>
+        <option value="overdue">已逾期</option><option value="closed">已处理或跳过</option>
+      </select></label><small>已加载 {occurrences.length} 期 · 匹配 {visible.length} 期</small></div>}
+      {!visible.length&&occurrences.length>0&&<p>已加载的期次中没有符合条件的记录。</p>}
+      <ul className="action-list occurrence-list">{visible.map(({row:occurrence,plan,label}) => <li key={occurrence.id}>
+        <b>{plan?.title ?? "周期事项（详情未载入）"}</b>
+        {label&&<strong>{label}</strong>}
+        <small>原定 {occurrence.original_due_on}{occurrence.effective_due_on !== occurrence.original_due_on ? ` · 调整至 ${occurrence.effective_due_on}` : ""}{occurrence.snoozed_until ? ` · 提醒延后至 ${new Date(occurrence.snoozed_until).toLocaleString()}` : ""}</small><span>{occurrenceLabels[occurrence.state]}{occurrence.linked_record_id ? " · 已关联记录" : ""}</span>{capabilities.has("money.set_occurrence_state") && <div className="actions">{occurrence.state !== "handled" && <button type="button" disabled={pending} onClick={() => void mark(occurrence, "handled")}>标记已处理</button>}{occurrence.state !== "dismissed" && <button type="button" className="secondary" disabled={pending} onClick={() => void mark(occurrence, "dismissed")}>跳过本期</button>}{occurrence.state !== "pending" && <button type="button" className="secondary" disabled={pending} onClick={() => void mark(occurrence, "pending")}>恢复待处理</button>}</div>}</li>)}</ul>{!data.occurrences.length && <p>本月没有已生成的期次。</p>}{data.truncated.occurrences && <p>期次仅显示前 {data.limits.occurrences} 条。</p>}</>}
   </section>;
 }

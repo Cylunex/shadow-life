@@ -280,6 +280,10 @@ provided by the user. The existing source-specific tools continue to supply evid
 
 ### 从所购物品找回售后原件
 
+用 `life.owned_items` 读取 `holding_cost` 并逐币种报告 `totals[].daily`、持有天数与手填或均摊来源。`cost_unavailable` 表示依据不足，不当作免费。仅在本人提供明确的单件净额时以 `life.save_owned_item` 的 `acquisition_cost`（`amount` 和 `currency`）写入，金额为零也有效。更新时省略保留原值，显式 `null` 恢复按订单估算。维修用已有的 `cost_entry_id`，不重复记账。
+
+间隔事项的 `cadence_summary` 汇总截至所选日可见的历史。`median` 忽略同日重复，不能仅凭该值自动改写 `remind_after_days`。
+
 从 `life.get_record` 的购买明细选择本人明确持有的一项，以其 `purchase_item_id` 执行 `life.save_owned_item`。仅填写订单或本人提供的 `return_by`、`warranty_ends_on`。物品详情中的 `purchase.record_id` 可回到原消费记录，`sources` 中有权访问的资产版本即原件。更新时省略 `purchase_item_id` 或 `documents` 保留各自关联，显式传 `null` 或空数组才移除。订阅续费沿用 `money.planning` 和已有周期实例的处理入口。
 
 ### 晨起感受与力量训练回看

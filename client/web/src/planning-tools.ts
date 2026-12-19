@@ -1,3 +1,5 @@
+import { localDay } from "./travel-time.js";
+import { dueStatusLabel } from "./household-helpers.js";
 import { offsetDate } from "./daily-navigation.js";
 import { micros,formatMicros } from "./decimal.js";
 
@@ -23,4 +25,12 @@ export function cardSchedule(today:string,start:string,end:string,units:number,w
   const slots=Math.floor(days/7)*offsets.length+offsets.filter(i=>i<days%7).length;
   const last=slots>=units?offsetDate(first,Math.floor((units-1)/offsets.length)*7+offsets[(units-1)%offsets.length]!):null;
   return {first,days,slots,unused:Math.max(0,units-slots),last};
+}
+
+export function occurrenceDue(row:{state:string;effective_due_on:string},plan:{state:string;time_zone:string}|undefined,asOf:string){
+  if(row.state==="handled"||row.state==="dismissed")return {group:"closed",label:""};
+  if(!plan||plan.state!=="active")return {group:"inactive",label:plan?(plan.state==="paused"?"计划已暂停":"计划已结束"):""};
+  const today=localDay(plan.time_zone,new Date(asOf));
+  const due=row.effective_due_on;
+  return {group:due<today?"overdue":"open",label:dueStatusLabel(due,today)};
 }

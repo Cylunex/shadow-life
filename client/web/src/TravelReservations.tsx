@@ -1,19 +1,21 @@
 import {VoidRecordForm} from "./VoidRecordForm.js";
 import { useState } from "react";
 import { formatInTimeZone } from "./travel-time.js";
-import { isConfirmedOvernight, reservationDayLabel, reservationIsInactive, reservationsForDay, reservationStateLabel, reservationTypeLabel, type TravelReservation } from "./travel-reservations.js";
+import { bookingOverlaps, isConfirmedOvernight, reservationDayLabel, reservationIsInactive, reservationsForDay, reservationStateLabel, reservationTypeLabel, type TravelReservation } from "./travel-reservations.js";
 
 export function TravelReservations({ reservations, date, zone, loading, error, onRetry, onVoid }: {
   reservations: readonly TravelReservation[]; date: string | undefined; zone: string;
   loading: boolean; error: string | undefined; onRetry: () => void; onVoid?:(id:string,revision:number,reason:string)=>Promise<void>;
 }) {
   const [scope, setScope] = useState<"day" | "all">("day");
+  const overlaps = bookingOverlaps(reservations);
   const shown = scope === "all" ? reservations : reservationsForDay(reservations, date ?? "", zone);
   const undated = scope === "day" ? reservations.filter(item => !item.starts_at && !item.ends_at) : [];
   const time = (instant: string | null) => instant ? formatInTimeZone(instant, zone).replace("T", " ") : "未定";
   function cards(items: readonly TravelReservation[]) {
     return <ul className="reservation-cards">{items.map((item, index) => <li key={item.id??index} className={reservationIsInactive(item) ? "inactive" : ""}>
       <div className="panel-heading"><strong>{item.title}</strong><span className="reservation-state">{reservationStateLabel(item.state)}</span></div>
+      {overlaps.has(item)&&<p className="reservation-overlap">{overlaps.get(item)}</p>}
       <p>{reservationTypeLabel(item.reservation_type)}{item.service_number ? ` · ${item.service_number}` : ""}{scope === "day" && date && reservationDayLabel(item, date, zone) ? ` · ${reservationDayLabel(item, date, zone)}` : ""}</p>
       {scope === "day" && date && isConfirmedOvernight(item, date, zone) && <p className="reservation-night">当晚住宿（已确认预订）</p>}
       <p>{item.reservation_type === "hotel" ? "入住" : "开始"}：{time(item.starts_at)}<br/>{item.reservation_type === "hotel" ? "退房" : "结束"}：{time(item.ends_at)}</p>

@@ -69,7 +69,7 @@ export async function readIntervals(database:Database,subjectId:string,v:Interva
     order by id limit ${v.limit+1}`);
   const events=defs.rows.slice(0,v.limit);
   if(!events.length)return {events:[],next:null};
-  const details=await database.execute<{event_id:string;id:string;total:number;reminder_paused:boolean;next_due_on:string|null;included:boolean}>(sql`
+  const details=await database.execute<{event_id:string;id:string;total:number;cadence_summary:unknown;reminder_paused:boolean;next_due_on:string|null;included:boolean}>(sql`
     with visible as (
       select o.id,o.event_id,o.note,o.source_kind,o.source_id,o.revision,
         coalesce(o.occurred_on,u.occurred_on,i.occurred_on) effective_on,coalesce(c.time_zone,o.time_zone) time_zone,
@@ -85,16 +85,21 @@ export async function readIntervals(database:Database,subjectId:string,v:Interva
         first_value(item_ownership_state) over(partition by event_id order by (source_kind is null),effective_on desc,id desc) linked_state,
         row_number() over(partition by event_id order by effective_on desc,id desc) seq,count(*) over(partition by event_id)::int total
       from visible where effective_on<=${v.as_of}::date
+    ), cadence as (
+      select event_id,jsonb_build_object('count',count(*),'days',count(distinct effective_on),
+        'median',round((percentile_cont(0.5) within group (order by interval_days) filter(where interval_days>0))::numeric)::int,
+        'shortest',min(interval_days) filter(where interval_days>0),'longest',max(interval_days) filter(where interval_days>0)) cadence_summary
+      from ranked group by event_id
     ), page as (
       select *,${occurrenceId ? sql`id=${occurrenceId}` : sql`seq>${v.offset} and seq<=${v.offset+v.history_limit}`} included from ranked
-    ) select p.id,event_id,note,p.revision,source_kind,source_id,occurred_at,time_zone,effective_on::text occurred_on,
+    ) select p.id,p.event_id,c.cadence_summary,note,p.revision,source_kind,source_id,occurred_at,time_zone,effective_on::text occurred_on,
       included,(e.remind_after_days is not null and coalesce(linked_state,'owned')<>'owned') reminder_paused,
       case when seq=1 and not e.archived and coalesce(linked_state,'owned')='owned' and effective_on+e.remind_after_days<=date '9999-12-31'
         then (effective_on+e.remind_after_days)::text end next_due_on,
-      interval_days,${v.as_of}::date-effective_on days_ago,total from page p join interval_events e on e.id=p.event_id
+      interval_days,${v.as_of}::date-effective_on days_ago,total from page p join cadence c on c.event_id=p.event_id join interval_events e on e.id=p.event_id
       where seq=1 or included order by event_id,seq`);
   return {events:events.map(e=>{const found=details.rows.filter(r=>r.event_id===e.id);
-    const history=found.filter(row=>row.included).map(({event_id,total,next_due_on,reminder_paused,included,...r})=>r);
-    return {...e,reminder_paused:found[0]?.reminder_paused??false,next_due_on:found[0]?.next_due_on??null,history,more_history:(found[0]?.total??0)>v.offset+history.length};
+    const history=found.filter(row=>row.included).map(({event_id,total,cadence_summary,next_due_on,reminder_paused,included,...r})=>r);
+    return {...e,...(found[0]?{cadence_summary:found[0].cadence_summary}:{}),reminder_paused:found[0]?.reminder_paused??false,next_due_on:found[0]?.next_due_on??null,history,more_history:(found[0]?.total??0)>v.offset+history.length};
   }),next:defs.rows.length>events.length?events.at(-1)!.id:null};
 }

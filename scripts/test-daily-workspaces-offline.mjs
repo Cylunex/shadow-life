@@ -441,12 +441,20 @@ await withOfflinePostgres(async url=>{
     await reminderList.getByRole('button',{name:'今天做了'}).click();
     await reminderList.getByText(/已记录「合成滤芯」/).waitFor();
     assert.equal((await queries.intervalEvents(ctx,{event_id,as_of:date})).events[0].next_due_on,offset(5));
-    console.log('PASS expiring cards and home reminder check-in');
+    for(const distance of [12,12])await run('life.record_occurrence',{event_id,occurred_on:offset(-distance),time_zone:'Asia/Shanghai'});
+    await page.goto(`${origin}?tab=record&section=timeline&interval_event=${event_id}`);
+    await page.getByText(/累计 4 次 · 分布在 3 天/).waitFor();
+    await page.getByRole('button',{name:'填入典型间隔 6 天'}).click();
+    assert.equal(await page.getByLabel('上次完成后隔几天提醒（留空关闭）').inputValue(),'6');
+    assert.equal((await queries.intervalEvents(ctx,{event_id,as_of:date})).events[0].remind_after_days,5);
+    console.log('PASS historical interval summary, reminder prefill and home check-in');
 
     await navigate('record','items');
     const moneyBeforeRepair=(await pool.query('select count(*)::int n from money_entries')).rows[0].n;
     const headphones=page.locator('.owned-item-list li').filter({hasText:'合成耳机'});
     await headphones.getByRole('button',{name:'编辑'}).click();
+    await page.getByLabel('开始使用',{exact:true}).fill(offset(-9));
+    await page.getByLabel('单件净购入成本').fill('100');
     for(const i of ['063','062']){
       await page.getByRole('button',{name:'添加关联资料'}).click();
       await page.getByLabel('资料用途').selectOption('repair');
@@ -460,6 +468,7 @@ await withOfflinePostgres(async url=>{
     await page.getByRole('option',{name:/123\.45/}).click();
     await page.getByLabel('说明',{exact:true}).fill('更换耳罩');
     await page.getByRole('button',{name:'保存事件'}).click();
+    await page.getByText('日均持有成本 · 22.345 CNY/天',{exact:true}).waitFor();
     await page.getByText('维护与维修支出',{exact:true}).waitFor();
     await page.getByText('123.45 CNY',{exact:true}).waitFor();
     assert.equal((await pool.query('select count(*)::int n from money_entries')).rows[0].n,moneyBeforeRepair);
@@ -564,6 +573,8 @@ await withOfflinePostgres(async url=>{
       assert.deepEqual(stock.stock_lots?.map(lot=>lot.name),['临期牛奶']);
       assert.equal(stock.stock_attention?.items.length,1);
       assert.equal(stock.stock_truncated,false);
+      const belongings=await runSkill(config,'call','life.owned_items',{id:repaired.id,on:date,time_zone:'Asia/Shanghai'});
+      assert.equal(belongings.items[0].holding_cost.totals[0].daily,'22.345');
       const low=await runSkill(config,'call','money.use_cycles',{q:'洗衣液',balance_status:'replenish',limit:1});
       assert.equal(low.items?.[0]?.id,supplyId,JSON.stringify(low));
       const home=await runSkill(config,'call','life.daily_attention',{section:'training',time_zone:'Asia/Shanghai'});

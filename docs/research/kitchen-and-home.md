@@ -2,7 +2,9 @@
 
 以 [Yuvomi 的采购和库存](https://github.com/ulsklyc/yuvomi/blob/main/docs/SPEC.md#pantry-pantry-v1550) 为起点，首轮查了 16 个公开项目的项目说明，随后调研了 22 个覆盖物品资产、订阅账单、周期家务、旅行轨迹、个人资料库与健康管理的公开项目。晨评、项目、阅读和提醒又分两轮补充了 9 个和 6 个参考项目。下面按用户要做的事情对照。外部项目仅作交互参考，未引入代码、服务或运行依赖，也未逐个安装试用。
 
-本轮 Web 与 Android 对照见 [库存查找、预算、次卡与训练](stock-budget-training.md)，涵盖另外 12 个公开项目和两端的验证路径。
+最新补充见 [物品持有成本、日常间隔和行程冲突](holding-cost-and-calendar.md)，包括 14 个项目与两端取舍。
+
+此前 Web 与 Android 对照见 [库存查找、预算、次卡与训练](stock-budget-training.md)，涵盖另外 12 个公开项目和两端的验证路径。
 
 ## 已实现的采购流程
 

@@ -1,3 +1,4 @@
+import { holdingCost } from "./holding-cost.js";
 import {trackDistanceMeters} from "./travel-portable.js";
 import {
   useCyclesInputSchema,useCyclesResultSchema,dailyAttentionInputSchema,dailyAttentionResultSchema,
@@ -726,7 +727,8 @@ export class QueryService {
     const raw=ownedItemsResultSchema.parse(await this.unitOfWork.read(store=>store.ownedItems(context.subjectId,state,limit+1,{
       purchase:context.effects.has("life.meal.read"),library:context.effects.has("library.item.read"),money:context.effects.has("money.entry.read")
     },id,query,page)));
-    const items=raw.items.slice(0,parsed.data.limit);
+    const until=assessmentDate(raw.as_of,time_zone,on);
+    const items=raw.items.slice(0,limit).map(item=>({...item,...holdingCost(item,until,context.effects.has("money.entry.read"))}));
     return ownedItemsResultSchema.parse({...raw,items,truncated:raw.items.length>parsed.data.limit,attention:buildItemAttention(items,raw.as_of,time_zone,on)});}
   async lifeReviews(context:RequestContext,input:unknown={}){
     if(!context.effects.has("life.review.read"))throw permissionDenied("life.review.read");

@@ -15,6 +15,8 @@ test("interval history uses visible live sources, calendar days and stable repla
   assert.deepEqual((await read()).map(x=>[x.days_ago,x.interval_days]),[[2,12],[14,null]]);
   await run("life.record_occurrence",record("06"));await run("life.record_occurrence",record("06"));
   assert.deepEqual((await read()).map(x=>x.interval_days),[7,0,5,null]);
+  const slice=await queries.intervalEvents(context,{event_id,as_of:"2026-10-15",history_limit:1,offset:2});
+  assert.deepEqual(slice.events[0]?.cadence_summary,{count:4,days:3,shortest:5,longest:7,median:6});
   const card=await run("money.save_service_card",{name:"上门维护",total_units:8,unit_label:"次",started_on:"2026-10-01",time_zone});
   const card_id=card.actual_values.card_id;
   const use=await run("money.record_service_card_use",{card_id,expected_revision:1,occurred_on:"2026-10-14",units:1});

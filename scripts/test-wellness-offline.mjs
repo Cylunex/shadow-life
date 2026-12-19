@@ -107,7 +107,7 @@ await withOfflinePostgres(async url=>{
     const purchaseQuery=new URLSearchParams({tab:'record',section:'timeline',domain:'money',kind:'purchase',id:purchase.actual_values.purchase_id,record_id:purchase.actual_values.record_id});
     await page.goto(`${origin}?${purchaseQuery}`);await page.getByRole('button',{name:'合成耳机',exact:true}).click();
     await page.getByRole('link',{name:'查看合成耳机并设置售后期限'}).click();
-    await page.getByRole('button',{name:'设置退货与保修期限'}).click();
+    await page.getByRole('button',{name:'编辑成本、退货与保修期限'}).click();
     await page.getByLabel('保修截止',{exact:false}).fill('2027-10-23');
     await page.getByRole('button',{name:'保存物品'}).click();
     await page.getByText('保修至 2027-10-23',{exact:true}).waitFor();

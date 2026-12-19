@@ -879,6 +879,7 @@ button.secondary,.soft-button { color:#c3cbd3; border-color:var(--line-strong); 
 .reservation-cards p { margin:8px 0; }
 .reservation-cards .inactive { border-style:dashed; }
 .reservation-state { font-size:.82rem; padding:3px 9px; background:var(--surface); border-radius:8px; }
+.reservation-overlap { border-inline-start:3px solid var(--tone-travel); padding-inline-start:.65rem; font-weight:600; }
 .reservation-night { color:var(--ink); font-weight:600; }
 .reservation-cards summary,.undated-reservations>summary { cursor:pointer; }
 .travel-reservations select { max-width:100%; }
