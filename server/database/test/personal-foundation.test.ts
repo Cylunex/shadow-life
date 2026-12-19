@@ -96,6 +96,30 @@ test('durable changes consumers advance independently and filter revoked data',p
   await assert.rejects(()=>run('agent.ack_changes',{consumer:'hermes',expected_cursor:'0',cursor:a.cursor}),/cursor changed/);
 });
 
+test('change polls enforce active consumer scope and visibility of watched objects',pgOnly,async t=>{
+  const {run,queries,context,unitOfWork}=await reviewFixture(t);
+  const meal=await run('life.record_meal',mealInput);
+  const ref={kind:'meal',id:meal.actual_values.meal_id,revision:1};
+  const watch={consumer:'single-meal',scope:'daily',object_refs:[ref]};
+  await run('agent.set_subscription',watch);
+  await run('agent.set_subscription',{consumer:'inactive',scope:'global',state:'archived'});
+  await run('agent.set_subscription',{consumer:'kind-only',scope:'daily',kinds:['meal']});
+  const poll=(consumer:string,scenario='daily',ctx=context)=>queries.foundation(ctx,'agent.changes',{consumer,scenario});
+  const page=await poll(watch.consumer) as any;
+  assert.ok(page.items.some((item:any)=>item.refs.some((r:any)=>r.id===ref.id)));
+  await assert.rejects(()=>poll(watch.consumer,'daily',{...context,effects:new Set(['agent.run'])}),/Consumer is unavailable/);
+  await assert.rejects(()=>poll('inactive'),/Consumer is unavailable/);
+  await assert.rejects(()=>poll('kind-only','travel'),/Consumer is unavailable/);
+  const other={...context,subjectId:'subject_poll_other',actorId:'subject_poll_other'};
+  await unitOfWork.ensurePrincipal(other.subjectId);
+  await assert.rejects(()=>poll('kind-only','daily',other),/Consumer is unavailable/);
+  const initial=await poll('kind-only') as any;
+  await run('agent.ack_changes',{consumer:'kind-only',expected_cursor:'0',cursor:initial.cursor});
+  const idle=await poll('kind-only') as any;
+  assert.equal(idle.acknowledged_cursor,initial.cursor);
+  assert.deepEqual(idle.items,[]);
+});
+
 test('copy restoration preserves history and validates evidence before any commit',pgOnly,async t=>{
   const {run,queries,context}=await reviewFixture(t);
   await run('agent.set_intention',intention);

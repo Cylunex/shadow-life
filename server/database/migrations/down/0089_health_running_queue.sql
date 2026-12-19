@@ -1,0 +1,1 @@
+DROP INDEX health_normalization_queue_running_idx;

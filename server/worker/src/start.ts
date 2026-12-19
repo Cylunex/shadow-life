@@ -1,6 +1,7 @@
 import { PgBoss } from "pg-boss";
 import { Pool } from "pg";
 import { dispatchOutbox, outboxBatchSize, outboxQueue } from "./outbox.js";
+import { logProcessingBatch } from "./processing.js";
 import { materializeNotifications, materializeRecurringOccurrences, processPendingHealth, processPendingLibrary, processPendingRecordings, materializeCaptureReviews, maintainCaptureRetention, maintainAgentChanges } from "@shadow/database";
 
 const connectionString = process.env.DATABASE_URL;
@@ -64,10 +65,10 @@ async function start() {
     }
   });
   const dispatch = () => dispatchOutbox(pool, boss);
-  const updateRecordings = () => processPendingRecordings(pool, 2);
+  const updateRecordings = async () => logProcessingBatch("updateRecordings", await processPendingRecordings(pool, 2));
   const updateReviews = () => materializeCaptureReviews(pool);
   const maintainCaptures = () => maintainCaptureRetention(pool);
-  const updateLibrary = () => processPendingLibrary(pool, 4);
+  const updateLibrary = async () => logProcessingBatch("updateLibrary", await processPendingLibrary(pool, 4));
   await dispatch();
   await materializeRecurringOccurrences(pool);
   await updateLibrary();
