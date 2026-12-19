@@ -1,14 +1,15 @@
 import { serve } from "@hono/node-server";
-import { AgentRepository, PostgresUnitOfWork } from "@shadow/database";
+import { AgentRepository } from "@shadow/database";
 import { ChatCompletionRuntimeAdapter, HttpRuntimeAdapter, UnavailableRuntimeAdapter } from "@shadow/agent-adapter";
 import { CommandExecutor, QueryService, sha256Fingerprinter, systemClock, uuidIds } from "@shadow/kernel";
 import { createApp } from "./app.js";
+import { createApiUnitOfWork } from "./api-database.js";
 import { supportedLifeEffects } from "./auth.js";
 import { loadProjectLinks } from "./project-links.js";
 
 const connectionString = process.env.DATABASE_URL;
 if (connectionString === undefined) throw new Error("DATABASE_URL is required");
-const unitOfWork = new PostgresUnitOfWork({ connectionString });
+const unitOfWork = createApiUnitOfWork(connectionString);
 const executor = new CommandExecutor({ unitOfWork, ids: uuidIds, clock: systemClock, fingerprinter: sha256Fingerprinter });
 const modelConfigured = [process.env.SHADOW_MODEL_URL, process.env.SHADOW_MODEL_API_KEY, process.env.SHADOW_MODEL_NAME].filter(Boolean).length;
 if (modelConfigured > 0 && modelConfigured < 3) throw new Error("Complete SHADOW_MODEL_URL, SHADOW_MODEL_API_KEY and SHADOW_MODEL_NAME settings are required");
