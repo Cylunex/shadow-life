@@ -268,6 +268,12 @@ export function createApp(dependencies: { unitOfWork: PostgresUnitOfWork; execut
   app.get("/api/health/sources",async context=>context.json(await dependencies.queries.healthSources(context.get("requestContext"))));
   app.get("/api/life/records/:id",async context=>{const sections=context.req.query("sections")?.split(",").filter(Boolean);const input=lifeRecordInputSchema.parse({id:context.req.param("id"),...(sections?.length?{sections}:{})});return context.json(await dependencies.queries.lifeRecord(context.get("requestContext"),input.id,input.sections));});
   app.get("/api/life/meal-templates",async context=>{context.header("Cache-Control","no-store");return context.json(await dependencies.queries.mealTemplates(context.get("requestContext"),context.req.query()));});
+  app.get("/api/money/spending-intents",async context=>{
+    const {limit,offset,...filters}=context.req.query();
+    context.header("Cache-Control","no-store");
+    return context.json(await dependencies.queries.spendingIntents(context.get("requestContext"),{...filters,
+      ...(limit!==undefined?{limit:Number(limit)}:{}),...(offset!==undefined?{offset:Number(offset)}:{})}));
+  });
   app.get("/api/money/use-cycles",async context=>{
     const {limit,offset,...filters}=context.req.query();
     return context.json(await dependencies.queries.useCycles(context.get("requestContext"),{...filters,
@@ -462,6 +468,7 @@ export function createApp(dependencies: { unitOfWork: PostgresUnitOfWork; execut
         if(capabilityName==="health.trend")return dependencies.queries.healthTrend(requestContext,parsed as ReturnType<typeof healthTrendInputSchema.parse>);
         if(capabilityName==="health.sources")return dependencies.queries.healthSources(requestContext);
         if(capabilityName==="life.get_record"){const value=parsed as {id:string;sections?:readonly ("meal"|"purchase"|"money"|"sources")[]};return dependencies.queries.lifeRecord(requestContext,value.id,value.sections);}
+        if(capabilityName==="money.spending_intents")return dependencies.queries.spendingIntents(requestContext,parsed);
         if(capabilityName==="money.use_cycles")return dependencies.queries.useCycles(requestContext,parsed);
         if(capabilityName==="life.daily_attention")return dependencies.queries.dailyAttention(requestContext,parsed);
         if(capabilityName==="money.service_cards")return dependencies.queries.serviceCards(requestContext,parsed);

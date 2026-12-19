@@ -64,6 +64,7 @@ export const queryTransportRegistry:Readonly<Record<string,ReadRoute>>={
   "health.trend":input=>get(`/api/health/trend${search({metric_key:input.metric_key,from:input.from,to:input.to,limit:input.limit})}`),
   "health.sources":()=>get("/api/health/sources"),
   "life.get_record":input=>get(`/api/life/records/${encodeURIComponent(input.id)}${search({sections:input.sections})}`),
+  "money.spending_intents":input=>get(`/api/money/spending-intents${search(input)}`),
   "money.use_cycles":input=>get(`/api/money/use-cycles${search(input)}`),
   "life.daily_attention":input=>get(`/api/life/daily-attention${search(input)}`),
   "money.service_cards":input=>get(`/api/money/service-cards${search(input)}`),

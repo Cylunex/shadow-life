@@ -47,6 +47,7 @@ const MealPlanningPanel = lazyPanel(async () => (await import("./MealPlanningPan
 const MoneyWorkspace = lazyPanel(async () => (await import("./MoneyWorkspace.js")).MoneyWorkspace);
 const ConsumptionStatsPanel = lazyPanel(async () => (await import("./ConsumptionStatsPanel.js")).ConsumptionStatsPanel);
 const ServiceCardsPanel = lazyPanel(async () => (await import("./ServiceCardsPanel.js")).ServiceCardsPanel);
+const SpendingIntents = lazyPanel(async () => (await import("./SpendingIntents.js")).SpendingIntents);
 const UseCyclePanel = lazyPanel(async () => (await import("./UseCyclePanel.js")).UseCyclePanel);
 const DiningWorkspace = lazyPanel(async () => (await import("./DiningWorkspace.js")).DiningWorkspace);
 const WellnessReviewPanel = lazyPanel(async () => (await import("./WellnessReviewPanel.js")).WellnessReviewPanel);
@@ -55,7 +56,7 @@ const AgentToolsPanel = lazyPanel(async () => (await import("./AgentToolsPanel.j
 declare global{interface Window{ShadowLifeHost?:{syncHealth?:()=>void;saveExport?:(filename:string,mimeType:string,base64:string)=>void}}}
 type Tab="today"|"record"|"plan"|"library";
 type LoadState="loading"|"ready"|"partial"|"error";
-const workspaceSections={record:[["timeline","全部"],["stats","统计"],["health","健康"],["training","训练"],["food","饮食"],["dining","菜品统计"],["money","消费"],["items","物品"]],plan:[["agent","目标与助手"],["projects","项目"],["budget","预算与周期"],["supplies","消耗品"],["cards","次卡"],["meals","餐单"],["travel","旅行"],["reviews","回顾"],["quick","新建"]],library:[["browse","全部资料"],["quick","新建笔记"]]} as const;
+const workspaceSections={record:[["timeline","全部"],["stats","统计"],["health","健康"],["training","训练"],["food","饮食"],["dining","菜品统计"],["money","消费"],["items","物品"]],plan:[["agent","目标与助手"],["projects","项目"],["budget","预算与周期"],["wishes","心愿清单"],["supplies","消耗品"],["cards","次卡"],["meals","餐单"],["travel","旅行"],["reviews","回顾"],["quick","新建"]],library:[["browse","全部资料"],["quick","新建笔记"]]} as const;
 const defaultSection={record:"timeline",plan:"projects",library:"browse"} as const;
 const healthMetricLabels:Record<HealthMetric,string>={weight:"体重",body_fat:"体脂率",heart_rate:"心率",blood_pressure_systolic:"收缩压",blood_pressure_diastolic:"舒张压",temperature:"体温",sleep_duration:"睡眠时长",steps:"步数",custom:"其他"};
 const auth=import.meta.env.DEV?{authorization:"Bearer dev:subject_example"}:{}; const headers={"content-type":"application/json",...auth};let epochHeader="";const writeHeaders=()=>({...headers,...(epochHeader?{"x-shadow-write-epochs":epochHeader}:{})});
@@ -367,7 +368,7 @@ function App(){
   return <main className="app-shell">
     <header className={`app-header header-${tab}`}><div className="brand-lockup"><img src={appIcon} alt=""/><div><span className="eyebrow">SHADOW LIFE</span><h1>{header.title}</h1><p>{header.subtitle}</p></div></div><div className="header-actions"><button ref={searchButton} type="button" aria-keyshortcuts="Control+k Meta+k" title="查找功能和记录（⌘K / Ctrl+K）" onClick={()=>setFeaturesOpen(true)}>查找功能</button><span className="date-chip">{formatToday()}</span>{visible.has("agent.discover")&&<button type="button" className="agent-tools-entry" onClick={()=>setToolsOpen(true)}>能力目录</button>}<button type="button" className="icon-button assistant-button" aria-label="打开生活助手" onClick={()=>setAssistantOpen(true)}><AppIcon name="assistant"/><span className="activity-dot"/></button></div>{readError?.includes("登录")&&<a href="/auth/login">重新登录</a>}</header>
     <nav className="top-nav" aria-label="主要导航"><NavButton value="today" current={tab} set={navigate} icon="today" label="生活"/><NavButton value="record" current={tab} set={navigate} icon="record" label="记录"/><span className="nav-gap" aria-hidden="true"/><NavButton value="plan" current={tab} set={navigate} icon="plan" label="计划"/><NavButton value="library" current={tab} set={navigate} icon="library" label="资料"/></nav>
-    {tab!=="today"&&<nav className="section-nav" aria-label={`${tab}二级导航`}>{workspaceSections[tab].filter(([value])=>value!=="dining"||visible.has("life.merchant_menu")).map(([value,label])=><button type="button" key={value} className={section===value?"active":""} onClick={()=>navigate(tab,value)}>{label}</button>)}</nav>}
+    {tab!=="today"&&<nav className="section-nav" aria-label={`${tab}二级导航`}>{workspaceSections[tab].filter(([value])=>(value!=="dining"||visible.has("life.merchant_menu"))&&(value!=="wishes"||visible.has("money.spending_intents"))).map(([value,label])=><button type="button" key={value} className={section===value?"active":""} onClick={()=>navigate(tab,value)}>{label}</button>)}</nav>}
     {readError&&<aside className="error">{readError}</aside>}
     <Suspense fallback={<p role="status">正在加载页面…</p>}>
     {tab==="today"?<TodayPage reminders={<>
@@ -390,7 +391,7 @@ function App(){
       }} headers={auth} timeZone={zone()} refreshKey={diaryVersion} canReadHealth={visible.has("health.daily")}
         {...(visible.has("life.record_meal")?{onCapture:(day:string)=>openCapture("meal",day)}:{})}
         templateCapture={!selection&&(visible.has("life.record_meal_from_template")||visible.has("life.save_meal_template"))&&
-          <MealTemplateCapture key={mealDay} day={mealDay} timeZone={zone()} headers={auth} execute={command} onRecorded={refreshDiary} canRecord={visible.has("life.record_meal_from_template")} canCreate={visible.has("life.save_meal_template")}/>}
+          <MealTemplateCapture key={mealDay+":"+routeRevision} day={mealDay} timeZone={zone()} headers={auth} execute={command} onRecorded={refreshDiary} canRecord={visible.has("life.record_meal_from_template")} canCreate={visible.has("life.save_meal_template")}/>}
         detail={selection?.domain==="meals"?<RecordBrowser timeline={[]} nextCursor={null} selection={selection}
           capabilities={visible} headers={auth} execute={command}
           returnTo={{href:`?${new URLSearchParams({tab:"record",section:"food",day:mealDay})}`,label:"返回当天餐次"}}
@@ -423,6 +424,7 @@ function App(){
       : loadState!=="loading"&&<p>当前账号无法读取门店菜单与菜品统计。</p>)}
     {tab==="record"&&section==="stats"&&visible.has("life.consumption_stats")&&<ConsumptionStatsPanel headers={auth}/>}
     {tab==="plan"&&section==="cards"&&visible.has("money.service_cards")&&<ServiceCardsPanel headers={auth} capabilities={visible} execute={command}/>}
+    {tab==="plan"&&section==="wishes"&&visible.has("money.spending_intents")&&<SpendingIntents key={identityKey} headers={auth} capabilities={visible} execute={command}/>}
     {tab==="plan"&&section==="supplies"&&visible.has("money.use_cycles")&&<UseCyclePanel headers={auth} capabilities={visible} execute={command}/>}
     </Suspense>
     <button type="button" className="quick-add" aria-label="快速新增" onClick={()=>openCapture()}><AppIcon name="add"/></button>

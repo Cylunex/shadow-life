@@ -186,6 +186,14 @@ do not imply a visit. Actual visits and private reservation details retain their
   `money.set_use_cycle`. Link the original `purchase_record_id` and exact `purchase_item_id`; never
   duplicate the payment. A folded order does not prove the other product lines: safely supplement
   only supported facts with `life.update_purchase_items` first.
+- Use `money.spending_intents` to find wishes across months. Filter by `q`, `state`
+  (`planned`, `purchased`, `cancelled`) and `scope` (`all`, `undated`, `month`, `due`).
+  Supply the user's local date as `on` for `month` and `due`. Due includes dated wishes through
+  that day. Follow `next_offset` until null. Count `planned_totals` and `unpriced` only once
+  across pages. Keep currency totals separate from each other and from actual spending.
+  Before updating, read the wish by `id`. Preserve the current fields and pass `intent_id` and
+  `expected_revision` to `money.set_spending_intent`. For a purchase, link the confirmed expense's
+  `record_id` as `linked_record_id`. Never create a second expense to mark a wish purchased.
 - Search `money.use_cycles` by `q` (name or note), `state`, `usage_state` and `balance_status`.
   Follow `next_offset` until null. `balance_status=replenish` includes `replenish_now` and `depleted`.
   `replenish_count` ignores the balance filter. Read `money.planning_record` with `kind=use_cycle`

@@ -669,7 +669,11 @@ function storeFor(database: Database | Transaction): TransactionStore {
         }
         case "money.set_budget": { const input=setBudgetInputSchema.parse(command.input), id=nextId("budget"),category=input.category??null;const saved=await database.execute<{id:string;revision:number}>(sql`insert into budgets(id,subject_id,period,category,amount,currency) values(${id},${subjectId},${input.period},${category},${input.amount},${input.currency}) on conflict(subject_id,period,category) do update set amount=excluded.amount,currency=excluded.currency,revision=budgets.revision+1 where ${!input.if_absent} and (${input.expected_revision??null}::int is null or budgets.revision=${input.expected_revision??null}) returning id,revision`);if(saved.rowCount===0)throw conflict("budget revision changed");return {resources:[{type:"budget",id:saved.rows[0]!.id,revision:saved.rows[0]!.revision}],actualValues:{budget_id:saved.rows[0]!.id,period:input.period,category,amount:input.amount,currency:input.currency,revision:saved.rows[0]!.revision}}; }
         case "money.set_recurring_plan": { const input=setRecurringPlanInputSchema.parse(command.input),id=input.plan_id??nextId("plan"),recurrence=recurrenceFor(input);let revision=1;if(input.plan_id){const saved=await database.execute<{revision:number}>(sql`update recurring_plans set title=${input.title},amount=${input.amount??null},currency=${input.currency??"CNY"},cadence=${input.cadence},next_due_on=${input.next_due_on},anchor_on=${recurrence.anchorOn},local_time=${input.local_time??null}::time,missing_date_policy=${input.missing_date_policy},recurrence_rule=${recurrence.rule},category=${input.category??null},active=${input.state==="active"},time_zone=${input.time_zone},interval_days=${input.interval_days??null},state=${input.state},ended_on=${input.ended_on??null},revision=revision+1 where id=${id} and subject_id=${subjectId} and revision=${input.expected_revision!} returning revision`);if(saved.rowCount===0)throw conflict("recurring plan revision changed or plan does not exist");revision=saved.rows[0]!.revision;}else await database.execute(sql`insert into recurring_plans(id,subject_id,title,amount,currency,cadence,next_due_on,anchor_on,local_time,missing_date_policy,recurrence_rule,category,active,time_zone,interval_days,state,ended_on) values(${id},${subjectId},${input.title},${input.amount??null},${input.currency??"CNY"},${input.cadence},${input.next_due_on},${recurrence.anchorOn},${input.local_time??null}::time,${input.missing_date_policy},${recurrence.rule},${input.category??null},${input.state==="active"},${input.time_zone},${input.interval_days??null},${input.state},${input.ended_on??null})`);return {resources:[{type:"recurring_plan",id,revision}],actualValues:{recurring_plan_id:id,next_due_on:input.next_due_on,recurrence_rule:recurrence.rule,state:input.state,amount_known:input.amount!=null,revision}}; }
-        case "money.set_spending_intent":{const input=setSpendingIntentInputSchema.parse(command.input),id=input.intent_id??nextId("plan");if(input.linked_record_id){const linked=await database.execute(sql`select 1 from consumption_records where id=${input.linked_record_id} and subject_id=${subjectId}`);if(!linked.rowCount)throw conflict("linked record does not exist");}let revision=1;if(input.intent_id){const saved=await database.execute<{revision:number}>(sql`update spending_intents set title=${input.title},expected_amount=${input.expected_amount??null},currency=${input.currency??null},intended_on=${input.intended_on??null}::date,state=${input.state},linked_record_id=${input.linked_record_id??null},revision=revision+1 where id=${id} and subject_id=${subjectId} and revision=${input.expected_revision!} returning revision`);if(!saved.rowCount)throw conflict("spending intent revision changed or does not exist");revision=saved.rows[0]!.revision;}else await database.execute(sql`insert into spending_intents(id,subject_id,title,expected_amount,currency,intended_on,state,linked_record_id) values(${id},${subjectId},${input.title},${input.expected_amount??null},${input.currency??null},${input.intended_on??null}::date,${input.state},${input.linked_record_id??null})`);return{resources:[{type:"spending_intent",id,revision}],actualValues:{spending_intent_id:id,state:input.state,revision}};}
+        case "money.set_spending_intent":{const input=setSpendingIntentInputSchema.parse(command.input),id=input.intent_id??nextId("plan");if(input.linked_record_id){
+          const linked=await database.execute(sql`select 1 from consumption_records r join money_entries e on e.record_id=r.id and e.subject_id=r.subject_id
+            where r.id=${input.linked_record_id} and r.subject_id=${subjectId} and r.state='confirmed' and e.entry_type='expense' for share of r,e`);
+          if(!linked.rowCount)throw conflict("请选择本人已确认的支出记录");
+        }let revision=1;if(input.intent_id){const saved=await database.execute<{revision:number}>(sql`update spending_intents set title=${input.title},expected_amount=${input.expected_amount??null},currency=${input.currency??null},intended_on=${input.intended_on??null}::date,state=${input.state},linked_record_id=${input.linked_record_id??null},revision=revision+1 where id=${id} and subject_id=${subjectId} and revision=${input.expected_revision!} returning revision`);if(!saved.rowCount)throw conflict("spending intent revision changed or does not exist");revision=saved.rows[0]!.revision;}else await database.execute(sql`insert into spending_intents(id,subject_id,title,expected_amount,currency,intended_on,state,linked_record_id) values(${id},${subjectId},${input.title},${input.expected_amount??null},${input.currency??null},${input.intended_on??null}::date,${input.state},${input.linked_record_id??null})`);return{resources:[{type:"spending_intent",id,revision}],actualValues:{spending_intent_id:id,state:input.state,revision}};}
         case "money.save_service_card":
         case "money.record_service_card_use":return writeServiceCard(database,{subjectId,command,nextId});
         case "money.set_use_cycle":return saveUseCycle(database,subjectId,setUseCycleInputSchema.parse(command.input),nextId);
@@ -1634,6 +1638,32 @@ function storeFor(database: Database | Transaction): TransactionStore {
       return{items:result.rows.slice(0,options.limit).map(row=>({domain:row.domain,kind:row.kind,id:row.id,title:row.title,supporting:row.supporting,happened_on:row.happened_on,...(row.amount?{amount:row.amount}:{}),...(row.currency?{currency:row.currency}:{}),...(row.record_id?{record_id:row.record_id}:{})})),hasMore:result.rows.length>options.limit,asOf};
     },
     ...moneyStore(database),
+    async spendingIntents(subject,{id,q,state,scope,on,limit,offset}){
+      const dates=scope==="undated"?sql`and intended_on is null`:scope==="due"?sql`and intended_on<=${on}::date`:
+        scope==="month"?sql`and date_trunc('month',intended_on::timestamp)=date_trunc('month',${on}::timestamp)`:sql``;
+      const result=await database.execute<{items:unknown[];total:number;unpriced:number;planned_totals:unknown[]}>(sql`
+        with matches as (
+          select id,title,expected_amount,currency,intended_on,state,linked_record_id,revision
+          from spending_intents where subject_id=${subject} ${dates} ${id?sql`and id=${id}`:sql``}
+          ${state?sql`and state=${state}`:sql``}
+          ${q?sql`and strpos(lower(normalize(title,NFKC)),lower(normalize(${q}::text,NFKC)))>0`:sql``}
+        ), page as (
+          select * from matches order by (state='planned') desc,intended_on nulls last,id limit ${limit} offset ${offset}
+        ), totals as (
+          select currency,sum(expected_amount)::text amount from matches
+          where state='planned' and expected_amount is not null and currency is not null group by currency
+        )
+        select count(*)::int total,count(*) filter(where state='planned' and (expected_amount is null or currency is null))::int unpriced,
+          coalesce((select jsonb_agg(t order by currency) from totals t),'[]'::jsonb) planned_totals,
+          coalesce((select jsonb_agg(to_jsonb(p)||jsonb_build_object('expected_amount',p.expected_amount::text,'expense',
+            (select jsonb_build_object('entry_id',m.id,'amount',m.amount::text,'currency',m.currency,'occurred_on',r.occurred_on::text)
+              from money_entries m join consumption_records r on r.id=m.record_id and r.subject_id=m.subject_id
+              where m.record_id=p.linked_record_id and m.subject_id=${subject} and r.state='confirmed' and m.entry_type='expense'))
+            order by (p.state='planned') desc,p.intended_on nulls last,p.id) from page p),'[]'::jsonb) items
+        from matches`);
+      const row=result.rows[0]!;
+      return {...row,next_offset:offset+row.items.length<row.total?offset+row.items.length:null};
+    },
     useCycles(subject,input){return readUseCycles(database,subject,input);},
     dailyAttention(subject,options){return readDailyAttention(database,subject,options);},
     async serviceCards(subjectId,input,useId){return readServiceCards(database,subjectId,input,useId);},

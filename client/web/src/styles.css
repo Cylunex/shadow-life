@@ -952,6 +952,18 @@ html,body {background:#000;}
 .money-workspace .panel-actions>button[aria-pressed="true"]{background:#c8f66a;color:#172016;border-color:#c8f66a}.record-detail fieldset{border:0;padding:0;min-width:0}
 
 .personal-records-form > article { grid-column:1/-1; flex-wrap:wrap; justify-content:flex-start; gap:.75rem; min-width:0; }
+#meal-templates, #episodes, .wishlist { overflow-wrap:anywhere; min-width:0; }
+.personal-records-form > fieldset.full, .wishlist fieldset.full { min-width:0; margin:0; border:1px solid var(--line); border-radius:14px; padding:12px; }
+.personal-records-form label, #meal-templates label, .wishlist label { color:var(--text); }
+.personal-records-form > fieldset.full .compact-form, #meal-templates .compact-form .compact-form {
+  background:transparent; border:0; border-radius:0; padding:0; box-shadow:none;
+}
+.personal-records-form > fieldset.full .compact-form { border-bottom:1px solid var(--line); margin:0 0 12px; padding-bottom:12px; gap:10px; }
+.personal-records-form > fieldset.full textarea { min-height:3.5rem; }
+.personal-records-form > fieldset.full :is(input,textarea,select) { scroll-margin-block:110px; }
+.personal-records-form > article > .episode-summary { flex:1 1 100%; min-width:0; overflow-wrap:anywhere; }
+.episode-summary li { padding-block:.3rem; white-space:pre-wrap; }
+.episode-summary ol { padding-inline-start:1.5rem; }
 .personal-records-form > article > dl { flex:1 1 100%; min-width:0; overflow-wrap:anywhere; }
 
 .meal-diary { padding:clamp(12px,3vw,28px); border-radius:24px; background:var(--surface); }

@@ -110,6 +110,43 @@ await withOfflinePostgres(async url=>{
     await panel.getByLabel('开始日期').fill('2026-11-13');
     assert.equal(await checkboxes.count(),0,'changing filters clears the previous result and selection');
 
+    const originalPoints=[
+      {at:"2026-11-13T01:15:29.125Z",note:"8 点后  观察"},
+      {at:"2026-11-13T00:30:00Z",severity:6},
+    ];
+    await run('health.save_episode',{title:"合成跨区进展",started_on:"2026-11-13",started_at:"2026-11-13T00:00:00Z",
+      time_zone:"Asia/Shanghai",points:originalPoints});
+    await panel.getByRole('button',{name:'查询',exact:true}).click();
+    const episode=panel.locator('article').filter({hasText:'合成跨区进展'});
+    await episode.getByText('按时间查看进展').click();
+    assert.match(await episode.getByRole('listitem').first().innerText(),/08:30.*6\/10/);
+    await episode.getByRole('button',{name:'补充发作记录'}).click();
+    assert.equal(await panel.getByLabel('开始时刻',{exact:true}).inputValue(),'2026-11-13T08:00');
+    assert.equal(await panel.getByLabel('程度 2',{exact:true}).inputValue(),'');
+    await panel.getByRole('button',{name:'添加进展'}).click();
+    await panel.getByLabel('进展时间 3').fill('2026-11-13T09:30');
+    await panel.getByLabel('程度 3',{exact:true}).selectOption('0');
+    await page.setViewportSize({width:390,height:844});
+    await panel.getByLabel('进展时间 3').scrollIntoViewIfNeeded();
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'episode editor fits phone width');
+    await page.screenshot({path:join(output,'episode-mobile.png')});
+    await page.setViewportSize({width:1440,height:1000});
+    await panel.getByLabel('结束日期',{exact:true}).fill('2026-11-13');
+    await panel.getByLabel('结束时刻',{exact:true}).fill('2026-11-13T10:00');
+    await panel.getByRole('button',{name:'记录或结束发作'}).click();
+    await panel.getByText('已保存发作记录。').waitFor();
+    const savedEpisode=(await pool.query("select * from symptom_episodes where title='合成跨区进展'")).rows;
+    assert.equal(savedEpisode.length,1);
+    assert.deepEqual(savedEpisode[0].points,[originalPoints[1],originalPoints[0],{at:'2026-11-13T01:30:00.000Z',severity:0}]);
+    await panel.getByLabel('操作',{exact:true}).selectOption({label:'期间的发作'});
+    await panel.getByRole('button',{name:'查询',exact:true}).click();
+    await episode.getByText(/已结束.*120 分钟.*3 条进展.*最近评分 0\/10.*最高 6\/10/).waitFor();
+    await page.goto(origin+'?tab=record&section=health#episodes');
+    await page.locator('#episodes').getByText('合成跨区进展',{exact:true}).waitFor();
+    await page.goto(origin+'?tab=record&section=food#meal-templates');
+    await page.locator('#meal-templates').getByText('新建餐食模板',{exact:true}).waitFor();
+    console.log('PASS cross-zone edits preserve note-only points, subsecond times and zero scores');
+
     await page.goto(origin+'?tab=plan&section=travel');
     const diary=page.locator('details').filter({has:page.locator('summary',{hasText:'旅行小记'})}).first();
     await diary.locator('summary').first().click();
@@ -150,7 +187,7 @@ await withOfflinePostgres(async url=>{
     const supplies=page.locator('.consumables-panel');
     await supplies.getByLabel('名称',{exact:true}).fill('一袋燕麦');
     await supplies.getByLabel('使用状态').selectOption('in_use');
-    await supplies.getByText('饮食自动扣减与补货提醒',{exact:true}).click();
+    await supplies.getByText('饮食自动扣减',{exact:true}).click();
     await supplies.getByLabel('扣减方式').selectOption('food_ref');
     await supplies.getByRole('option',{name:/原味燕麦/}).click();
     await supplies.getByRole('button',{name:'保存消耗品'}).click();

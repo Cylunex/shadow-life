@@ -378,6 +378,24 @@ const recurringSummarySchema=z.object({
   yearly_equivalent:z.string().regex(/^\d+(?:\.\d{1,6})?$/u).nullable()
 }).strict();
 export const moneyPlanningResultSchema=z.object({recurring_summary:z.array(recurringSummarySchema).optional().describe("当前全部启用计划，按币种折算已知的每月、每年固定金额，独立于所选月份和明细条数上限。"),period:z.string().regex(/^\d{4}-(?:0[1-9]|1[0-2])$/u),window:z.object({start_on:localDate,end_on_exclusive:z.string().regex(/^\d{4,5}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$/u)}).strict(),budgets:z.array(z.object({id:stableId,category:z.string().nullable(),amount:storedAmount,currency:currencyCode,revision:z.number().int().positive(),spent_basis:z.literal("gross_expense"),spent:storedAmount}).strict()),recurring_plans:z.array(z.object({id:stableId,title:z.string(),amount:storedAmount.nullable(),currency:currencyCode,cadence:z.enum(["daily","weekly","monthly","yearly","interval"]),next_due_on:localDate,category:z.string().nullable(),active:z.boolean(),revision:z.number().int().positive(),time_zone:ianaTimeZone,interval_days:z.number().int().positive().nullable(),state:z.enum(["active","paused","ended"]),ended_on:localDate.nullable(),anchor_on:localDate,local_time:z.string().nullable(),missing_date_policy:z.enum(["skip","last_day"]),recurrence_rule:z.string()}).strict()),occurrences:z.array(z.object({id:stableId,plan_id:stableId,due_on:localDate,original_due_on:localDate,effective_due_on:localDate,state:z.enum(["pending","reminded","handled","dismissed","snoozed"]),linked_record_id:stableId.nullable(),feedback:z.record(z.string(),z.unknown()),snoozed_until:instant.nullable(),revision:z.number().int().positive()}).strict()),spending_intents:z.array(z.object({id:stableId,title:z.string(),expected_amount:storedAmount.nullable(),currency:currencyCode.nullable(),intended_on:localDate.nullable(),state:z.enum(["planned","purchased","cancelled"]),linked_record_id:stableId.nullable(),revision:z.number().int().positive()}).strict()),use_cycles:z.array(useCycleStatusSchema),limits:z.object({budgets:z.number().int().positive(),recurring_plans:z.number().int().positive(),occurrences:z.number().int().positive(),spending_intents:z.number().int().positive(),use_cycles:z.number().int().positive()}).strict(),truncated:z.object({budgets:z.boolean(),recurring_plans:z.boolean(),occurrences:z.boolean(),spending_intents:z.boolean(),use_cycles:z.boolean()}).strict(),as_of:instant}).strict();
+export const spendingIntentsInputSchema=z.object({
+  id:stableId.optional(),
+  q:z.string().trim().min(1).max(200).optional(),
+  state:z.enum(["planned","purchased","cancelled"]).optional(),
+  scope:z.enum(["all","undated","due","month"]).default("all"),
+  on:localDate.optional(),limit:z.number().int().min(1).max(100).default(30),
+  offset:z.number().int().min(0).max(1_000_000).default(0)
+}).strict().refine(v=>!!v.on||!["due","month"].includes(v.scope),"on is required for due or month");
+export type SpendingIntentsInput=z.infer<typeof spendingIntentsInputSchema>;
+export const spendingIntentsResultSchema=z.object({
+  items:z.array(moneyPlanningResultSchema.shape.spending_intents.element.extend({
+    expense:z.object({entry_id:stableId,occurred_on:localDate,amount:storedAmount,currency:currencyCode}).strict().nullable()
+  })),
+  total:z.number().int().nonnegative(),unpriced:z.number().int().nonnegative(),
+  planned_totals:z.array(z.object({currency:currencyCode,amount:canonicalDecimal}).strict()),
+  next_offset:z.number().int().nonnegative().nullable()
+}).strict();
+export type SpendingIntentsResult=z.infer<typeof spendingIntentsResultSchema>;
 export const moneyPlanningRecordInputSchema=z.object({kind:z.enum(["budget","recurring_plan","recurring_occurrence","spending_intent","use_cycle"]),id:stableId}).strict();
 export type MoneyPlanningRecordInput=z.infer<typeof moneyPlanningRecordInputSchema>;
 export const moneyPlanningRecordFields={budget:"budgets",recurring_plan:"recurring_plans",recurring_occurrence:"occurrences",spending_intent:"spending_intents",use_cycle:"use_cycles"} as const;

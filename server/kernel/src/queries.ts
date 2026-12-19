@@ -1,7 +1,7 @@
 import { holdingCost } from "./holding-cost.js";
 import {trackDistanceMeters} from "./travel-portable.js";
 import {
-  useCyclesInputSchema,useCyclesResultSchema,dailyAttentionInputSchema,dailyAttentionResultSchema,
+  spendingIntentsInputSchema,spendingIntentsResultSchema,useCyclesInputSchema,useCyclesResultSchema,dailyAttentionInputSchema,dailyAttentionResultSchema,
   activitiesInputSchema, activitiesResultSchema, activityActionInputSchema, activityOrderResultSchema,
   activitySourceResultSchema, agentContextPackInputSchema, agentContextPackResultSchema,
   agentMemoriesInputSchema, agentMemoriesResultSchema, amountEvidenceInputSchema, amountEvidenceResultSchema,
@@ -469,6 +469,11 @@ export class QueryService {
     if(sections.some(section=>section!=="money")&&!context.effects.has("life.meal.read"))throw permissionDenied("life.meal.read");
     if(sections.includes("money")&&!context.effects.has("money.entry.read"))throw permissionDenied("money.entry.read");
     const value=await this.unitOfWork.read(store=>store.lifeRecord(context.subjectId,id,sections,context.effects.has("travel.trip.read")));if(value===undefined)throw notFound("life record was not found");return lifeRecordResultSchema.parse(lifeRecordWire(value));
+  }
+  async spendingIntents(context:RequestContext,input:unknown){
+    if(!context.effects.has("money.entry.read"))throw permissionDenied("money.entry.read");
+    const filters=spendingIntentsInputSchema.parse(input);
+    return spendingIntentsResultSchema.parse(await this.unitOfWork.read(store=>store.spendingIntents(context.subjectId,filters)));
   }
   async useCycles(context:RequestContext,input:unknown){
     if(!context.effects.has("money.entry.read"))throw permissionDenied("money.entry.read");

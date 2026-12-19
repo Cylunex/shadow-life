@@ -1,4 +1,4 @@
-import {useCyclesInputSchema,useCyclesResultSchema,dailyAttentionInputSchema,dailyAttentionResultSchema} from "./schemas.js";
+import {spendingIntentsInputSchema,spendingIntentsResultSchema,useCyclesInputSchema,useCyclesResultSchema,dailyAttentionInputSchema,dailyAttentionResultSchema} from "./schemas.js";
 import { assistantRecordInputSchema,assistantRecordResultSchema } from "./assistant-record.js";
 import { moneyPlanningRecordInputSchema,moneyPlanningRecordResultSchema } from "./schemas.js";
 import { captureRecordInputSchema,captureRecordResultSchema } from "./capture-suite-schemas.js";
@@ -213,7 +213,7 @@ type DomainCapabilityName=keyof typeof captureCompletionWrites|keyof typeof capt
   "money.import_review"|
   "money.import_rules"|
   "money.planning"|
-  "money.use_cycles"|"life.daily_attention"|
+  "money.spending_intents"|"money.use_cycles"|"life.daily_attention"|
   "money.planning_record"|
   "money.record_consumable_use"|
   "money.record_entry"|
@@ -510,6 +510,7 @@ const domainCapabilityRegistry:Record<DomainCapabilityName,DomainCapability> = {
   "health.trend":{name:"health.trend",description:"按类型读取健康趋势、日期覆盖和来源，不补造缺失点。",inputSchema:healthTrendInputSchema,commandSchema:healthTrendInputSchema,resultSchema:healthTrendResultSchema,possibleEffects:["health.measurement.read"] as const,idempotency:"not-applicable" as const,statusQuery:"operations.get",resolveEffects:()=>["health.measurement.read"] as const},
   "health.sources":{name:"health.sources",description:"读取健康来源、权限状态和按设备/类型的同步状态。",inputSchema:healthSourcesInputSchema,commandSchema:healthSourcesInputSchema,resultSchema:healthSourcesResultSchema,possibleEffects:["health.measurement.read"] as const,idempotency:"not-applicable" as const,statusQuery:"operations.get",resolveEffects:()=>["health.measurement.read"] as const},
   "life.get_record":{name:"life.get_record",description:"按显式分区读取一条用餐、消费、付款或来源聚合；未指定时只返回调用方获准的分区。",inputSchema:lifeRecordInputSchema,commandSchema:lifeRecordInputSchema,resultSchema:lifeRecordResultSchema,possibleEffects:["life.meal.read","money.entry.read"] as const,idempotency:"not-applicable" as const,statusQuery:"operations.get",resolveEffects(input:unknown){const value=lifeRecordInputSchema.parse(input);if(!value.sections)return["life.meal.read","money.entry.read"] as const;return[...(value.sections.some(section=>section!=="money")?["life.meal.read"]:[]),...(value.sections.includes("money")?["money.entry.read"]:[])];}},
+  "money.spending_intents":{name:"money.spending_intents",description:"按名称、状态和日期范围分页查消费心愿，含未定日期。due 为截至 on 的有日期心愿，month 为 on 当月。匹配的计划中金额按原币汇总，不计为已支出。",inputSchema:spendingIntentsInputSchema,commandSchema:spendingIntentsInputSchema,resultSchema:spendingIntentsResultSchema,possibleEffects:["money.entry.read"] as const,idempotency:"not-applicable" as const,statusQuery:"operations.get",resolveEffects:()=>["money.entry.read"] as const},
   "money.use_cycles":{name:"money.use_cycles",description:"分页查本人消耗品。默认全部状态，按名称或备注、使用状态和余量筛选。balance_status=replenish 合并建议补货与已耗尽。",inputSchema:useCyclesInputSchema,commandSchema:useCyclesInputSchema,resultSchema:useCyclesResultSchema,possibleEffects:["money.entry.read"] as const,idempotency:"not-applicable" as const,statusQuery:"operations.get",resolveEffects:()=>["money.entry.read"] as const},
   "life.daily_attention":{name:"life.daily_attention",description:"按权限查看今日补货、临期次卡、退货保修数量与最急两项，或查询当日训练和下一次排期。",inputSchema:dailyAttentionInputSchema,commandSchema:dailyAttentionInputSchema,resultSchema:dailyAttentionResultSchema,possibleEffects:["money.entry.read","life.item.read","health.measurement.read"] as const,idempotency:"not-applicable" as const,statusQuery:"operations.get",resolveEffects:()=>[] as const},
   "money.planning_record":{name:"money.planning_record",description:"按本人记录类型与稳定编号精确读取预算、周期计划、期次、心愿或消耗品；返回所属查询期间与原记录。",inputSchema:moneyPlanningRecordInputSchema,commandSchema:moneyPlanningRecordInputSchema,resultSchema:moneyPlanningRecordResultSchema,possibleEffects:["money.entry.read"] as const,idempotency:"not-applicable" as const,statusQuery:"operations.get",resolveEffects:()=>["money.entry.read"] as const},

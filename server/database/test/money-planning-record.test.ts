@@ -39,3 +39,36 @@ test("old foreign entries resolve by the owner's money ID independently of the l
   assert.deepEqual((await queries.foreignEntries({...context,subjectId:"subject_other_foreign"},{id})).items,[]);
   await assert.rejects(()=>queries.foreignEntries({...context,effects:new Set()},{id}),/permission/i);
 });
+
+test("wishlist scope, matching totals and linked expense validity are independent of the first 100 items",pgOnly,async t=>{
+  const {queries,run,context,pool}=await reviewFixture(t);
+  await pool.query("insert into spending_intents(id,subject_id,title,intended_on,state) select 'intent_old_'||i,$1,'其他计划'||i,'2024-01-01','planned' from generate_series(1,101) i",[context.subjectId]);
+  const create=(title:string,extra:Record<string,unknown>)=>run("money.set_spending_intent",{title,state:"planned",...extra});
+  const first=await create("相机 50%",{expected_amount:"12.25",currency:"USD"});
+  await create("相机 2",{expected_amount:"0",currency:"CNY",intended_on:"2024-02-29"});
+  await create("相机 3",{intended_on:"2024-03-01"});
+  const list=(input:Record<string,unknown>)=>queries.spendingIntents(context,{q:"相机",...input});
+  const one=await list({limit:1});
+  assert.equal(one.total,3);
+  assert.equal(one.unpriced,1);
+  assert.equal(one.next_offset,1);
+  assert.deepEqual(one.planned_totals,[{currency:"CNY",amount:"0.000000"},{currency:"USD",amount:"12.250000"}]);
+  assert.equal((await list({q:"５０%"})).items[0]?.id,first.actual_values.spending_intent_id);
+  assert.equal((await list({scope:"undated"})).total,1);
+  assert.equal((await list({scope:"month",on:"2024-02-01"})).total,1);
+  assert.equal((await list({scope:"due",on:"2024-02-29"})).total,1);
+  assert.equal((await list({offset:1})).items.length,2);
+  await assert.rejects(list({scope:"month"}));
+  await assert.rejects(queries.spendingIntents({...context,effects:new Set()},{}));
+  assert.equal((await queries.spendingIntents({...context,subjectId:"subject_other"},{})).total,0);
+  const fact={amount:"88.00",currency:"CNY",occurred_on:"2024-02-29",time_zone:"Asia/Shanghai"};
+  const income=await run("money.record_entry",{...fact,entry_type:"income"});
+  const expense=await run("money.record_entry",{...fact,entry_type:"expense"});
+  const buy=(linked_record_id:unknown)=>run("money.set_spending_intent",{intent_id:first.actual_values.spending_intent_id,expected_revision:1,title:"相机",state:"purchased",linked_record_id});
+  await assert.rejects(buy(income.actual_values.record_id),/已确认/);
+  await buy(expense.actual_values.record_id);
+  assert.equal((await list({state:"purchased"})).items[0]?.expense?.amount,"88.000000");
+  await run("money.void_entry",{record_id:expense.actual_values.record_id,expected_revision:1,reason:"重复"});
+  assert.equal((await list({state:"purchased"})).items[0]?.expense,null);
+  assert.equal((await list({state:"planned"})).total,2);
+});

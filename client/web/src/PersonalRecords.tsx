@@ -5,6 +5,8 @@ import {positiveDecimal, type merchantDishProfileSchema, type WriteCapabilityNam
 import definitions from "../../features/personal-records.json";
 import type {Execute} from "./command-controller.js";
 import {editableTime, parseEditableTime} from "./travel-time.js";
+import {EpisodeProgress,EpisodeSummary} from "./EpisodeProgress.js";
+import {episodePoints,pointDrafts,type Episode,type PointDraft} from "./episodes.js";
 import {offlineGaps} from "./offline-gaps.js";
 import {DiaryReferences, type DiaryReference} from "./DiaryReferences.js";
 import {ObjectPicker} from "./ObjectPicker.js";
@@ -18,27 +20,23 @@ const labels:Record<string,string>={...Object.fromEntries(groups.flatMap(g=>g.ac
 const values:Record<string,string>={same_day_amount:"同日同额，需核对",same_time_amount:"同一时刻同额，需核对",rest:"明确休息",evening:"晚间训练",other:"其他",unknown:"未知",elapsed:"总用时",moving:"移动用时",linked:"已关联",suspected_duplicate:"疑似重复",order_conflict:"订单有冲突",manual:"手工补记",app_usage:"设备使用",mail:"邮件",source:"材料",import_candidate:"导入候选",android_order:"安卓订单"};
 const date=(n=0)=>{const d=new Date();d.setDate(d.getDate()+n);return new Intl.DateTimeFormat("sv-SE").format(d);};
 const initial=(f:Field)=>f.initial==="today"?date():f.initial==="week"?date(-6):f.initial==="zone"?Intl.DateTimeFormat().resolvedOptions().timeZone:f.initial??"";
-const hints:Record<string,string>={allocations:"每行填写 退款编号 分配金额",points:"每行填写 带时区的时刻 程度(0–10) 备注",evidence:"输入出处说明，或 menu_photo 照片编号，或 meal_intake 餐次编号 摄入编号"};
+const hints:Record<string,string>={allocations:"每行填写 退款编号 分配金额",evidence:"输入出处说明，或 menu_photo 照片编号，或 meal_intake 餐次编号 摄入编号"};
 function encodeField(f:Field,s:string):unknown{
   if(f.type==="int")return Number(s);
   if(f.type==="seconds")return Math.round(Number(s)*1000);
   if(f.type==="bool")return s==="true";
   if(f.type==="instant")return new Date(s).toISOString();
   if(f.type==="evidence"){const [kind,a,b]=s.split(/\s+/u);if(kind==="menu_photo")return {kind,library_item_id:a};if(kind==="meal_intake")return {kind,meal_id:a,intake_id:b};return {kind:"note",note:s};}
-  if(["allocations","points"].includes(f.type))return s.split("\n").filter(Boolean).map(line=>{
+  if(f.type==="allocations")return s.split("\n").filter(Boolean).map(line=>{
     const [a,b,...rest]=line.trim().split(/\s+/u);
-    if(f.type==="allocations"){
-      if(rest.length||!positiveDecimal.safeParse(b).success)throw Error("每笔分配金额须填写大于零的有效小数。");
-      return {refund_entry_id:a,amount:b};
-    }
-    return {at:new Date(a!).toISOString(),severity:Number(b),...(rest.length?{note:rest.join(" ")}:{})};
+    if(rest.length||!positiveDecimal.safeParse(b).success)throw Error("每笔分配金额须填写大于零的有效小数。");
+    return {refund_entry_id:a,amount:b};
   });
   return s;
 }
 function fill(key:string,val:any,zone?:string){
   if(val==null)return "";
   if(key.endsWith("_ms"))return String(val/1000);
-  if(key==="points")return val.map((v:Row)=>[v.at,v.severity??"",v.note??""].join(" ").trim()).join("\n");
   if(key==="allocations")return val.filter((v:Row)=>Number(v.allocated)>0).map((v:Row)=>v.refund_entry_id+" "+v.allocated).join("\n");
   if(key==="started_at"||key==="ended_at")return editableTime(val,zone??Intl.DateTimeFormat().resolvedOptions().timeZone);
   return String(val);
@@ -61,10 +59,12 @@ function AudioClip({row,headers}:{row:Row;headers:HeadersInit}){
 export function PersonalRecords({headers,execute,capabilities,sections,mealDay,onMealRecorded}:{mealDay?:string;onMealRecorded?:()=>void;sections?:string[];headers:HeadersInit;execute:Execute;capabilities:ReadonlySet<string>}){
   const link=new URLSearchParams(location.search).get("container");
   const available=groups.filter(g=>(!sections||sections.includes(g.title))&&g.actions.some(a=>capabilities.has(a.cap)));
-  const [group,setGroup]=useState(link?"收纳位置":""),[tab,setTab]=useState(0),[open,setOpen]=useState(!!link);
+  const episodes=location.hash==="#episodes"&&!!sections?.includes("不适发作");
+  const [group,setGroup]=useState(link?"收纳位置":episodes?"不适发作":""),[tab,setTab]=useState(0),[open,setOpen]=useState(!!link||episodes);
   const [form,setForm]=useState<Record<string,string>>(link?{container_id:link}:{}),[data,setData]=useState<Row>(),[rows,setRows]=useState<Row[]>([]),[next,setNext]=useState<Row>();
   const [busy,setBusy]=useState(false),[message,setMessage]=useState(""),[qr,setQr]=useState(""),[selected,setSelected]=useState<string[]>([]);
   const [picked,setPicked]=useState<Row>();
+  const [progress,setProgress]=useState<PointDraft[]>([]);
   const [diaryRefs,setDiaryRefs]=useState<DiaryReference[]>([]);
   const serial=useRef(0);
   const openedLink=useRef(false);
@@ -80,16 +80,17 @@ export function PersonalRecords({headers,execute,capabilities,sections,mealDay,o
     reset();setTab(index);setForm(current=>({...current,...patch}));setPicked(record);
   }
   function rowFields(action:Action,row:Row):Record<string,string>{
-    const zone=action.cap==="life.offline_day"?data?.query.time_zone:undefined;
-    const patch=Object.fromEntries(Object.entries(action.pick??{}).filter(([key])=>key!=="refs").map(([key,source])=>[key,fill(key,row[source],zone)]));
+    const zone=action.cap==="life.offline_day"?data?.query.time_zone:action.cap==="health.episodes"?row.time_zone:undefined;
+    const patch=Object.fromEntries(Object.entries(action.pick??{}).filter(([key])=>key!=="refs"&&key!=="points").map(([key,source])=>[key,fill(key,row[source],zone)]));
     if(zone)patch.time_zone=zone;
     return patch;
   }
   function editRow(action:Action,row:Row){
+    if(action.cap==="health.episodes")setProgress(pointDrafts(row as Episode));
     if(action.cap==="travel.diary")setDiaryRefs(row.refs??[]);
     if(action.edit?.cap==="life.record_meal"){
       openAction(action.edit.cap,{...rowFields(action,row),amount_g:"",use_portion:"true"},row);
-    }else if(action.edit)openAction(action.edit.cap,{id:"",expected_revision:"",...rowFields(action,row)},action.cap==="life.offline_day"?row:undefined);
+    }else if(action.edit)openAction(action.edit.cap,{id:"",expected_revision:"",...rowFields(action,row)},["life.offline_day","health.episodes"].includes(action.cap)?row:undefined);
   }
   function pick(a:Action,r:Row){
     const patch=rowFields(a,r);
@@ -109,14 +110,18 @@ export function PersonalRecords({headers,execute,capabilities,sections,mealDay,o
   function build(a:Action){
     const payload:Row={};
     for(const f of a.fields){
+      if(f.type==="points"){
+        payload.points=episodePoints(progress,form.time_zone?.trim()||Intl.DateTimeFormat().resolvedOptions().timeZone);
+        continue;
+      }
       if(f.type==="refs"){
         payload[f.key]=diaryRefs.map(({kind,id})=>({kind,id}));
         continue;
       }
       const value=fieldValue(a,f).trim();
       if(!value)continue;
-      if(a.cap==="life.save_offline_interval"&&f.type==="instant"){
-        const zone=form.time_zone||Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if(["life.save_offline_interval","health.save_episode"].includes(a.cap)&&f.type==="instant"){
+        const zone=form.time_zone?.trim()||Intl.DateTimeFormat().resolvedOptions().timeZone;
         payload[f.key]=parseEditableTime(value,zone,picked?.[f.key]);
       }else payload[f.key]=encodeField(f,value);
     }
@@ -145,6 +150,10 @@ export function PersonalRecords({headers,execute,capabilities,sections,mealDay,o
       const receipt=await execute(a.cap as WriteCapabilityName,payload,"personal:"+a.cap);
       if(a.cap==="life.record_meal")onMealRecorded?.();
       if(serial.current!==id)return;
+      if(a.cap==="health.save_episode"){
+        setProgress([]);setForm({});setPicked(undefined);setMessage("已保存发作记录。");
+        return;
+      }
       if(a.cap==="travel.save_diary_entry")setDiaryRefs([]);
       setMessage("已保存 · "+receipt.resources.map(r=>r.id).join("、"));
       setForm(current=>{
@@ -159,17 +168,25 @@ export function PersonalRecords({headers,execute,capabilities,sections,mealDay,o
     await execute(existing?"travel.correct_reservation":"travel.add_reservation",existing?{...input,reservation_id:existing.id,expected_revision:existing.revision,reason:"按铁路确认单更正"}:{...input,trip_id:form.trip_id},"rail-ticket:"+r.library_item_id);await run(active!);setMessage("预订已保存");}catch(e){setMessage(String(e));}finally{setBusy(false);}}
   async function exportDiary(row:Row){try{const refs=[];for(const ref of row.refs){const copy={...ref};if(ref.asset_version_id){const r=await fetch("/api/assets/"+ref.asset_version_id,{headers});if(!r.ok)throw Error("原件不可导出");const blob=await r.blob();copy.data=await new Promise((ok,fail)=>{const reader=new FileReader();reader.onload=()=>ok(reader.result);reader.onerror=fail;reader.readAsDataURL(blob);});}refs.push(copy);}
     download("旅行小记-"+row.local_day+".json",new Blob([JSON.stringify({...row,refs},null,2)],{type:"application/json"}));}catch(e){setMessage(String(e));}}
-  useEffect(()=>{if(link&&!openedLink.current&&active?.cap==="life.containers"){openedLink.current=true;void run(active);}},[link,active]);
+  useEffect(()=>{
+    if(!openedLink.current&&active&&((link&&active.cap==="life.containers")||(episodes&&active.cap==="health.episodes"))){
+      openedLink.current=true;
+      void run(active);
+    }
+  },[link,episodes,active]);
   if(!active)return null;
   const recordingSeconds=active.cap==="life.save_clip"&&picked&&picked.id===form.segment_id
     ? Math.floor((Date.parse(picked.ended_at)-Date.parse(picked.started_at))/1000) : 0;
   const refunds:Row[]=active.cap==="money.save_return_case"&&picked?.id===form.case_id ? picked?.refunds??[] : [];
   const amounts=new Map((form.allocations??"").split("\n").filter(Boolean).map(line=>line.split(/\s+/u) as [string,string]));
   const gaps=active.cap==="life.offline_day"&&data?.query.date&&data.query.time_zone ? offlineGaps(data.query.date,data.query.time_zone,rows,!next) : [];
-  return <details open={open} onToggle={e=>setOpen(e.currentTarget.open)}><summary>{sections?.join("、")??"生活记录与复盘"}</summary>{open&&<section className="compact-form personal-records-form">
-    <label>方向<select aria-label="方向" value={group||available[0]?.title} onChange={e=>{reset();setGroup(e.target.value);setTab(0);setForm({});setPicked(undefined);setDiaryRefs([]);}}>{available.map(g=><option key={g.title}>{g.title}</option>)}</select></label>
+  return <details id={episodes?"episodes":undefined} open={open} onToggle={e=>setOpen(e.currentTarget.open)}><summary>{sections?.join("、")??"生活记录与复盘"}</summary>{open&&<section className="compact-form personal-records-form">
+    <label>方向<select aria-label="方向" value={group||available[0]?.title} onChange={e=>{reset();setGroup(e.target.value);setTab(0);setForm({});setPicked(undefined);setProgress([]);setDiaryRefs([]);}}>{available.map(g=><option key={g.title}>{g.title}</option>)}</select></label>
     <label>操作<select aria-label="操作" value={tab} onChange={e=>{reset();setTab(Number(e.target.value));}}>{actions.map((a,i)=><option key={a.title} value={i}>{a.title}</option>)}</select></label>
     {active.fields.map(f=>{
+      if(f.type==="points")return <EpisodeProgress key={f.key} rows={progress} change={setProgress} disabled={busy}/>;
+      if(active.cap==="health.save_episode"&&f.key==="id")return form.id?<p key="editing">正在补充所选发作记录</p>:null;
+      if(active.cap==="health.save_episode"&&f.key==="expected_revision")return null;
       if(f.type==="refs")return <DiaryReferences key={f.key} headers={headers} trip={form.trip_id??""}
         day={form.local_day??date()} libraryRead={capabilities.has("library.records")} value={diaryRefs} onChange={setDiaryRefs}/>;
       if((active.cap==="travel.diary"||active.cap==="travel.save_diary_entry")&&f.key==="trip_id")return form.id&&active.cap==="travel.save_diary_entry"
@@ -190,7 +207,7 @@ export function PersonalRecords({headers,execute,capabilities,sections,mealDay,o
       <input type="checkbox" checked={form.use_portion==="true"} onChange={e=>field("use_portion",String(e.target.checked))}/>
       按档案记 {portion.quantity} {portion.unit}{portion.grams?`（${portion.estimated?"约 ":""}${portion.grams} 克）`:""}，带入已知营养
     </label>}
-    <div><button type="button" disabled={busy||recordingSeconds>0&&Number(form.end_ms)<=Number(form.start_ms)} onClick={()=>void run(active)}>{busy?"处理中…":active.path?"查询":active.title}</button> <button type="button" className="secondary" disabled={busy} onClick={()=>{setForm({});setPicked(undefined);setDiaryRefs([]);reset();}}>清空选择</button></div>
+    <div><button type="button" disabled={busy||recordingSeconds>0&&Number(form.end_ms)<=Number(form.start_ms)} onClick={()=>void run(active)}>{busy?"处理中…":active.path?"查询":active.title}</button> <button type="button" className="secondary" disabled={busy} onClick={()=>{setForm({});setPicked(undefined);setProgress([]);setDiaryRefs([]);reset();}}>清空选择</button></div>
     {message&&<p role="status">{message}</p>}
     {data?.coverage==="unknown_outside_observations"&&<p>已记录 {data.active_minutes} 分钟 · 其余时段覆盖未知</p>}
     {data&&capabilities.has("life.save_offline_interval")&&gaps.map(({start,end})=>{
@@ -201,8 +218,8 @@ export function PersonalRecords({headers,execute,capabilities,sections,mealDay,o
     })}
     {data?.confirmed_expenses!==undefined&&<p>正式支出 {data.confirmed_expenses} 笔，合计 {data.gross_amount} {data.currency}。同日同额的 {data.candidate_groups} 组仍计入合计。</p>}
     {data?.evening&&<p>晚间训练 {show(data.evening)}；休息日 {show(data.rest)}</p>}
-    {rows.map((r,i)=><article key={r.id??r.date??i}><dl>{Object.entries(r).filter(([k,v])=>v!=null&&k in labels&&k!=="expected_revision"&&k!=="time_zone"&&typeof v!=="boolean"&&(!Array.isArray(v)||v.length>0)).map(([k,v])=><div key={k}><dt>{labels[k]}</dt><dd>{show(v)}</dd></div>)}</dl>
-      {active.pick&&r.editable!==false&&<button type="button" onClick={()=>pick(active,r)}>选择这条记录</button>}
+    {rows.map((r,i)=><article key={r.id??r.date??i}>{active.cap==="health.episodes"?<EpisodeSummary row={r as Episode}/>:<dl>{Object.entries(r).filter(([k,v])=>v!=null&&k in labels&&k!=="expected_revision"&&k!=="time_zone"&&typeof v!=="boolean"&&(!Array.isArray(v)||v.length>0)).map(([k,v])=><div key={k}><dt>{labels[k]}</dt><dd>{show(v)}</dd></div>)}</dl>}
+      {active.cap!=="health.episodes"&&active.pick&&r.editable!==false&&<button type="button" onClick={()=>pick(active,r)}>选择这条记录</button>}
       {active.edit&&capabilities.has(active.edit.cap)&&r.editable!==false&&<button type="button" onClick={()=>editRow(active,r)}>{active.edit.title}</button>}
       {active.cap==="life.purchase_prices"&&capabilities.has("money.save_return_case")&&<button type="button" onClick={()=>openAction("money.save_return_case",{purchase_item_id:r.id,currency:r.currency,expected_amount:"",returned_on:"",allocations:"",note:"",case_id:"",expected_revision:""},{...r,purchase_item_id:r.id})}>为 {r.raw_name??"该购买行"} 建售后</button>}
       {active.cap==="money.return_cases"&&capabilities.has("money.save_return_case")&&<button type="button" onClick={()=>openAction("money.save_return_case",Object.fromEntries(Object.entries(active.pick??{}).map(([key,source])=>[key,fill(key,r[source])])),r)}>查看并分配到账退款</button>}
