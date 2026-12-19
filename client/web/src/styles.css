@@ -1183,3 +1183,20 @@ html,body {background:#000;}
 .morning-averages { width:100%; border-collapse:collapse; font-size:.84rem; font-variant-numeric:tabular-nums; }
 .morning-averages caption { text-align:left; color:var(--muted); padding-bottom:.35rem; }
 .morning-averages :is(th,td) { padding:.4rem .15rem; text-align:left; border-bottom:1px solid var(--line); }
+
+.household-attention { display:grid; gap:.5rem; }
+.household-attention :is(h3,p) { margin:0; }
+.household-attention a { display:block; padding:.6rem 0; border-top:1px solid var(--line); color:var(--primary); overflow-wrap:anywhere; }
+.training-home-card p { overflow-wrap:anywhere; }
+.stats-summary article small { display:block; font-variant-numeric:tabular-nums; }
+.household-attention .attention-counts { display:flex; flex-wrap:wrap; gap:.35rem 1rem; }
+.consumables-panel label,.consumption-stats :is(label,legend),.section-heading h2 { color:var(--text); }
+.consumables-panel .checkbox-row { display:flex; align-items:center; gap:.5rem; }
+.consumables-panel .checkbox-row input { width:18px; height:18px; accent-color:var(--primary); }
+.stats-summary article { min-width:0; overflow-wrap:anywhere; }
+@media(min-width:960px) {
+  .stats-summary:has(article:nth-child(5)) { grid-template-columns:1fr 1.8fr repeat(3,minmax(0,1fr)); }
+}
+@media(max-width:959px) {
+  .stats-summary article:has(small) { grid-column:1/-1; grid-row:1; }
+}

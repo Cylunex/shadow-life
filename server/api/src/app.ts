@@ -268,6 +268,12 @@ export function createApp(dependencies: { unitOfWork: PostgresUnitOfWork; execut
   app.get("/api/health/sources",async context=>context.json(await dependencies.queries.healthSources(context.get("requestContext"))));
   app.get("/api/life/records/:id",async context=>{const sections=context.req.query("sections")?.split(",").filter(Boolean);const input=lifeRecordInputSchema.parse({id:context.req.param("id"),...(sections?.length?{sections}:{})});return context.json(await dependencies.queries.lifeRecord(context.get("requestContext"),input.id,input.sections));});
   app.get("/api/life/meal-templates",async context=>{context.header("Cache-Control","no-store");return context.json(await dependencies.queries.mealTemplates(context.get("requestContext"),context.req.query()));});
+  app.get("/api/money/use-cycles",async context=>{
+    const {limit,offset,...filters}=context.req.query();
+    return context.json(await dependencies.queries.useCycles(context.get("requestContext"),{...filters,
+      ...(limit!==undefined?{limit:Number(limit)}:{}),...(offset!==undefined?{offset:Number(offset)}:{})}));
+  });
+  app.get("/api/life/daily-attention",async context=>context.json(await dependencies.queries.dailyAttention(context.get("requestContext"),context.req.query())));
   app.get("/api/money/service-cards",async context=>context.json(await dependencies.queries.serviceCards(context.get("requestContext"),{...context.req.query(),...(context.req.query("limit")?{limit:Number(context.req.query("limit"))}:{})})));
   app.get("/api/money/planning-records/:kind/:id",async context=>context.json(await dependencies.queries.moneyPlanningRecord(context.get("requestContext"),context.req.param())));
   app.get("/api/money/recurring-suggestions",async context=>context.json(await dependencies.queries.recurringSuggestions(context.get("requestContext"),{period:context.req.query("period")})));
@@ -454,6 +460,8 @@ export function createApp(dependencies: { unitOfWork: PostgresUnitOfWork; execut
         if(capabilityName==="health.trend")return dependencies.queries.healthTrend(requestContext,parsed as ReturnType<typeof healthTrendInputSchema.parse>);
         if(capabilityName==="health.sources")return dependencies.queries.healthSources(requestContext);
         if(capabilityName==="life.get_record"){const value=parsed as {id:string;sections?:readonly ("meal"|"purchase"|"money"|"sources")[]};return dependencies.queries.lifeRecord(requestContext,value.id,value.sections);}
+        if(capabilityName==="money.use_cycles")return dependencies.queries.useCycles(requestContext,parsed);
+        if(capabilityName==="life.daily_attention")return dependencies.queries.dailyAttention(requestContext,parsed);
         if(capabilityName==="money.service_cards")return dependencies.queries.serviceCards(requestContext,parsed);
         if(capabilityName==="money.planning_record")return dependencies.queries.moneyPlanningRecord(requestContext,parsed);
         if(capabilityName==="money.planning")return dependencies.queries.moneyPlanning(requestContext,(parsed as {period:string}).period);

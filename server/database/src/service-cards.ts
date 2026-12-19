@@ -62,11 +62,12 @@ export async function writeServiceCard(database:Database,{subjectId,command,next
   return{resources:[{type:"service_card",id:card.id,revision},{type:"service_card_use",id,revision:useRevision}],actualValues:{card_id:card.id,use_id:id,revision,...serviceCardBalance(card,totals.used_units,card.today)}};
 }
 
+export const expiringCard=sql`state='active' and used_units<total_units and expires_on between today and today+30`;
 export async function readServiceCards(database:Database,subjectId:string,input:ServiceCardsInput,useId?:string){
   const asOf=new Date().toISOString();
   const active=sql`state='active' and used_units<total_units and (expires_on is null or expires_on>=today)`;
   const filter=input.view==="active"?active:input.view==="inactive"?sql`not (${active})`:
-    input.view==="expiring"?sql`${active} and expires_on between today and today+30`:sql`true`;
+    input.view==="expiring"?expiringCard:sql`true`;
   const result=await database.execute<CardRow&{used_units:number;uses:unknown[];next_uses_before_id:string|null}>(sql`
     with balances as (
       select card.*,(${asOf}::timestamptz at time zone card.time_zone)::date today,

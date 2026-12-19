@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { reminderPresets, parseInTimeZone } from "../src/travel-time.js";
-import { consumableRemainingPercent, depletionStatusLabel, nextPlannedTraining, summarizeStatsCurrencies, morningWeeks, readingTimeLeft, maintenanceCosts, calendarDayDiff, cardExpiryNotice, dueStatusLabel, estimateReadingSummary, formatSleepDuration, summarizeMorningWindow, summarizeRecurringPlans } from "../src/household-helpers.js";
+import { consumableRemainingPercent, depletionStatusLabel, summarizeStatsCurrencies, morningWeeks, readingTimeLeft, maintenanceCosts, calendarDayDiff, cardExpiryNotice, dueStatusLabel, estimateReadingSummary, formatSleepDuration, summarizeMorningWindow, summarizeRecurringPlans } from "../src/household-helpers.js";
 
 test("calendarDayDiff and dueStatusLabel handle overdue, due today, and upcoming dates", () => {
   assert.equal(calendarDayDiff("2026-12-10", "2026-12-10"), 0);
@@ -151,6 +151,7 @@ test("snooze shortcuts expire at 20:00 and use the next local day even across DS
 
 test("consumableRemainingPercent and depletionStatusLabel handle stock bounds and dates", () => {
   assert.equal(consumableRemainingPercent("100", "25"), 25);
+  assert.equal(consumableRemainingPercent("100","0.5"),0.5);
   assert.equal(consumableRemainingPercent("10", "0"), 0);
   assert.equal(consumableRemainingPercent("10", "12"), 100);
   assert.equal(consumableRemainingPercent("0", "0"), null);
@@ -159,16 +160,6 @@ test("consumableRemainingPercent and depletionStatusLabel handle stock bounds an
   assert.equal(depletionStatusLabel("2026-12-22", "2026-12-18"), "还有 4 天耗尽");
   assert.equal(depletionStatusLabel("2026-12-15", "2026-12-18"), "已过预计耗尽日 3 天");
   assert.equal(depletionStatusLabel(null, "2026-12-18"), null);
-});
-
-test("nextPlannedTraining finds the nearest upcoming weekday training plan", () => {
-  const plans = [
-    { title: "上肢推拉", weekdays: [1, 4] },
-    { title: "下肢核心", weekdays: [6] }
-  ];
-  assert.deepEqual(nextPlannedTraining(plans, 2), { title: "上肢推拉", weekday: 4, weekdayLabel: "周四", daysAhead: 2 });
-  assert.deepEqual(nextPlannedTraining(plans, 7), { title: "上肢推拉", weekday: 1, weekdayLabel: "周一", daysAhead: 1 });
-  assert.equal(nextPlannedTraining([{ title: "仅今天", weekdays: [2] }], 2), null);
 });
 
 test("summarizeStatsCurrencies aggregates monthly spend per currency using exact micros", () => {

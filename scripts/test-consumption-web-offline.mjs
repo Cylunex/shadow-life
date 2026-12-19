@@ -30,7 +30,7 @@ await withOfflinePostgres(async url=>{
     const ingest=(type,id,payload)=>run("health.ingest_raw",{source_type:"samsung",source_instance_key:"synthetic-watch",
       source_fingerprint:"fixture-permissions",record_type:type,client_record_id:id,payload,record_version:3,sync_epoch:1,
       change_kind:"upsert",parse_version:"samsung-data-4"});
-    await ingest("sleep","samsung-sleep-browser",{wake_date:date,time_zone:"Asia/Shanghai",started_at:start,ended_at:end,total_minutes:45,light_minutes:15,deep_minutes:30});
+    await ingest("sleep","samsung-sleep-browser",{wake_date:date,time_zone:"Asia/Shanghai",started_at:start,ended_at:end,total_minutes:45,light_minutes:15,deep_minutes:30,rem_minutes:0});
     await ingest("archive","samsung-archive-sleep-browser",{samsung_data_type:"sleep",uid:"browser",
       fields:{sleep_score:80,sessions:[{start_time:start,end_time:end,stages:[
         {start_time:start,end_time:midnight,stage:"LIGHT"},{start_time:midnight,end_time:end,stage:"DEEP"}
@@ -246,7 +246,7 @@ ${date} 13:00:00,商户消费,合成批量乙,样品,支出,4.50,零钱,支付�
     await planner.getByRole('button',{name:'加入餐单'}).click();
     assert.equal(await planner.locator('form').first().evaluate(form=>form.checkValidity()),true);
     await planner.getByRole('button',{name:'保存完整餐单'}).click();
-    const plan=planner.locator('.plan-card').filter({hasText:'合成粥'});
+    const plan=planner.locator('.plan-card').filter({hasText:'合成粥',has:page.getByRole('button',{name:'复制到下周'})});
     await plan.getByRole('button',{name:'编辑',exact:true}).click();
     await planner.getByLabel('餐单名称').fill('更正餐单');
     await planner.getByRole('button',{name:'保存餐单修改'}).click();
@@ -256,7 +256,7 @@ ${date} 13:00:00,商户消费,合成批量乙,样品,支出,4.50,零钱,支付�
     const copied=plan.filter({hasText:'更正餐单（下周）'});
     const shifted=new Date(date+'T12:00:00Z');
     shifted.setUTCDate(shifted.getUTCDate()+7);
-    await copied.getByText(shifted.toISOString().slice(0,10),{exact:false}).waitFor();
+    await copied.locator("small").filter({hasText:shifted.toISOString().slice(0,10)}).waitFor();
     assert.equal(await plan.count(),2);
     console.log('PASS free meal plan creation, edit and copy with dates shifted by seven days');
     await page.goto(origin+'?tab=plan&section=cards');
@@ -310,6 +310,22 @@ ${date} 13:00:00,商户消费,合成批量乙,样品,支出,4.50,零钱,支付�
     await foreign.getByText('同伴 · 5.123456 USD · 已结清',{exact:true}).waitFor();
     assert.deepEqual(writes,['money.record_foreign_entry','money.settle_foreign_entry','money.update_shared_allocation']);
     console.log('PASS foreign payment, settlement and allocation preserve precision and retry reads without replay');
-    assert.deepEqual(errors,[]);await writeFile(join(output,'result.json'),JSON.stringify({passed:true,cases:['health detail and date return','device sleep stages across midnight','workout time cursor','same-day health and meals','nutrient evidence and half portion','formal month rollup and calendar filters','statement file and explicit bulk confirmation','320px batch preview','diary day/coverage/half portion','dated capture','compact import review','home navigation','paid/unpaid unified list','original text','meal association reread without duplicate money','import receipt opens record','search','390px layout','meal plan edit and copy','service card retry','foreign payment, settlement and shared allocation retries'],pageErrors:errors},null,2));console.log(`PASS consumption browser journey; artifacts: ${output}`);
+    for(const [name,amount] of [['甲饮品','5.00'],['乙饮品','25.00']]){
+      await run('life.record_purchase',{...fact,scene:'drink',merchant_name_raw:name,items:[{raw_name:name}],payment:{...fact,amount,currency:'USD',source_scale:2}});
+    }
+    await page.goto(origin+'?tab=record&section=stats');
+    const stats=page.locator('.consumption-stats');
+    await stats.getByLabel('消费场景').selectOption('drink_snack');
+    await stats.getByText(/当前范围没有 CNY 金额/).waitFor();
+    const request=page.waitForRequest(req=>req.url().includes('/api/life/consumption-stats?')&&req.url().includes('currency=USD'));
+    await stats.getByLabel('统计币种').selectOption('USD');
+    await request;
+    await stats.getByLabel('商家排序').selectOption('net_spend');
+    await stats.getByText('区间净额（USD）').waitFor();
+    await stats.getByText(/毛支出 30.00 · 退款 0.00/).waitFor();
+    const ranking=await stats.locator('.stats-columns').innerText();
+    assert.ok(ranking.indexOf('乙饮品')>=0&&ranking.indexOf('乙饮品')<ranking.indexOf('甲饮品'));
+    console.log('PASS currency choice follows server sorting and gross, refund and net totals');
+    assert.deepEqual(errors,[]);await writeFile(join(output,'result.json'),JSON.stringify({passed:true,cases:['currency sorting and totals','health detail and date return','device sleep stages across midnight','workout time cursor','same-day health and meals','nutrient evidence and half portion','formal month rollup and calendar filters','statement file and explicit bulk confirmation','320px batch preview','diary day/coverage/half portion','dated capture','compact import review','home navigation','paid/unpaid unified list','original text','meal association reread without duplicate money','import receipt opens record','search','390px layout','meal plan edit and copy','service card retry','foreign payment, settlement and shared allocation retries'],pageErrors:errors},null,2));console.log(`PASS consumption browser journey; artifacts: ${output}`);
   }catch(error){if(page){await page.screenshot({path:join(output,"failure.png"),fullPage:true});console.error(await page.locator("body").innerText());console.error(`Failure artifact: ${output}`)}throw error;}finally{await web?.close();await unitOfWork.close();}
 });

@@ -1,3 +1,4 @@
+import {localDay} from "./travel-time.js";
 import { parseInTimeZone } from "./travel-time.js";
 import { projectDraftKey, readProjectDraft, writeProjectDraft } from "./project-draft.js";
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -98,7 +99,7 @@ export function LifeProjectPanel({headers,capabilities,execute,identityKey}:{hea
     {capabilities.has("life.save_action_item")&&projects.length>0&&<form className="review-range" onSubmit={addAction}><label>项目<select disabled={pending} required value={hasTarget?actionProject:""} onChange={event=>setActionProject(event.target.value)}>{!hasTarget&&<option value="">请指定当前列表中的项目</option>}{projects.map(project=><option value={project.id} key={project.id}>{project.title}</option>)}</select></label><label>下一步<input ref={actionInput} required disabled={pending} value={actionTitle} onChange={event=>setActionTitle(event.target.value)}/></label><label>安排日期<input type="date" disabled={pending} required={Boolean(actionTime)} value={actionDue} onChange={event=>setActionDue(event.target.value)}/></label><label>当天时间（可选）<input type="time" disabled={pending} value={actionTime} onChange={event=>setActionTime(event.target.value)}/></label><button disabled={pending}>添加行动</button></form>}
   </section>;
 }
-function localDay(){return new Intl.DateTimeFormat("en-CA").format(new Date());}
+
 function projectState(value:Project["state"]){return({active:"进行中",completed:"已完成",paused:"已暂停",cancelled:"已取消"})[value];}
 function milestoneState(value:Milestone["state"]){return({planned:"计划中",completed:"已完成",cancelled:"已取消"})[value];}
 

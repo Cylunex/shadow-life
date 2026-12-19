@@ -98,6 +98,8 @@ export interface TransactionStore {
   lifeRecord(subjectId:string,id:string,sections:readonly ("meal"|"purchase"|"money"|"sources")[],includeTravel?:boolean):Promise<unknown|undefined>;
   recurringPayments(subjectId:string,period:string):Promise<import("./recurring-suggestions.js").RecurringPayment[]>;
   moneyPlanning(subjectId:string,period:string | import("@shadow/contracts").MoneyPlanningRecordInput):Promise<unknown>;
+  useCycles(subjectId:string,input:import("@shadow/contracts").UseCyclesInput):Promise<unknown>;
+  dailyAttention(subjectId:string,options:{money:boolean;owned:boolean;training:boolean;on:string;asOf:string;returnDays:number;warrantyDays:number}):Promise<unknown>;
   serviceCards(subjectId:string,input:import("@shadow/contracts").ServiceCardsInput,useId?:string):Promise<unknown>;
   moneyImportHistory(subjectId:string,input:Omit<import("@shadow/contracts").MoneyImportHistoryInput,"cursor"> & {asOf?:string;before?:{at:string;id:string}}):Promise<{items:import("@shadow/contracts").MoneyImportHistoryItem[];hasMore:boolean;asOf:string}>;
   moneyImportFile(subjectId:string,fileId:string):Promise<unknown|undefined>;

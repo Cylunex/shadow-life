@@ -16,7 +16,7 @@
 | Spending / consumed-item rankings | `life.consumption_stats` | Explicit date window, counting unit, currency and coverage |
 | Backfill captured paid bills | `life.activities` / `life.search`, `life.activity_source`, `life.record_captured_expenses` | Use existing capture IDs; preserve originals and platform/account identity; read linked records after the receipt |
 | Historical record lookup | `life.search`, domain record tools | Date/type filters and `next_cursor` |
-| Owned goods / replenishment | `life.owned_items`, `life.save_owned_item`, `money.set_use_cycle` | Actual acquisition, package size and comparable units |
+| Owned goods / replenishment | `life.owned_items`, `life.save_owned_item`, `money.use_cycles`, `money.set_use_cycle` | Actual acquisition, package size and comparable units |
 | Budget / recurring expense | `money.set_budget`, `money.set_recurring_plan` | Plans do not automatically create paid transactions |
 | Life project or next action | `life.projects`, `life.save_project`, `life.save_action_item`, `life.planning_agenda` | Read current references before editing the complete structure |
 | Meal plan / shopping list | `life.meal_planning`, `life.save_meal_plan`, `life.build_shopping_list` | Planning, buying and eating are distinct states |
@@ -181,10 +181,18 @@ do not imply a visit. Actual visits and private reservation details retain their
   `quantity_label` represents bags, rolls, heads, etc.; grams and millilitres use `g` / `ml`.
 - Read user conventions first. Do not track every grocery run automatically. A weekly food restock
   exclusion affects extra consumable tracking, never whether the actual purchase/payment is recorded.
-- For an existing purchase, search by product and read `life.get_record` plus `money.planning` before
+- For an existing purchase, search by product and read `life.get_record` plus `money.use_cycles` before
   `money.set_use_cycle`. Link the original `purchase_record_id` and exact `purchase_item_id`; never
   duplicate the payment. A folded order does not prove the other product lines: safely supplement
   only supported facts with `life.update_purchase_items` first.
+- Search `money.use_cycles` by `q` (name or note), `state`, `usage_state` and `balance_status`.
+  Follow `next_offset` until null. `balance_status=replenish` includes `replenish_now` and `depleted`.
+  `replenish_count` ignores the balance filter. Read `money.planning_record` with `kind=use_cycle`
+  and `id` for a specific batch even if absent from the first page.
+- Read `life.daily_attention` with `time_zone` and optional `section=household` or `section=training`.
+  Missing sections can be permission-limited. Only explicitly linked sessions count toward plans.
+- For `match_mode=none` reminders, provide the initial quantity and unit plus a threshold or
+  lead days. Lead days alone require expected daily usage. Use the batch time zone for opening.
 - `usage_state=pending` means opening/current stock are not yet known. Its `started_on` is the
   purchase/registration date, not an invented opening date. Old purchases must not become claims
   about present inventory. Pending trackers have no remaining balance or depletion forecast.

@@ -9,10 +9,10 @@ export function consumptionStatsWindow(now:Date,months:number,timeZone:string):{
   return{fromOn:from.toISOString().slice(0,10),toOnExclusive:to.toISOString().slice(0,10)};
 }
 
-export async function loadConsumptionStats(fetcher:typeof fetch,headers:HeadersInit,filters:ConsumptionStatsFilters,timeZone:string,now=new Date()):Promise<ConsumptionStatsResult>{
+export async function loadConsumptionStats(fetcher:typeof fetch,headers:HeadersInit,filters:ConsumptionStatsFilters,timeZone:string,now=new Date(),signal?:AbortSignal):Promise<ConsumptionStatsResult>{
   const window=consumptionStatsWindow(now,filters.months,timeZone),query=new URLSearchParams({from_on:window.fromOn,to_on_exclusive:window.toOnExclusive,time_zone:timeZone,merchant_rank_by:filters.merchantRankBy,item_rank_by:filters.itemRankBy,currency:filters.currency,limit:"20"});
   if(filters.scope)query.set("scopes",filters.scope);if(filters.category)query.set("categories",filters.category);
-  const response=await fetcher(`/api/life/consumption-stats?${query}`,{headers});
+  const response=await fetcher(`/api/life/consumption-stats?${query}`,{headers,...(signal?{signal}:{})});
   if(!response.ok)throw new Error(response.status===403?"当前账号没有查看这部分统计的权限":`消费统计读取失败（HTTP ${response.status}）`);
   return response.json() as Promise<ConsumptionStatsResult>;
 }

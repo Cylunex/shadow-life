@@ -1,5 +1,10 @@
 import {offsetDate} from "./daily-navigation.js";
 
+export const deviceZone=()=>Intl.DateTimeFormat().resolvedOptions().timeZone;
+export function localDay(timeZone=deviceZone(),at=new Date()){
+  return formatInTimeZone(at,timeZone).slice(0,10);
+}
+
 const dateTimeLocalPattern=/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/u;
 
 export function formatInTimeZone(value:string|Date|undefined,timeZone:string):string{

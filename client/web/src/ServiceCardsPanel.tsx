@@ -1,10 +1,10 @@
+import {localDay as cardDay} from "./travel-time.js";
 import { intervalLink } from "./IntervalEvents.js";
 import { cardExpiryNotice } from "./household-helpers.js";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { ServiceCard } from "@shadow/contracts";
 import type { Execute } from "./command-controller.js";
 
-const cardDay=(timeZone?:string,at=new Date())=>new Intl.DateTimeFormat("en-CA",{timeZone,year:"numeric",month:"2-digit",day:"2-digit"}).format(at);
 const localToday=()=>cardDay();
 type CardView="all"|"active"|"inactive"|"expiring";
 const statusLabel={active:"可使用",depleted:"已用完",expired:"已到期",closed:"已关闭"};
@@ -47,6 +47,10 @@ export function ServiceCardsPanel({headers,capabilities,execute}:{headers:Header
   useEffect(()=>{if(!editing)return;let active=true;const timer=setTimeout(()=>{void get<{items:PurchaseOption[]}>(`/api/money?${new URLSearchParams({q:purchaseQuery,limit:"30"})}`).then(result=>{if(active)setPurchases(result.items.filter(item=>item.record_id));}).catch(value=>{if(active)fail(value);});},250);return()=>{active=false;clearTimeout(timer);};},[purchaseQuery,editing]);
   function fail(value:unknown){setError(value instanceof Error?value.message:"操作失败");}
   async function open(id:string){const sequence=++detailSequence.current;const result=await get<{items:ServiceCard[]}>(`/api/money/service-cards?id=${encodeURIComponent(id)}`);if(sequence!==detailSequence.current)return;setSelected(result.items[0]);setEditing(false);resetUse(result.items[0]);}
+  useEffect(()=>{
+    const id=new URLSearchParams(location.search).get("focus");
+    if(id)void open(id).catch(fail);
+  },[]);
   function resetUse(card=selected){setUseId(undefined);setDate(cardDay(card?.time_zone));setUnits("1");setNote("");}
   function edit(card?:ServiceCard){detailSequence.current++;setRefreshId("");setSelected(card);setForm(card?{name:card.name,merchant_name:card.merchant_name??"",purchase_record_id:card.purchase_record_id??"",total_units:String(card.total_units),unit_label:card.unit_label,started_on:card.started_on,expires_on:card.expires_on??"",note:card.note??"",state:card.state}:blankCard());setEditing(true);setMessage(undefined);setError(undefined);}
   async function refreshSaved(id:string){

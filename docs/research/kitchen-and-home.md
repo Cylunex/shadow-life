@@ -168,10 +168,18 @@ Web 与 Android 在餐单内提供「今晚做什么」。`life.kitchen_day` 按
 
 ## 消耗品补货、训练预告与消费统计优化
 
-结合 Grocy、ShelfSpot、openGym、Lyftr、Endurain 与 Firefly III 的交互做法，继续在不改动后端接口和合同的前提下完善了三个高频工作区：
+### 参考项目和取舍
 
-- **消耗品工作台**（[UseCyclePanel.tsx](../../client/web/src/UseCyclePanel.tsx)）：增加按名称/备注搜索与「建议补货 / 已耗尽」筛选（复用服务端 `balance_status`）；同时展示基于 `BigInt` 微单位计算的剩余比例进度条与预计耗尽倒计时；待启用批次提供一键「今天开封启用」，直接调用 `money.set_use_cycle` 标记为使用中。
-- **首页训练卡片**（[TrainingHomeCard.tsx](../../client/web/src/TrainingHomeCard.tsx)）：今日有排定计划时展示动作总数，休息日则按周排期自动预告最近一次即将到来的训练计划与间隔天数。
-- **消费与购买统计**（[ConsumptionStatsPanel.tsx](../../client/web/src/ConsumptionStatsPanel.tsx)）：有账目读取权限时，从月度支出数组动态识别多币种并提供切换器，同时在顶部摘要栏展示所选币种的区间净支出总额（基于 `BigInt` 微单位聚合，不混币种、无权限时不显示）。
+- [InvenTree 的最低库存](https://docs.inventree.org/en/stable/part/)把低库存标记放在库存管理界面。Life 让未订阅通知的批次也能进入补货清单，手动消耗与饮食匹配使用同一套余额规则。开启通知是单独的选择。
+- [wger 的训练排期](https://wger.readthedocs.io/en/stable/manual/routines.html)区分训练日和安排顺序，[Liftlog](https://github.com/DanielInacio-code/Liftlog)侧重实际训练记录。Life 首页按排期查当日主题，训练记录显式关联计划后才标记该计划已记录。老计划缺少菜单时只显示计划名称。
+- [Actual Budget 的报表](https://actualbudget.org/docs/reports/)通过日期区间和筛选条件控制报表。Life 将所选币种同时用于金额汇总和排行榜请求。筛选后缺少该币种时提示切换，保留原选择。毛支出、退款和净额按币种独立合计，不做换算。
 
-对应纯逻辑单测已补充至 [household-helpers.test.ts](../../client/web/test/household-helpers.test.ts)。
+### 首页和工作台
+
+- `life.daily_attention` 按读取权限返回各类计数。补货、30 天内到期且有余次的次卡、7 天内退货或 30 天内保修截止的物品，合并展示最急的两条直达链接。同一物品同时临期按较早期限展示一次。训练卡列出当日全部计划，休息日预告下一个训练日。
+- [消耗品列表](../../server/database/src/use-cycle-query.ts)在服务端按名称、备注和状态筛选，汇总全部有效用量后按余额筛选，最后分页。直达批次按编号读取。开封与倒计时按批次时区计算，正余量不足百分之一时显示「剩余 < 1%」。
+- [消费统计](../../client/web/src/ConsumptionStatsPanel.tsx)切换筛选时取消旧请求。没有账目读取权限时隐藏金额。Android 与 Web 共用批次、首页和统计查询，开封沿用原有版本检查和命令回执。
+
+### 回归入口
+
+[数据库回归](../../server/database/test/use-cycle-replenishment-regression.test.ts)覆盖手动补货提醒、过滤顺序、权限隔离和训练关联。[日常工作台](../../scripts/test-daily-workspaces-offline.mjs)覆盖超出首页的批次、跨时区启用、低余量及多计划训练。[消费统计](../../scripts/test-consumption-web-offline.mjs)校验币种提示、请求参数和金额明细。

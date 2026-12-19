@@ -15,7 +15,7 @@ export const personalOperatorTools: ReadonlySet<CapabilityName> = new Set<Capabi
   "life.enrich_purchase", "life.correct_purchase", "life.update_purchase_items", "life.set_personal_alias",
   "life.save_meal_template", "life.record_meal_from_template",
   "life.save_owned_item", "life.record_owned_item_event",
-  "money.save_service_card", "money.record_service_card_use", "money.save_return_case","money.return_cases","money.consumption_sources","money.reconcile_expenses","money.service_cards",
+  "money.save_service_card", "money.record_service_card_use", "money.save_return_case","money.return_cases","money.consumption_sources","money.reconcile_expenses","money.service_cards", "money.use_cycles",
   "money.record_entry", "money.record_refund", "money.correct_entry", "money.set_use_cycle", "money.record_consumable_use",
   "health.record_measurement", "health.correct_measurement", "health.record_workout",
   "travel.create_trip", "travel.correct_trip", "travel.add_reservation",
@@ -30,7 +30,7 @@ export const personalOperatorTools: ReadonlySet<CapabilityName> = new Set<Capabi
   "health.records", "health.get_record", "health.trend", "health.sources", "health.daily", "health.save_morning_checkin", "health.set_workout_route","health.set_rest_day","health.route_comparison","health.evening_sleep","health.save_lab_result","health.save_episode","health.lab_results","health.episodes","health.morning_window", "health.sleep_insights", "life.wellness_review", "life.diet_review", "life.meal_diet_review", "health.exercise_history", "health.workout_progression",
   "life.record_part", "life.assistant_record", "travel.get_record", "travel.records", "travel.get_trip", "travel.get_visit", "travel.save_destination","travel.destinations","travel.save_diary_entry","travel.diary","travel.rail_ticket","travel.save_connection","travel.connections","travel.workspace",
   "library.save_filter","library.saved_filters","library.records", "library.get_item", "library.queue_processing", "agent.memories", "notifications.list", "operations.get",
-  "operations.find", "life.projects", "life.planning_agenda", "life.meal_planning", "life.kitchen_record", "money.foreign_entries",
+  "operations.find", "life.projects", "life.planning_agenda","life.daily_attention", "life.meal_planning", "life.kitchen_record", "money.foreign_entries",
   "life.save_project", "life.save_action_item", "life.save_meal_plan", "life.kitchen_day","life.recipe_stock","life.stock_recipes","life.build_shopping_list", "life.update_shopping_item",
   "life.save_food", "life.save_recipe", "life.record_meal_from_recipe", "life.generate_review",
   "money.set_budget", "money.set_recurring_plan", "money.set_spending_intent", "money.set_occurrence_state",
@@ -48,7 +48,7 @@ export function profileAllows(profile: McpProfile, name: CapabilityName, scenari
 // are checked again by the executor. Mixed-domain directories can return a partial view.
 export function capabilityVisible(capability:{name:string;idempotency:string;possibleEffects:readonly string[]},effects:ReadonlySet<string>):boolean{
   const all=capability.possibleEffects;
-  if(["life.record_part","life.today","life.timeline","life.day","life.memories","life.search","life.get_record","life.planning_agenda","life.kitchen_record"].includes(capability.name))
+  if(["life.record_part","life.today","life.timeline","life.day","life.memories","life.search","life.get_record","life.planning_agenda","life.daily_attention","life.kitchen_record"].includes(capability.name))
     return all.some(e=>effects.has(e));
   if(["life.merchant_menu","life.consumption_stats","life.diet_review"].includes(capability.name))return effects.has("life.meal.read");
   if(capability.idempotency==="required"){

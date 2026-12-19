@@ -56,6 +56,8 @@ import { readServiceCards, writeServiceCard } from "./service-cards.js";
 import { saveUseCycle, recordConsumableUse } from "./consumables.js";
 import * as schema from "./schema.js";
 import { linkMealConsumption, mealsStore } from "./meals-store.js";
+import {readUseCycles} from "./use-cycle-query.js";
+import {readDailyAttention} from "./daily-attention.js";
 import { moneyDateFilter, moneyStore } from "./money-store.js";
 import { travelStore } from "./travel-store.js";
 import { moneyNumeric, rowsBy, trimNumeric } from "./postgres-values.js";
@@ -1628,6 +1630,8 @@ function storeFor(database: Database | Transaction): TransactionStore {
       return{items:result.rows.slice(0,options.limit).map(row=>({domain:row.domain,kind:row.kind,id:row.id,title:row.title,supporting:row.supporting,happened_on:row.happened_on,...(row.amount?{amount:row.amount}:{}),...(row.currency?{currency:row.currency}:{}),...(row.record_id?{record_id:row.record_id}:{})})),hasMore:result.rows.length>options.limit,asOf};
     },
     ...moneyStore(database),
+    useCycles(subject,input){return readUseCycles(database,subject,input);},
+    dailyAttention(subject,options){return readDailyAttention(database,subject,options);},
     async serviceCards(subjectId,input,useId){return readServiceCards(database,subjectId,input,useId);},
     async moneyImportHistory(subjectId,input){return readMoneyImportHistory(database,subjectId,input);},
     async moneyImportFile(subjectId,fileId){return readMoneyImportFile(database,subjectId,fileId);},

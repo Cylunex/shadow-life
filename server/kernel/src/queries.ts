@@ -1,5 +1,6 @@
 import {trackDistanceMeters} from "./travel-portable.js";
 import {
+  useCyclesInputSchema,useCyclesResultSchema,dailyAttentionInputSchema,dailyAttentionResultSchema,
   activitiesInputSchema, activitiesResultSchema, activityActionInputSchema, activityOrderResultSchema,
   activitySourceResultSchema, agentContextPackInputSchema, agentContextPackResultSchema,
   agentMemoriesInputSchema, agentMemoriesResultSchema, amountEvidenceInputSchema, amountEvidenceResultSchema,
@@ -467,6 +468,21 @@ export class QueryService {
     if(sections.some(section=>section!=="money")&&!context.effects.has("life.meal.read"))throw permissionDenied("life.meal.read");
     if(sections.includes("money")&&!context.effects.has("money.entry.read"))throw permissionDenied("money.entry.read");
     const value=await this.unitOfWork.read(store=>store.lifeRecord(context.subjectId,id,sections,context.effects.has("travel.trip.read")));if(value===undefined)throw notFound("life record was not found");return lifeRecordResultSchema.parse(lifeRecordWire(value));
+  }
+  async useCycles(context:RequestContext,input:unknown){
+    if(!context.effects.has("money.entry.read"))throw permissionDenied("money.entry.read");
+    const filters=useCyclesInputSchema.parse(input);
+    return useCyclesResultSchema.parse(await this.unitOfWork.read(store=>store.useCycles(context.subjectId,filters)));
+  }
+  async dailyAttention(context:RequestContext,input:unknown){
+    const {time_zone,section}=dailyAttentionInputSchema.parse(input);
+    const money=section!=="training"&&context.effects.has("money.entry.read");
+    const owned=section!=="training"&&context.effects.has("life.item.read");
+    const training=section!=="household"&&context.effects.has("health.measurement.read");
+    if(!money&&!owned&&!training)throw permissionDenied(section==="training"?"health.measurement.read":"money.entry.read");
+    const asOf=new Date().toISOString(),on=assessmentDate(asOf,time_zone);
+    return dailyAttentionResultSchema.parse(await this.unitOfWork.read(store=>store.dailyAttention(context.subjectId,
+      {money,owned,training,on,asOf,returnDays,warrantyDays})));
   }
   async serviceCards(context:RequestContext,input:unknown){
     if(!context.effects.has("money.entry.read"))throw permissionDenied("money.entry.read");

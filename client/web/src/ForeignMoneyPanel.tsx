@@ -1,3 +1,4 @@
+import {localDay as today} from "./travel-time.js";
 import { useEffect, useState, type FormEvent } from "react";
 import { foreignEntriesResultSchema } from "@shadow/contracts";
 import { formatMoneyAmount } from "./money-display.js";
@@ -7,7 +8,6 @@ import { ObjectPicker } from "./ObjectPicker.js";
 type ForeignEntry=ReturnType<typeof foreignEntriesResultSchema.parse>["items"][number];
 type SharedAllocation=ForeignEntry["allocations"][number];
 type AllocationDraft=Pick<SharedAllocation,"participant_label"|"original_amount">;
-const today=()=>new Intl.DateTimeFormat("en-CA").format(new Date());
 
 export function ForeignMoneyPanel({headers,capabilities,execute,onChanged}:{headers:HeadersInit;capabilities:ReadonlySet<string>;execute:Execute;onChanged:()=>Promise<void>}){
   const [items,setItems]=useState<ForeignEntry[]>();

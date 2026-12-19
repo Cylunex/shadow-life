@@ -58,8 +58,8 @@ export function buildUseCycleStatus(cycle:UseCycleRaw,intakes:readonly UseCycleI
   else if(pending)balanceStatus="tracking_only";
   else if(initial===null||cycle.quantity_unit===null)balanceStatus="needs_specification";
   else if(remaining===0n)balanceStatus="depleted";
-  else if(!cycle.reminder_enabled)balanceStatus="tracking_only";
   else if(thresholdReached||leadReached)balanceStatus="replenish_now";
+  else if(!cycle.reminder_enabled)balanceStatus="tracking_only";
   else balanceStatus="monitoring";
   const {manual_consumed_quantity:_,...visible}=cycle;
   return{...visible,estimated_remaining_quantity:estimate===null?null:decimalText(estimate),consumed_quantity:cycle.quantity_unit?decimalText(consumed):null,remaining_quantity:remaining===null?null:decimalText(remaining),projected_depletion_on:projected,balance_status:balanceStatus,matched_intakes:matched,ignored_incompatible_intakes:ignored,incompatible_units:[...incompatible].sort()};

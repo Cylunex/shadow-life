@@ -230,6 +230,7 @@ export function consumableRemainingPercent(initial: string | null | undefined, r
     const left = micros(remaining);
     if (total <= 0n) return null;
     if (left <= 0n) return 0;
+    if(left*100n<total)return Number(left*100n)/Number(total);
     const pct = Number((left * 100n) / total);
     return Math.min(100, Math.max(0, pct));
   } catch {
@@ -244,25 +245,6 @@ export function depletionStatusLabel(projectedOn: string | null | undefined, asO
   if (diff < 0) return `已过预计耗尽日 ${Math.abs(diff)} 天`;
   if (diff === 0) return "预计今天耗尽";
   return `还有 ${diff} 天耗尽`;
-}
-
-const weekdayShort = ["", "周一", "周二", "周三", "周四", "周五", "周六", "周日"];
-
-export function nextPlannedTraining(
-  plans: ReadonlyArray<{ title: string; weekdays: ReadonlyArray<number> }>,
-  todayWeekday: number
-): { title: string; weekday: number; weekdayLabel: string; daysAhead: number } | null {
-  let best: { title: string; weekday: number; weekdayLabel: string; daysAhead: number } | null = null;
-  for (const plan of plans) {
-    for (const day of plan.weekdays) {
-      if (day < 1 || day > 7 || day === todayWeekday) continue;
-      const daysAhead = (day - todayWeekday + 7) % 7;
-      if (!best || daysAhead < best.daysAhead) {
-        best = { title: plan.title, weekday: day, weekdayLabel: weekdayShort[day] ?? `周${day}`, daysAhead };
-      }
-    }
-  }
-  return best;
 }
 
 export function summarizeStatsCurrencies(

@@ -1,3 +1,4 @@
+import {localDay as today,deviceZone as zone} from "./travel-time.js";
 import { PaymentMethodSelect } from "./PaymentMethodSelect.js";
 import { HealthDayOverview } from "./HealthDayOverview.js";
 import { dailyHref, offsetDate } from "./daily-navigation.js";
@@ -14,7 +15,7 @@ import "./styles.css";
 import { timelineDate, loadDashboard, loadHealthTrend, type DashboardDomain, type DashboardLoad, type DashboardScope, type HealthTrend, type HealthWorkspace, type TimelineItem, type TodayOverview } from "./dashboard.js";
 import { buildFormCommand, goalMetricUnits, healthMetricUnits, initialRecordFields, type HealthGoalMetric, type HealthMetric, type MealType, type PlanKind, type RecordFormFields, type RecordKind } from "./record-form.js";
 import { loadRecordDetail, selectionFromLocation, selectionHref, type RecordSelection } from "./record-detail.js";
-import { TrainingHomeCard } from "./TrainingHomeCard.js";
+import { TrainingHomeCard,HouseholdAttention } from "./TrainingHomeCard.js";
 import { NotificationPanel } from "./NotificationPanel.js";
 import { MealDiary } from "./MealDiary.js";
 import { MealTemplateCapture } from "./MealTemplateCapture.js";
@@ -58,7 +59,6 @@ const workspaceSections={record:[["timeline","全部"],["stats","统计"],["heal
 const defaultSection={record:"timeline",plan:"projects",library:"browse"} as const;
 const healthMetricLabels:Record<HealthMetric,string>={weight:"体重",body_fat:"体脂率",heart_rate:"心率",blood_pressure_systolic:"收缩压",blood_pressure_diastolic:"舒张压",temperature:"体温",sleep_duration:"睡眠时长",steps:"步数",custom:"其他"};
 const auth=import.meta.env.DEV?{authorization:"Bearer dev:subject_example"}:{}; const headers={"content-type":"application/json",...auth};let epochHeader="";const writeHeaders=()=>({...headers,...(epochHeader?{"x-shadow-write-epochs":epochHeader}:{})});
-const today=()=>new Intl.DateTimeFormat("en-CA").format(new Date()); const zone=()=>Intl.DateTimeFormat().resolvedOptions().timeZone;
 const unavailableStorage:CommandStorage={getItem(){throw new Error("storage unavailable")},setItem(){throw new Error("storage unavailable")},removeItem(){throw new Error("storage unavailable")}};
 function browserStorage(name:"localStorage"|"sessionStorage"):CommandStorage{try{return window[name]}catch{return unavailableStorage}}
 const persistentStorage=browserStorage("localStorage"),ephemeralStorage=browserStorage("sessionStorage");
@@ -372,6 +372,7 @@ function App(){
     <Suspense fallback={<p role="status">正在加载页面…</p>}>
     {tab==="today"?<TodayPage reminders={<>
       {visible.has("life.interval_events")&&<IntervalReminders key={identityKey} headers={auth} day={today()} execute={command} capabilities={visible}/>}
+      {visible.has("life.daily_attention")&&(visible.has("money.use_cycles")||visible.has("money.service_cards")||visible.has("life.owned_items"))&&<HouseholdAttention key={identityKey} headers={auth} date={today()}/>}
       {visible.has("life.planning_agenda")&&<UpcomingAgenda key={identityKey+today()} day={today()} zone={zone()} headers={auth} capabilities={visible}/>}
     </>} onRetry={()=>void load("today")} training={visible.has("health.records")?<TrainingHomeCard key={identityKey} headers={auth} date={today()} onOpen={()=>navigate("record","training")}/>:undefined} loadState={loadState} data={todayData} health={healthWorkspace} timeline={timeline} raw={data} onQuick={openCapture} onOpen={navigate} onAssistant={()=>setAssistantOpen(true)} onTravel={tripId=>navigate("plan","travel",undefined,{trip:tripId})} canRecall={visible.has("life.day")} notifications={visible.has("notifications.list")?<NotificationPanel key={identityKey} headers={auth} execute={command} capabilities={visible}/>:undefined}/>:<section className="workspace">
     {tab!=="record"&&section==="quick"&&newEntry(tab)}
@@ -422,7 +423,7 @@ function App(){
       : loadState!=="loading"&&<p>当前账号无法读取门店菜单与菜品统计。</p>)}
     {tab==="record"&&section==="stats"&&visible.has("life.consumption_stats")&&<ConsumptionStatsPanel headers={auth}/>}
     {tab==="plan"&&section==="cards"&&visible.has("money.service_cards")&&<ServiceCardsPanel headers={auth} capabilities={visible} execute={command}/>}
-    {tab==="plan"&&section==="supplies"&&visible.has("money.planning")&&<UseCyclePanel headers={auth} capabilities={visible} execute={command}/>}
+    {tab==="plan"&&section==="supplies"&&visible.has("money.use_cycles")&&<UseCyclePanel headers={auth} capabilities={visible} execute={command}/>}
     </Suspense>
     <button type="button" className="quick-add" aria-label="快速新增" onClick={()=>openCapture()}><AppIcon name="add"/></button>
     <FeatureDirectory key={identityKey+capabilities.join(",")} identityKey={identityKey} open={featuresOpen} capabilities={visible}

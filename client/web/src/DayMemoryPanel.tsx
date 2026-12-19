@@ -1,3 +1,4 @@
+import {localDay as today} from "./travel-time.js";
 import { useEffect, useRef, useState } from "react";
 import { lifeDayResultSchema, lifeMemoriesResultSchema, lifeTimelineItemSchema, localDate } from "@shadow/contracts";
 import { RecordBatches } from "./RecordBatches.js";
@@ -11,7 +12,6 @@ type Memories=ReturnType<typeof lifeMemoriesResultSchema.parse>;
 type Entry=Day["items"][number];
 type Domain=Entry["domain"];
 const labels:Record<Domain,string>={meals:"饮食",money:"消费",health:"健康",travel:"旅行",library:"资料",items:"物品",plans:"计划执行"};
-const today=()=>new Intl.DateTimeFormat("en-CA",{year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
 const calendarDate=localDate.refine(value=>value>="0001-01-01");
 const week=["一","二","三","四","五","六","日"];
 
