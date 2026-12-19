@@ -163,10 +163,24 @@ export function createFoundationStore(database: Database): FoundationStore {
     if(name==='agent.learning')return list(subject,'agent_learning',input,options);
     if(name==='agent.objects')return graph(subject,input,options);
     if(name==='agent.changes'){
-      const subscriptions=await list(subject,'agent_subscriptions',{consumer:input.consumer,limit:1},options),subscription=subscriptions.items[0];
+      // One subscription per subject and consumer. Keep this lookup and the
+      // journal page in the caller's repeatable-read snapshot.
+      const [watch] = (await database.execute(sql`
+        select s.data, coalesce(c.cursor,0)::text acknowledged, ${timestamp('transaction_timestamp()')} as_of
+        from agent_subscriptions s
+        left join agent_change_cursors c on c.subject_id=s.subject_id and c.consumer=s.business_key
+        where s.subject_id=${subject} and s.business_key=${input.consumer} and s.data->>'state'='active'
+        ${options.scenario ? sql`and s.scope in ('global',${options.scenario})` : sql``}
+      `)).rows;
+      const subscription = watch?.data;
       if(!subscription)throw notFound('Consumer is unavailable');
-      const cursors=(await database.execute(sql`select cursor::text from agent_change_cursors where subject_id=${subject} and consumer=${input.consumer}`)).rows;
-      const acknowledged=cursors[0]?.cursor??'0',after=input.after??acknowledged;
+      // Kind-only watches have no evidence to resolve. Object watches must
+      // still pass the same visibility check as an exported subscription.
+      if (subscription.object_refs?.length || subscription.project_ref || subscription.operation_ids?.length) {
+        const [check] = (await database.execute(sql`select ${visibleEvidence(subject,json(subscription),options)} as visible`)).rows;
+        if (!check.visible) throw notFound('Consumer is unavailable');
+      }
+      const acknowledged=watch.acknowledged,after=input.after??acknowledged;
       const kinds:FoundationRef['kind'][]|undefined=subscription.kinds?.length
         ? subscription.kinds.filter((kind:FoundationRef['kind'])=>options.kinds.includes(kind)) : undefined;
       const kindMatches=kinds?.map(kind=>sql`refs @> ${json([{kind}])}`)??[];
@@ -219,7 +233,7 @@ export function createFoundationStore(database: Database): FoundationStore {
       }
       const hasMore=changes.some((row:any)=>BigInt(row.sequence)>BigInt(cursor));
       if(kinds&&!hasMore&&page[0]?.upper&&BigInt(page[0].upper)>BigInt(cursor))cursor=page[0].upper;
-      return {items,cursor,acknowledged_cursor:acknowledged,has_more:hasMore,as_of:await now()};
+      return {items,cursor,acknowledged_cursor:acknowledged,has_more:hasMore,as_of:watch.as_of};
     }
     if(name==='agent.export'){
       const tables={intentions:'agent_intentions',tasks:'agent_tasks',learning:'agent_learning',subscriptions:'agent_subscriptions'};

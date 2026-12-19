@@ -7,7 +7,26 @@ import { normalizeHealthRaw, type HealthNormalizationResult } from "./health-nor
 export async function processPendingHealth(pool:Pool,limit=50):Promise<HealthNormalizationResult[]> {
   const claimed=await pool.query<{raw_id:string;raw_version:number;normalizer_version:string}>("with candidates as (select raw_id,raw_version,normalizer_version from health_normalization_queue where state in ('pending','failed') or (state='running' and updated_at<now()-interval '5 minutes') order by updated_at for update skip locked limit $1) update health_normalization_queue queue set state='running',attempts=attempts+1,updated_at=now() from candidates where queue.raw_id=candidates.raw_id and queue.raw_version=candidates.raw_version and queue.normalizer_version=candidates.normalizer_version returning queue.raw_id,queue.raw_version,queue.normalizer_version",[limit]);
   const results:HealthNormalizationResult[]=[];
-  for(const claimedWork of claimed.rows){const work={...claimedWork,raw_version:Number(claimedWork.raw_version)};try{if(!Number.isSafeInteger(work.raw_version))throw new Error("health source version exceeds JavaScript safe integer range");const result=await normalizeHealthRaw(pool,work.raw_id,work.raw_version,work.normalizer_version);results.push(result);if(result.state==="failed"){await markFailed(pool,work,result.error??"normalization failed");continue;}await pool.query("update health_normalization_queue set state='completed',last_error=null,updated_at=now() where raw_id=$1 and raw_version=$2 and normalizer_version=$3",[work.raw_id,work.raw_version,work.normalizer_version]);}catch(error){await markFailed(pool,work,error instanceof Error?error.message:"health work failed");}}
+  for (const claimedWork of claimed.rows) {
+    const work = { ...claimedWork, raw_version: Number(claimedWork.raw_version) };
+    let result: HealthNormalizationResult;
+    try {
+      if (!Number.isSafeInteger(work.raw_version)) throw new Error("health source version exceeds JavaScript safe integer range");
+      result = await normalizeHealthRaw(pool, work.raw_id, work.raw_version, work.normalizer_version);
+      if (result.state !== "failed") {
+        await pool.query("update health_normalization_queue set state='completed',last_error=null,updated_at=now() where raw_id=$1 and raw_version=$2 and normalizer_version=$3",[work.raw_id,work.raw_version,work.normalizer_version]);
+      }
+    } catch (error) {
+      // A thrown error must count as a failure in the worker's batch summary,
+      // including when the projection succeeded but completing the claim failed.
+      result = {
+        raw_id: work.raw_id, raw_version: work.raw_version, state: "failed", affected_dates: [],
+        error: error instanceof Error ? error.message : "health work failed",
+      };
+    }
+    if (result.state === "failed") await markFailed(pool, claimedWork, result.error ?? "normalization failed");
+    results.push(result);
+  }
   await processPendingHealthDays(pool,limit);
   return results;
 }

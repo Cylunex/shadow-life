@@ -8,6 +8,39 @@ const base={source_type:"health_connect",source_instance_key:"review-health-devi
 function steps(id:string,start:string,end:string,count:number,origin="example.provider",version=1){return{client_record_id:id,provider_record_id:id,record_version:version,change_kind:"upsert",payload:{occurred_on:start.slice(0,10),time_zone:"UTC",steps:count,step_interval:{started_at:start,ended_at:end,data_origin:origin},field_sources:{steps:`health_connect:${origin}`}}};}
 const window={generation:"hcscan_regression_0001",window_start:"2026-09-01T00:00:00Z",window_end:"2026-09-11T00:00:00Z",complete:true};
 
+test("health queue recovers expired leases and counts completion failures exactly once",pgOnly,async t=>{
+  const {pool,run}=await reviewFixture(t);
+  const migration="0089_health_running_queue.sql";
+  for(const prefix of ["down/",""]) {
+    await pool.query(await readFile(new URL(`../migrations/${prefix}${migration}`,import.meta.url),"utf8"));
+    const index=await pool.query("select to_regclass('health_normalization_queue_running_idx') as name");
+    assert.equal(index.rows[0].name,prefix ? null : "health_normalization_queue_running_idx");
+  }
+  const record={source_type:"samsung",source_instance_key:"test-queue",source_fingerprint:"test-permissions",
+    record_type:"archive",record_version:1,sync_epoch:1,change_kind:"upsert",parse_version:"samsung-test",payload:{value:"test"}};
+  const ids=[];
+  for(const id of ["expired","active","failed","pending"]) {
+    const saved=await run("health.ingest_raw",{...record,client_record_id:id});
+    ids.push(saved.actual_values.raw_id);
+  }
+  await pool.query(`update health_normalization_queue set state='running',
+    updated_at=case when raw_id=$1 then now()-interval '6 minutes' else now() end
+    where raw_id in ($1,$2)`,ids.slice(0,2));
+  await pool.query("update health_normalization_queue set state='failed' where raw_id=$1",[ids[2]]);
+  // Simulate a failure after the projection commits, while the claim is being completed.
+  await pool.query("alter table health_normalization_queue add constraint block_completion check (state <> 'completed')");
+  const attempts=await processPendingHealth(pool);
+  assert.deepEqual(attempts.map(r=>r.raw_id).sort(),[ids[0],ids[2],ids[3]].sort());
+  assert.ok(attempts.every(r=>r.state==="failed"));
+  await pool.query("alter table health_normalization_queue drop constraint block_completion");
+  const retried=await processPendingHealth(pool);
+  assert.equal(retried.length,3);
+  assert.ok(retried.every(r=>r.state==="completed"));
+  assert.deepEqual(await processPendingHealth(pool),[]);
+  assert.deepEqual((await pool.query("select raw_id,attempts from health_normalization_queue where state='running'")).rows,
+    [{raw_id:ids[1],attempts:0}]);
+});
+
 test("device sources can refresh volatile fingerprints without stranding a same-epoch queue",pgOnly,async t=>{
   const {pool,run}=await reviewFixture(t);
   const record={source_type:"samsung",source_instance_key:"android-samsung-device",source_fingerprint:"permission-snapshot-a",record_type:"body",client_record_id:"samsung-heart-2026-09-10",record_version:1,sync_epoch:1,change_kind:"upsert",parse_version:"samsung-data-1",payload:{occurred_on:"2026-09-10",time_zone:"UTC",group_kind:"measurement",observations:[{metric_key:"heart_rate",value:"60",unit:"bpm"}]}};
