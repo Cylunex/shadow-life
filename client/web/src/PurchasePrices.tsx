@@ -1,3 +1,4 @@
+import {offerPrice} from "./decimal.js";
 import {useEffect,useMemo,useRef,useState} from "react";
 import {pricesResultSchema,type PurchasePrices} from "@shadow/contracts";
 import type {Execute} from "./command-controller.js";
@@ -13,7 +14,33 @@ function rowLink(id:string){
   return "?"+new URLSearchParams({tab:"record",section:"timeline",domain:"money",kind:"record",id});
 }
 
-function Comparison({group}:{group:NonNullable<PurchasePrices["comparisons"]>[number]}){
+type PriceGroup=NonNullable<PurchasePrices["comparisons"]>[number];
+
+function OfferCalculator({group}:{group:PriceGroup}){
+  const [total,setTotal]=useState(""),[size,setSize]=useState(""),[packs,setPacks]=useState("1");
+  const {base_unit:base,currency,prior_median,latest,lowest}=group;
+  const unit=base==="kg"?"g":base==="L"?"ml":"件";
+  const price=offerPrice(total.trim(),size.trim(),packs.trim(),base);
+  return <details className="offer-calculator">
+    <summary>试算眼前价格</summary>
+    <small>填写同款商品的合计价格，试算不会新增账单。</small>
+    <div className="offer-inputs">
+      <label>合计价格（{currency}）<input inputMode="decimal" maxLength={19} value={total} onChange={e=>setTotal(e.target.value)}/></label>
+      <label>每份净含量（{unit}）<input inputMode={base==="件"?"numeric":"decimal"} maxLength={19} value={size} onChange={e=>setSize(e.target.value)}/></label>
+      <label>份数<input inputMode="numeric" maxLength={6} value={packs} onChange={e=>setPacks(e.target.value)}/></label>
+    </div>
+    <div role="status">{price?<><strong>折合 {price} {currency}/{base}</strong>
+      {([["最近价",latest.unit_price],["历史最低",lowest.unit_price],["更早订单中位价",prior_median]] as const).map(([label,value])=>{
+        if(!value)return null;
+        const change=decimalChange(price,value);
+        return change&&<small key={label}>{change==="0"?`与${label}相同`:`比${label}${change.startsWith("-")?"低":"高"} ${change.slice(1)} ${currency}/${base}`}</small>;
+      })}
+    </>:total&&size?"请填写有效正数，份数与件数须为整数，单价至少为 0.000001。":null}</div>
+    <button type="button" className="text-button" onClick={()=>{setTotal("");setSize("");setPacks("1");}}>清空试算</button>
+  </details>;
+}
+
+function Comparison({group}:{group:PriceGroup}){
   const {currency,base_unit,price_basis,latest,lowest,prior_median,prior_purchases}=group;
   const unit=currency+"/"+base_unit;
   const difference=prior_median&&decimalChange(latest.unit_price,prior_median);
@@ -27,6 +54,7 @@ function Comparison({group}:{group:NonNullable<PurchasePrices["comparisons"]>[nu
         {difference&&<small>{difference==="0"?"最近价与中位价相同":`最近价相差 ${difference} ${unit}`}</small>}</dd></div>
     </dl>
     <small>共 {group.purchases} 笔可比订单。同单按总量折算，最近一天取一单展示，当天订单不计入中位价。</small>
+    <OfferCalculator group={group}/>
   </section>;
 }
 
@@ -81,7 +109,7 @@ export function PurchasePricePanel({headers,execute,canWrite,lines}:{headers:Hea
       <option value="">全部行价</option>{lines.map(r=><option key={r.id} value={r.id}>{r.raw_name}</option>)}</select></label>}
     {loading&&<p role="status">正在读取行价…</p>}
     {data&&!data.items.length&&<p role="status">没有匹配的购买行。</p>}
-    {data?.comparisons?.map(group=><Comparison key={[group.currency,group.base_unit,group.price_basis].join(":")} group={group}/>)}
+    {data?.comparisons?.map(group=><Comparison key={JSON.stringify([group.product,group.currency,group.base_unit,group.price_basis])} group={group}/>)}
     {data?.comparisons?.length===0&&!!data.items.length&&<p>暂无可比单价，请核对下面的金额和规格。</p>}
     {data&&<p>全部记录中，已确认商品行 {data.coverage.total} · 有同款名称 {data.coverage.identified} · 规格可换算 {data.coverage.convertible} · 行价可比 {data.coverage.comparable} · 至少购入三次的可比商品 {data.coverage.qualified}</p>}
     {groups.map(([key,rows])=><section key={key}><h4>{key}</h4><ul>{rows.map(r=><li key={r.id}>

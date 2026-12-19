@@ -15,3 +15,14 @@ export function budgetUsage(amount:string,spent:string){
   return {over:delta<0n,difference:formatMicros(delta<0n?-delta:delta),
     percent:percent?.toString()??null,bar:percent===null?null:Number(percent>100n?100n:percent)};
 }
+
+// Convert a shelf offer to the same six-decimal price as purchase comparisons.
+export function offerPrice(total:string,size:string,packs:string,base:"kg"|"L"|"件"){
+  const valid=(value:string)=>/^\d{1,12}(?:\.\d{1,6})?$/u.test(value);
+  if(!valid(total)||!valid(size)||!/^[1-9]\d{0,5}$/u.test(packs))return null;
+  const amount=micros(total),quantity=micros(size)*BigInt(packs);
+  if(!amount||!quantity||(base==="件"&&micros(size)%1000000n!==0n))return null;
+  const factor=base==="件"?1n:1000n;
+  const price=(amount*1000000n*factor+quantity/2n)/quantity;
+  return price?formatMicros(price):null;
+}

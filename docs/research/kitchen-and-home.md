@@ -183,3 +183,7 @@ Web 与 Android 在餐单内提供「今晚做什么」。`life.kitchen_day` 按
 ### 回归入口
 
 [数据库回归](../../server/database/test/use-cycle-replenishment-regression.test.ts)覆盖手动补货提醒、过滤顺序、权限隔离和训练关联。[日常工作台](../../scripts/test-daily-workspaces-offline.mjs)覆盖超出首页的批次、跨时区启用、低余量及多计划训练。[消费统计](../../scripts/test-consumption-web-offline.mjs)校验币种提示、请求参数和金额明细。
+
+## 日常交互复查
+
+[六条日常路径与 12 个参考项目](daily-interactions.md)整理按日查安排、晨评补记、采购缺口、包装比价、行李清单与篇内查找的操作和验证入口。

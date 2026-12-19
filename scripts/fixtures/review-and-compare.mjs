@@ -79,6 +79,14 @@ export async function testReviewAndCompare({page,origin,pool,run,ctx,date,time_z
   const group=prices.getByRole("region",{name:"合成瓶装茶 单价对照"});
   await group.getByText("最近价相差 +4 CNY/L").waitFor();
   await group.getByText("更早 2 单中位价").waitFor();
+  await group.getByText("试算眼前价格").click();
+  await group.getByLabel("合计价格（CNY）").fill("9.9");
+  await group.getByLabel("每份净含量（ml）").fill("500");
+  await group.getByLabel("份数").fill("2");
+  await group.getByText("折合 9.9 CNY/L").waitFor();
+  await group.getByText("比最近价低 4.1 CNY/L").waitFor();
+  await group.getByText("比历史最低高 1.9 CNY/L").waitFor();
+  await group.getByText("比更早订单中位价低 0.1 CNY/L").waitFor();
   await fit(prices);
   await button(page,"查找功能").click();
   await dialog.getByRole("searchbox").fill("月历");

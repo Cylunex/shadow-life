@@ -26,10 +26,16 @@ export function UpcomingAgenda({day,zone,headers,capabilities}:{
   const [previous,setPrevious]=useState(false),[refresh,setRefresh]=useState(0);
   const [items,setItems]=useState<PlanningAgendaItem[]>([]),[more,setMore]=useState(false);
   const [busy,setBusy]=useState(true),[error,setError]=useState(false),[offset,setOffset]=useState(0);
-  const start=previous?offsetDate(day,-7):day;
+  const [selected,setSelected]=useState<number|null>(null);
+  const weekStart=previous?offsetDate(day,-7):day;
+  const start=offsetDate(weekStart,selected??0),days=selected===null?7:1;
+  function selectDay(value:number|null){
+    if(value===selected)return;
+    setItems([]);setOffset(0);setMore(false);setBusy(true);setError(false);setSelected(value);
+  }
   useEffect(()=>{
     const controller=new AbortController();
-    const query=new URLSearchParams({from_on:start,to_on_exclusive:offsetDate(start,7),time_zone:zone,
+    const query=new URLSearchParams({from_on:start,to_on_exclusive:offsetDate(start,days),time_zone:zone,
       view:"open",limit:"20",offset:String(offset)});
     setBusy(true);setError(false);
     async function read(){
@@ -43,14 +49,24 @@ export function UpcomingAgenda({day,zone,headers,capabilities}:{
     void read().catch(()=>{if(!controller.signal.aborted)setError(true);})
       .finally(()=>{if(!controller.signal.aborted)setBusy(false);});
     return ()=>controller.abort();
-  },[start,offset,zone,headers,refresh]);
-  const title=previous?"过去 7 天未完成":"未来 7 天安排";
+  },[start,days,offset,zone,headers,refresh]);
+  const title=selected!==null?`${start} 待办`:previous?"过去 7 天未完成":"未来 7 天安排";
   return <details className="upcoming-agenda">
     <summary>{title} · {error?"读取失败":busy?"读取中…":`${items.length}${more?"+":""} 项`}</summary>
-    <div className="agenda-window"><small>{start} 至 {offsetDate(start,6)}</small>
+    <div className="agenda-window"><small>{weekStart} 至 {offsetDate(weekStart,6)}</small>
       <button type="button" className="text-button" onClick={()=>{
-        setItems([]);setOffset(0);setMore(false);setPrevious(value=>!value);
+        setItems([]);setOffset(0);setMore(false);setSelected(null);setBusy(true);setError(false);setPrevious(value=>!value);
       }}>{previous?"看未来 7 天":"看过去 7 天"}</button>
+    </div>
+    <div className="agenda-days" role="group" aria-label="按日查看安排">
+      <button type="button" className="secondary" aria-pressed={selected===null} onClick={()=>selectDay(null)}>整周</button>
+      {Array.from({length:7},(_,i)=>{
+        const date=offsetDate(weekStart,i);
+        const label=date===day?"今天":date===offsetDate(day,1)?"明天":date===offsetDate(day,-1)?"昨天":
+          "周"+"日一二三四五六"[new Date(date+"T12:00Z").getUTCDay()];
+        return <button key={date} type="button" className="secondary" aria-label={`${label} ${date}`}
+          aria-pressed={selected===i} onClick={()=>selectDay(i)}>{label}<small>{date.slice(5).replace("-","/")}</small></button>;
+      })}
     </div>
     {items.map((item,index)=>{
       const href=destination(item,capabilities);
@@ -66,6 +82,6 @@ export function UpcomingAgenda({day,zone,headers,capabilities}:{
     {error?<button type="button" className="secondary" onClick={()=>setRefresh(value=>value+1)}>重新读取安排</button>
       :busy?<p role="status">正在读取安排…</p>
       :more?<button type="button" className="secondary" onClick={()=>setOffset(value=>value+20)}>加载更多安排</button>
-      :!items.length&&<p>这七天没有待处理的安排。</p>}
+      :!items.length&&<p>{selected===null?"这七天":"这一天"}没有待处理的安排。</p>}
   </details>;
 }

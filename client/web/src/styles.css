@@ -1200,3 +1200,31 @@ html,body {background:#000;}
 @media(max-width:959px) {
   .stats-summary article:has(small) { grid-column:1/-1; grid-row:1; }
 }
+
+.list-tools,.copy-list,.reader-find { display:flex; align-items:center; flex-wrap:wrap; gap:.5rem; min-width:0; }
+.list-tools { margin:.8rem 0; align-items:end; }
+.list-tools label { margin:0; color:var(--text); flex:1 1 12rem; min-width:0; }
+.copy-list label { flex-basis:100%; }
+.list-tools button,.reader-find button { padding:.6rem .75rem; min-height:40px; }
+.agenda-days { display:grid; grid-template-columns:repeat(8,minmax(0,1fr)); gap:.35rem; margin:.65rem 0; }
+.agenda-days button { padding:.4rem 0; min-height:44px; border-radius:12px; font-size:.85rem; }
+.agenda-days small { display:block; font-size:.75rem; color:inherit; }
+.agenda-days button[aria-pressed=true],.list-tools button[aria-pressed=true] { background:var(--primary);color:#121812; }
+.reader-find { position:sticky; top:0; padding:.5rem 0; background:var(--surface); z-index:2; }
+.reader-find input { flex:1 1 12rem; min-width:0; }
+.reader-body mark { background:#ffe480; color:#1d2420; border-radius:.2rem; scroll-margin:8rem; }
+@media(max-width:640px){
+  .agenda-days { grid-template-columns:repeat(4,minmax(0,1fr)); }
+  .reader-find input { flex-basis:100%; }
+}
+.offer-calculator { margin-top:.8rem; border-top:1px solid var(--line); padding-top:.75rem; }
+.offer-calculator summary { cursor:pointer; font-weight:600; }
+.offer-calculator small { display:block; margin-top:.3rem; }
+.offer-inputs { display:flex; flex-wrap:wrap; gap:.75rem; margin:.8rem 0; }
+.offer-inputs label { flex:1 1 9rem; min-width:0; margin:0; color:var(--text); }
+.offer-inputs label:last-child { flex:0 1 6rem; }
+.morning-dates { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:.35rem; margin-bottom:.6rem; }
+.morning-dates button { padding:.5rem 0; font-size:.85rem; border-radius:10px; }
+.morning-dates button[aria-pressed=true] { box-shadow:inset 0 0 0 2px var(--primary); color:var(--primary); }
+.morning-dates small { display:block; color:inherit; font-size:.75rem; margin-top:.25rem; }
+@media(max-width:530px){ .morning-dates { grid-template-columns:repeat(4,minmax(0,1fr)); } }

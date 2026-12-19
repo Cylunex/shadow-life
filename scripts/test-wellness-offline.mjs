@@ -59,6 +59,13 @@ await withOfflinePostgres(async url=>{
     await morning.getByLabel('查看截至').fill(date);
     await morning.getByLabel('精力（0–10）').fill('0');
     await morning.getByLabel('备注').fill('逐日晨评回读');
+    await morning.getByRole('button',{name:/^未填晨评/}).click();
+    await morning.getByRole('button',{name:/^2026-10-22 /}).click();
+    assert.equal(await morning.getByLabel('备注').inputValue(),'');
+    await morning.getByRole('button',{name:'2026-10-23 草稿'}).click();
+    assert.equal(await morning.getByLabel('备注').inputValue(),'逐日晨评回读');
+    assert.equal(await morning.getByLabel('精力（0–10）').inputValue(),'0');
+    await morning.getByRole('button',{name:/^全部 14 天/}).click();
     const savePath='**/api/commands/health.save_morning_checkin';
     const submitted=page.waitForRequest(savePath),release=Promise.withResolvers();
     await page.route(savePath,async route=>{await release.promise;await route.continue();},{times:1});

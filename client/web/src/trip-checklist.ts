@@ -1,14 +1,15 @@
 import type { TravelChecklistItem } from "./travel-workspace.js";
 
+import { packingTitle,searchKey } from "./list-tools.js";
+
 export function checklistAdditions(items:readonly TravelChecklistItem[],draft:string){
-  const key=(name:string)=>name.normalize("NFKC").trim().replace(/\s+/gu," ").toLowerCase();
-  const seen=new Set(items.map(item=>key(item.title)));
+  const seen=new Set(items.map(item=>searchKey(item.title)));
   const added:TravelChecklistItem[]=[];
   let duplicates=0;
   for(const raw of draft.split(/\r?\n/u)){
-    const title=raw.trim();
+    const title=packingTitle(raw);
     if(!title)continue;
-    const value=key(title);
+    const value=searchKey(title);
     if(seen.has(value)){duplicates++;continue;}
     seen.add(value);
     added.push({id:"",title,note:null,state:"needed"});

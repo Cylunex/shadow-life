@@ -3,6 +3,9 @@ import type { Execute } from "./command-controller.js";
 import type { TravelChecklist as Checklist,TravelTrip,TravelWorkspace,TravelChecklistItem } from "./travel-workspace.js";
 import { checklistAdditions,checklistProgress } from "./trip-checklist.js";
 
+import { CopyList } from "./CopyList.js";
+import { searchKey } from "./list-tools.js";
+
 const labels={needed:"待准备",packed:"已备好",skipped:"无需准备"};
 
 export function TravelChecklist({tripId,trips,headers,checklist,canWrite,execute,onChanged}:{
@@ -17,7 +20,11 @@ export function TravelChecklist({tripId,trips,headers,checklist,canWrite,execute
   useEffect(()=>()=>request.current?.abort(),[]);
   const choices=trips.filter(trip=>trip.id!==tripId);
   const progress=checklistProgress(items),changes=checklistAdditions(items,draft);
-  const shown=items.filter(row=>!filter||row.state===filter);
+  const [search,setSearch]=useState("");
+  const match=searchKey(search);
+  const shown=items.filter(row=>(!filter||row.state===filter)&&
+    (!match||searchKey(row.title).includes(match)||searchKey(row.note??"").includes(match)));
+  const remaining=shown.filter(row=>row.state==="needed").map(row=>row.title);
   async function save(next:TravelChecklistItem[]){
     setPending(true);setError("");
     try{
@@ -47,7 +54,7 @@ export function TravelChecklist({tripId,trips,headers,checklist,canWrite,execute
   async function add(event:FormEvent){
     event.preventDefault();
     if(changes.error||!changes.added.length)return;
-    if(await save([...items,...changes.added])){setDraft("");setFilter("");}
+    if(await save([...items,...changes.added])){setDraft("");setFilter("");setSearch("");}
   }
   function changeState(id:string,state:TravelChecklistItem["state"]){
     setChanging({id,state});
@@ -63,6 +70,10 @@ export function TravelChecklist({tripId,trips,headers,checklist,canWrite,execute
         <option value="">全部事项</option>{Object.entries(labels).map(([key,title])=><option key={key} value={key}>{title}</option>)}
       </select></label>
     </div>
+    {items.length>0&&<div className="list-tools">
+      <label>查找行李<input type="search" placeholder="名称或备注" disabled={!!edit} value={search} onChange={e=>setSearch(e.target.value)}/></label>
+      <CopyList label="复制待准备名称" lines={remaining} disabled={pending}/>
+    </div>}
     <div className="check-progress">
       {progress.total>0&&<progress aria-label="行李准备进度" max={progress.total} value={progress.packed}/>}
       <small>已备好 {progress.packed} / {progress.total} · 待准备 {progress.needed} · 无需准备 {progress.skipped}</small>
@@ -87,7 +98,7 @@ export function TravelChecklist({tripId,trips,headers,checklist,canWrite,execute
           <button type="button" className="text-button" disabled={pending||!!edit} onClick={()=>void save(items.filter(row=>row.id!==item.id))}>移除</button>
         </div>}
       </>}
-    </li>)}</ul>:<p>{items.length?"当前状态下没有事项。":"清单还没有项目。"}</p>}
+    </li>)}</ul>:<p>{items.length?match?"没有符合搜索和准备状态的事项。":"当前状态下没有事项。":"清单还没有项目。"}</p>}
     {canWrite&&<form onSubmit={add}>
       {choices.length>0&&<div className="attention-toolbar">
         <label>复用旅程清单<select value={source} disabled={pending||loading} onChange={e=>setSource(e.target.value)}>
@@ -96,7 +107,7 @@ export function TravelChecklist({tripId,trips,headers,checklist,canWrite,execute
         <button type="button" className="secondary" disabled={!source||pending||loading} onClick={()=>void reuse()}>填入事项</button>
         <small>只带入需要准备的名称，跳过无需准备项，备注和完成状态留在原旅程。</small>
       </div>}
-      <label>准备事项<textarea value={draft} disabled={pending||loading} onChange={e=>setDraft(e.target.value)} placeholder="每行一项，可直接粘贴多行"/></label>
+      <label>准备事项<textarea value={draft} disabled={pending||loading} onChange={e=>setDraft(e.target.value)} placeholder="每行一项，可粘贴 Markdown 清单，均按待准备加入"/></label>
       {draft&&<p role="status">{changes.error||`将加入 ${changes.added.length} 项，略过 ${changes.duplicates} 项重复名称。`}</p>}
       <button disabled={pending||loading||!!edit||!!changes.error||!changes.added.length}>加入清单</button>
     </form>}

@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { kitchenRecordResultSchema, positiveDecimal, type mealPlanningResultSchema } from "@shadow/contracts";
 import type { Execute } from "./command-controller.js";
+import { CopyList } from "./CopyList.js";
+import { searchKey, shoppingNeed } from "./list-tools.js";
 import { ObjectPicker } from "./ObjectPicker.js";
 
 type Planning=ReturnType<typeof mealPlanningResultSchema.parse>;
@@ -31,7 +33,12 @@ export function ShoppingListCard({list,plan,headers,capabilities,execute,pending
   const [detail,setDetail]=useState<{id:string;text:string}>();
   const sources=new Map(plan?.revision===list.meal_plan_revision?
     plan.entries.map(entry=>[entry.id,entry.plan_date.slice(5)+" "+entry.title]):[]);
+  const [search,setSearch]=useState(""),[onlyGaps,setOnlyGaps]=useState(false);
   const needed=list.items.filter(item=>item.state==="needed");
+  const gaps=needed.filter(item=>shoppingNeed(item,list)!==null);
+  const query=searchKey(search);
+  const shown=list.state==="cancelled"?needed:(onlyGaps?gaps:needed).filter(item=>searchKey(item.name).includes(query));
+  const copy=shown.flatMap(item=>shoppingNeed(item,list)??[]);
   const bought=list.items.filter(item=>item.state==="bought");
   const skipped=list.items.filter(item=>item.state==="skipped");
   const active=list.state!=="cancelled";
@@ -87,7 +94,7 @@ export function ShoppingListCard({list,plan,headers,capabilities,execute,pending
     const editing=editor?.item.id===item.id;
     const locked=pending||!!editor;
     return <li key={item.id}>
-      <div><b>{item.name}</b>{item.quantity&&` · ${item.quantity} ${item.unit??""}`}
+      <div><b>{item.name}</b>{item.quantity&&` · ${item.state==="needed"&&list.required_on&&!list.shortfall_on?"计划 ":""}${item.quantity} ${item.unit??""}`}
         {meals.length>0&&<small>用于 {meals.join("、")}</small>}
         <small>{stockStatus(item,list)}{item.purchase_item_id&&"已关联购买明细"}</small>
       </div>
@@ -129,7 +136,14 @@ export function ShoppingListCard({list,plan,headers,capabilities,execute,pending
   return <article className="shopping-card">
     <div className="project-title"><h3>{list.title}</h3><small>{!active?"已取消":`${needed.length} 项待买 · ${bought.length} 项已买`}</small></div>
     {list.required_on?<small>按 {list.required_on} 有效库存核对</small>:list.shortfall_on&&<small>缺货清单 · 按 {list.shortfall_on} 计算</small>}
-    {needed.length>0&&<ul aria-label="待买">{needed.map(row)}</ul>}
+    {active&&needed.length>0&&<div className="list-tools">
+      {needed.length>1||search?<label>查找待买食材<input type="search" disabled={!!editor||pending} value={search} onChange={e=>setSearch(e.target.value)}/></label>:null}
+      {(gaps.length<needed.length||onlyGaps)&&<button type="button" className="secondary" disabled={!!editor||pending} aria-pressed={onlyGaps}
+        onClick={()=>setOnlyGaps(!onlyGaps)}>{onlyGaps?"显示全部待买":`隐藏库存充足项（${needed.length-gaps.length}）`}</button>}
+      <CopyList label="复制采购缺口" lines={copy} disabled={pending}/>
+    </div>}
+    {active&&needed.length>0&&!shown.length&&<p>{query?"没有匹配的待买食材。":"当前待买项库存充足。"}</p>}
+    {shown.length>0&&<ul aria-label="待买">{shown.map(row)}</ul>}
     {bought.length>0&&<details key="bought">
       <summary>已买到 · {bought.length} 项{bought.some(i=>i.stock_lot_id===null)&&active&&capabilities.has("life.set_food_stock")?" · 可记录入库":""}</summary>
       <ul>{bought.map(row)}</ul></details>}

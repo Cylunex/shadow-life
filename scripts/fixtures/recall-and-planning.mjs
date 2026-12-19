@@ -85,7 +85,7 @@ export async function testRecallAndPlanning({page,origin,pool,run,ctx,date,time_
   await button(checklist,"填入事项").click();
   const draft=checklist.getByLabel("准备事项");
   await page.waitForFunction(()=>document.querySelector(".trip-checklist textarea")?.value==="证件\n充电器");
-  await draft.fill("证件\n充电器\n证件\n外套");
+  await draft.fill("- [x] 证件\n- [ ] 充电器\n证件\n• 外套");
   await checklist.getByText("将加入 3 项，略过 1 项重复名称。").waitFor();
   await button(checklist,"加入清单").click();
   await checklist.getByText(/已备好 0 \/ 3/).waitFor();
@@ -110,6 +110,13 @@ export async function testRecallAndPlanning({page,origin,pool,run,ctx,date,time_
   assert.ok(!(await checklist.innerText()).includes("不带入的合成备注"));
   const rows=(await pool.query("select items from trip_checklists where trip_id=$1",[destination])).rows[0].items;
   assert.deepEqual(rows.map(row=>row.note),[null,null,"随身"]);
+  const search=checklist.getByLabel("查找行李");
+  await search.fill("随身");
+  assert.equal(await checklist.locator("li").count(),1);
+  await page.evaluate(()=>Object.defineProperty(navigator,"clipboard",{value:undefined,configurable:true}));
+  await checklist.getByRole("button",{name:/复制待准备名称/}).click();
+  assert.equal(await checklist.getByLabel("请手动复制").inputValue(),"外套");
+  await search.fill("");
   await fit(checklist);
   console.log("PASS packing reuse, deduplication, conflict recovery, omission, progress, notes and mobile layout");
 }

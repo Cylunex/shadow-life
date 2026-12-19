@@ -69,6 +69,12 @@ await withOfflinePostgres(async url=>{
   await agenda.getByText("17:30",{exact:true}).waitFor();
   await agenda.getByText("未定时间",{exact:true}).waitFor();
   assert.equal(await agenda.getByText("合成已办").count(),0);
+  await agenda.getByRole("button",{name:"明天 2026-12-13"}).click();
+  await agenda.getByRole("link",{name:"合成整理"}).waitFor();
+  assert.equal(await agenda.getByText("合成取票").count(),0);
+  await agenda.getByRole("button",{name:"今天 2026-12-12"}).click();
+  await agenda.getByRole("link",{name:"合成取票"}).waitFor();
+  assert.equal(await agenda.getByText("合成整理").count(),0);
   await agenda.getByText("看过去 7 天").click();
   await agenda.getByRole("link",{name:"合成欠办"}).waitFor();
   await agenda.getByText("看未来 7 天").click();
@@ -228,6 +234,9 @@ async function testPlanningLists({page,origin,pool,run,ctx,date}){
   const short=page.locator(".shopping-card").filter({hasText:"按缺口采购"});
   await total.getByText(/可用 1 份 · 缺口 1 份/).waitFor();
   await short.getByText(/已按 2026-12-12 扣除库存/).waitFor();
+  await page.evaluate(()=>Object.defineProperty(navigator,"clipboard",{value:undefined,configurable:true}));
+  await total.getByRole("button",{name:/复制采购缺口/}).click();
+  assert.match(await total.getByLabel("请手动复制").inputValue(),/^合成食材101 · 1(?:\.0+)? 份$/);
   await page.getByLabel("搜索已加载食品").fill("合成食材101");
   await page.getByRole("button",{name:"继续加载库存"}).click();
   await page.locator(".stock-attention-list").getByText("合成食材101 · 1 份").waitFor();
@@ -255,7 +264,7 @@ async function testPlanningLists({page,origin,pool,run,ctx,date}){
   await total.getByRole("button",{name:"取消",exact:true}).click();
   assert.equal((await pool.query("select count(*)::int n from food_stock_lots where shopping_item_id is not null")).rows[0].n,0);
 
-  const note=await run("library.capture",{title:"合成游记",item_type:"note",text:"沿途见闻",tags:[]});
+  const note=await run("library.capture",{title:"合成游记",item_type:"note",text:"沿途见闻 [a] 沿途笔记 [A]",tags:[]});
   await run("library.set_reading_state",{item_id:note.actual_values.library_item_id,item_revision:1,locator:{},progress:0.42,state:"active"});
   await page.goto(origin+"?tab=library&section=browse");
   const library=page.locator(".library-list");
@@ -264,6 +273,13 @@ async function testPlanningLists({page,origin,pool,run,ctx,date}){
   await library.getByText(/在读 42%/).waitFor();
   await library.getByRole("button",{name:/合成游记/}).click();
   const slider=page.locator(".library-reader").getByRole("slider");
+  const find=page.getByRole("searchbox",{name:"查找当前正文"});
+  await find.fill("[a]");
+  await page.locator(".reader-body mark").getByText("[a]",{exact:true}).waitFor();
+  await page.getByRole("button",{name:"下一处",exact:true}).click();
+  await page.locator(".reader-body mark").getByText("[A]",{exact:true}).waitFor();
+  await find.press("Escape");
+  assert.equal(await page.locator(".reader-body mark").count(),0);
   assert.equal(await slider.inputValue(),"0.42");
   await page.locator(".library-reader").getByText(/还需约 1 分钟/).waitFor();
   await slider.press("End");
