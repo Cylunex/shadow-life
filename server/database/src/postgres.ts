@@ -24,6 +24,8 @@ import { readMorningWindow, writeMorningCheckin } from "./morning-checkin.js";
 import { readRelatedPaymentRecord } from "./payment-capture-group.js";
 import { writeCaptureCompletion,readCaptureCompletion,initializeCaptureClassification } from "./capture-completion.js";
 import { writeCaptureSuite,readCaptureWorkspace } from "./capture-suite.js";
+import { guardBankMail } from "./cross-channel-payment.js";
+import { bankMailCard, isBankMail } from "@shadow/kernel";
 import { associateCapturedOrder } from "./capture-orders.js";
 import { activityActionInputSchema, recordCapturedExpensesInputSchema, ingestActivityInputSchema, activitiesResultSchema } from "@shadow/contracts";
 import { readMoneyImportFile, writeMoneyImportFile } from "./money-file-import.js";
@@ -618,7 +620,12 @@ function storeFor(database: Database | Transaction): TransactionStore {
           await database.insert(schema.consumptionRecordRevisions).values({recordId:input.record_id,revision:current.consumption_records.revision,snapshot:{record:current.consumption_records,purchase:current.purchases,money_entry:current.money_entries},reason:input.reason});const [record]=await database.update(schema.consumptionRecords).set({state:"voided",voidedAt:new Date(),revision:sql`${schema.consumptionRecords.revision}+1`,updatedAt:new Date()}).where(and(eq(schema.consumptionRecords.id,input.record_id),eq(schema.consumptionRecords.revision,input.expected_revision))).returning();return{resources:[{type:"consumption_record",id:input.record_id,revision:record!.revision},{type:"purchase",id:current.purchases.id,revision:current.purchases.revision}],actualValues:{record_id:input.record_id,purchase_id:current.purchases.id,state:"voided",revision:record!.revision}};
         }
         case "money.record_entry": {
-          const input = recordMoneyEntryInputSchema.parse(command.input); const id = nextId("money"); const sourceId = await sourceFor(input.source);const recordId=await recordFor({kind:"money_only",occurredOn:input.occurred_on,occurredAt:input.occurred_at,timeZone:input.time_zone,note:input.note});
+          const input = recordMoneyEntryInputSchema.parse(command.input);
+          if (input.entry_type === "expense" && input.occurred_at && isBankMail(input.source)) {
+            await guardBankMail(database, subjectId, { amount: input.amount, occurred_at: input.occurred_at },
+              bankMailCard(input.source?.original_text ?? null, input.note ?? null));
+          }
+          const id = nextId("money"); const sourceId = await sourceFor(input.source);const recordId=await recordFor({kind:"money_only",occurredOn:input.occurred_on,occurredAt:input.occurred_at,timeZone:input.time_zone,note:input.note});
           await database.insert(schema.moneyEntries).values({ id, recordId, subjectId, entryType: input.entry_type, amount: input.amount, currency: input.currency, occurredOn: input.occurred_on, occurredAt: input.occurred_at ? new Date(input.occurred_at) : undefined, timeZone: input.time_zone, note: input.note, category: input.entry_type === "expense" ? await expenseCategory(subjectId,input.counterparty,input.category) ??
             (input.source?.kind === "import" && input.source.original_text?.startsWith("每日信用管家：") && input.counterparty
               ? bankMailCategory(input.counterparty) : undefined) : input.category, counterparty: input.counterparty,paymentMethod:input.payment_method, sourceId });
