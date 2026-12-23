@@ -35,6 +35,7 @@ export * from "./money-correction.js";
 export * from "./capture-review.js";
 export * from "./activity-order.js";
 export * from "./payment-capture-group.js";
+export * from "./cross-channel-payment.js";
 
 export * from "./capture-insights.js";
 
