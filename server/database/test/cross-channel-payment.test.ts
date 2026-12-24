@@ -114,3 +114,34 @@ test("voided payments do not block a new capture, and minute precision is insuff
   const minute = await f.run("life.ingest_activity", shake("example_minute", undefined, "SYNTHETIC-ORDER-D", "19:19"));
   assert.ok(!minute.resources.some(r => r.type === "money_entry"));
 });
+
+test("signed Alipay shake refreshes stale read models and reuses the matching mail on retry", pgOnly, async t => {
+  const f = await reviewFixture(t);
+  const payment = await f.run("money.record_entry", mail());
+  const record = payment.actual_values.record_id;
+  const input = shake("signed_reward");
+  input.items[0]!.text = input.items[0]!.text
+    .replace("示例面馆\n支出32.80元", "返回\n账单详情\n-32.80")
+    .replace("示例面条两份", "支付奖励\n收款方全称\n示例餐饮有限公司")
+    .replace("EXAMPLE-01\n账单详情", "商家可扫码退款或查询交易\n账单管理\n美食惠\n自选餐123456\n立即领取3积分");
+  const receipt = await f.run("life.ingest_activity", input);
+  assert.equal(receipt.resources.find(r => r.type === "consumption_record")?.id, record);
+  const capture = receipt.resources.find(r => r.type === "activity_capture")!.id;
+  await f.pool.query(`update capture_order_sources set fields=fields||'{"parser_version":"screen-order-v4","paid_amount":null,"transaction_id":null,"product":"支付奖励"}'::jsonb`);
+  const page = await f.queries.captureWorkspace(f.context, {date:"2026-09-11", time_zone:"Asia/Shanghai"});
+  const order = page.orders[0]!;
+  const detail = await f.queries.captureRecord(f.context, {kind:"capture_order", id:order.id});
+  assert.ok(detail.kind === "capture_order");
+  for (const row of [order, detail.record]) {
+    const fields = JSON.parse(row.fields);
+    assert.equal(fields.paid_amount, "32.80");
+    assert.equal(fields.product, "自选餐123456");
+    assert.equal(fields.transaction_id, "SYNTHETIC-ORDER-A");
+    assert.equal(row.record_id, record);
+    assert.equal(row.conflict, false);
+  }
+  assert.equal((await f.pool.query("select fields->>'product' product from capture_order_sources")).rows[0].product, "支付奖励");
+  const retry = await f.run("life.record_captured_expenses", { capture_ids: [capture] });
+  assert.equal(retry.resources.find(r => r.type === "consumption_record")?.id, record);
+  assert.equal((await f.pool.query("select count(*)::int n from money_entries")).rows[0].n, 1);
+});
