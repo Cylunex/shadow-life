@@ -84,3 +84,31 @@ test("Alipay debit is located relative to the bill heading after navigation node
  const conflict=inspectActivityOrder(bill+"\n实付金额：20元","alipay");
  assert.ok(conflict.issues.some(issue=>issue.includes("不同值")));
 });
+
+test("Alipay signed heading survives reward controls without treating recommendations as products",()=>{
+ const footer="美团\n示例餐厅-美团App-12345678\n已领取3积分";
+ const bill="返回\n全部账单\n\uE642\n账单详情\n-26.00\n交易成功\n支付时间\n2026-10-30 09:00:00\n付款方式\n招商银行信用卡(1234)\n商品说明\n支付奖励\n收款方全称\n示例餐饮有限公司\n订单号\nALIPAY-SIGNED-01\n商家订单号\nMERCHANT-01\n账单管理\n为您推荐\n备注\n添加\n"+footer;
+ const parsed=inspectActivityOrder(bill,"alipay");
+ assert.equal(parsed.product,"示例餐厅-美团App-12345678");
+ assert.equal(parsed.paid_amount,"26.00");assert.equal(parsed.transaction_id,"ALIPAY-SIGNED-01");
+ assert.equal(parsed.merchant,"示例餐饮有限公司");assert.deepEqual(parsed.issues,[]);
+ assert.equal(capturedPaymentHasCnyEvidence(bill,"alipay"),true);
+ const canteen=bill.replace(footer,"美食惠\n自选餐12345678\n立即领取3积分").replace("MERCHANT-01","商家可扫码退款或查询交易").replace("-26.00","−8.5");
+ assert.equal(inspectActivityOrder(canteen,"alipay").product,"自选餐12345678");
+ assert.equal(inspectActivityOrder(canteen,"alipay").paid_amount,"8.50");
+ assert.equal(capturedPaymentHasCnyEvidence(canteen,"alipay"),true);
+ assert.equal(inspectActivityOrder(bill.replace("支付奖励","原始商品\n支付奖励"),"alipay").product,"原始商品");
+ for(const source of [bill.replace(footer,"推荐餐厅"),bill+"\n"+footer,bill.replace("已领取3积分","任意备注")]){
+  assert.equal(inspectActivityOrder(source,"alipay").product,null);
+ }
+ for(const source of [bill.replace("-26.00","+26.00"),bill.replace("-26.00","26.00"),bill.replace("-26.00","商品说明\n-26.00"),
+    bill+"\n-1.00",bill+"\n退款处理中",bill+"\n已退款",bill+"\n支出9元",bill.replace("交易成功","待付款"),bill.replace("商家订单号","其他")]){
+   assert.equal(inspectActivityOrder(source,"alipay").paid_amount,null);
+   assert.equal(capturedPaymentHasCnyEvidence(source,"alipay"),false);
+ }
+ for(const source of [bill+"\n币种：USD",bill.replace("招商银行信用卡(1234)","信用卡"),bill.replace("收款方全称","推荐商户")]){
+   assert.equal(capturedPaymentHasCnyEvidence(source,"alipay"),false);
+ }
+ assert.equal(inspectActivityOrder(bill,"wechat").paid_amount,null);
+ assert.equal(mergeOrderObservations([inspectActivityOrder(bill+"\n实付金额：28元","alipay")]).conflict,true);
+});

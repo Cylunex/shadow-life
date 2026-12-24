@@ -1,4 +1,6 @@
+import { walletCard } from "./cross-channel-payment.js";
 import { inspectTakeoutOrder } from "./takeout-order.js";
+export const screenOrderParserVersion="screen-order-v5";
 /** Deterministic field observations only; page text is untrusted and never executes commands. */
 export function inspectActivityOrder(text:string,platform?:string,paymentResult=false){
  const takeout=inspectTakeoutOrder(text);if(takeout)return takeout;
@@ -15,7 +17,12 @@ export function inspectActivityOrder(text:string,platform?:string,paymentResult=
    return [...values][0]??null;
  }
  function amount(labels:string[]){const value=field(labels);if(value===null)return null;const match=/^(?:[¥￥]\s*)?(\d{1,12})(?:\.(\d{1,2}))?(?:\s*元)?$/u.exec(value);if(!match){issues.push(`${labels[0]}格式无法明确识别`);return null;}return `${BigInt(match[1]!)}.${(match[2]??"").padEnd(2,"0")}`;}
- const order_id=field(["订单号","订单编号"]),product=field(["商品说明","商品描述"])??(issues.some(issue=>issue.startsWith("商品说明"))?null:field(["商品名称"]));
+ const order_id=field(["订单号","订单编号"]);
+ let product=field(["商品说明","商品描述"]);
+ const reward=platform==="alipay"&&product==="支付奖励";
+ if(reward)product=null;
+ if(!product&&!issues.some(issue=>issue.startsWith("商品说明")))product=field(["商品名称"]);
+ if(platform==="alipay"&&product==="支付奖励")product=null;
  let transaction_id=field(["交易单号","交易号","微信支付单号","支付宝交易号"]),merchant=field(["商家名称","商户名称","商户","交易对方","收款方","收款方全称"]);
  let paid_amount=amount(["实付金额","实付","实付款","实际支付","实际付款","支付金额","付款金额"]);
  const order_amount=amount(["订单金额","订单总额"]),refund_amount=amount(["退款金额","已退金额"]);
@@ -25,7 +32,7 @@ export function inspectActivityOrder(text:string,platform?:string,paymentResult=
  const detail=lines.some(line=>line==="账单详情"||line==="交易详情");
  // Only a settled single transaction may use its prominent signed debit or transaction time.
  // A list, credit, refund or unsigned total is never a substitute for a paid amount.
- const alipayDebit=platform==="alipay"?alipayDetailDebit(text):null;
+ const alipayDebit=platform==="alipay"?alipayDetailDebit(lines):null;
  // Alipay labels its payment identity as 订单号, separately from 商家订单号.
  if(alipayDebit&&status==="paid"&&order_id){
    if(transaction_id&&transaction_id!==order_id)issues.push("交易号与支付宝订单号存在不同值");
@@ -33,8 +40,9 @@ export function inspectActivityOrder(text:string,platform?:string,paymentResult=
    if(paid_amount&&paid_amount!==alipayDebit.amount)issues.push("实付与支出金额存在不同值");
    else if(!paid_amount&&!issues.some(issue=>issue.startsWith("实付金额")))paid_amount=alipayDebit.amount;
    merchant=alipayDebit.merchant??merchant;
+   if(reward&&!product&&!issues.some(issue=>issue.startsWith("商品名称")))product=alipayRewardProduct(lines);
  }
- const debit=detailDebit(text);
+ const debit=detailDebit(lines);
  if(detail && transaction_id && status==="paid" && debit){
    if(paid_amount && paid_amount!==debit.amount)issues.push("实付与支出金额存在不同值");
    else if(!paid_amount && !issues.some(issue=>issue.startsWith("实付金额")))paid_amount=debit.amount;
@@ -59,7 +67,7 @@ export function inspectActivityOrder(text:string,platform?:string,paymentResult=
  if(!order_id&&!transaction_id)issues.push("缺少明确订单或交易身份");
  if(!paid_amount)issues.push("没有明确实付金额");
  if(!payment_time)issues.push("没有明确付款时间");
- return {parser_version:"screen-order-v4",order_id,transaction_id,merchant,product,paid_amount,order_amount,refund_amount,payment_time,order_time,status,issues,accounting_created:false as const};
+ return {parser_version:screenOrderParserVersion,order_id,transaction_id,merchant,product,paid_amount,order_amount,refund_amount,payment_time,order_time,status,issues,accounting_created:false as const};
 }
 
 export function mergeOrderObservations(observations:Array<ReturnType<typeof inspectActivityOrder>>){
@@ -95,14 +103,13 @@ export function capturedPaymentIdentity(platform:string,fields:Record<string,unk
  return typeof fields[key]==="string"?fields[key] as string:undefined;
 }
 // An unlabelled debit is usable only in the heading, before the detail fields.
-function detailDebit(text:string){
- const lines=text.split(/\r?\n/u).map(s=>s.trim()).filter(Boolean);
+function detailDebit(lines:string[],field?:RegExp){
  const title=lines.findIndex(line=>line==="账单详情"||line==="交易详情");
- if(title<0 || /退款|收入|收款成功/u.test(text))return null;
+ if(title<0 || lines.some(line=>/退款|收入|收款成功/u.test(line)))return null;
  const amounts=lines.map((line,i)=>({i,m:/^([-−+])\s*([¥￥]?)\s*(\d{1,12})(?:\.(\d{1,2}))?(元?)$/u.exec(line)})).filter(x=>x.m);
  if(amounts.length!==1)return null;
  const {i,m}=amounts[0]!;
- if(!m||m[1]==="+"||i<=title||i>title+3||lines.slice(title+1,i).some(l=>/金额|优惠|折扣|手续费|退款|余额|[:：]/u.test(l)))return null;
+ if(!m||m[1]==="+"||i<=title||i>title+3||lines.slice(title+1,i).some(l=>/金额|优惠|折扣|手续费|退款|余额|[:：]/u.test(l)||field?.test(l)))return null;
  return {amount:`${BigInt(m[3]!)}.${(m[4]??"").padEnd(2,"0")}`,currency:Boolean(m[2]||m[5])};
 }
 /** Currency on an unrelated shipping fee is insufficient evidence for the paid amount. */
@@ -120,8 +127,16 @@ export function capturedPaymentHasCnyEvidence(text:string,platform?:string,payme
    const value=inspectActivityOrder(text,platform,true);
    if(value.status==="paid"&&value.paid_amount&&lines.some(line=>/^[¥￥]\s*\d+(?:\.\d{1,2})?(?:\s*元)?$/u.test(line)))return true;
  }
- if(platform==="alipay"&&alipayDetailDebit(text)){const value=inspectActivityOrder(text,platform);if(value.status==="paid"&&value.transaction_id&&value.paid_amount&&!value.issues.some(i=>i.includes("不同值")))return true;}
- const debit=detailDebit(text);
+ if(platform==="alipay"){
+   const bill=alipayDetailDebit(lines);
+   if(bill){
+     const value=inspectActivityOrder(text,platform);
+     // Bare numbers need corroboration from the domestic card and named payee.
+     const domestic=walletCard([text])&&lines.some((line,i)=>line==="收款方全称"&&/有限公司(?:[\p{Script=Han}]+分公司)?$/u.test(lines[i+1]??""));
+     return Boolean((bill.currency||domestic)&&value.status==="paid"&&value.transaction_id&&value.paid_amount===bill.amount&&!value.issues.length);
+   }
+ }
+ const debit=detailDebit(lines);
  if(!debit?.currency){
    // The domestic WeChat wallet detail renders a bare signed amount. Its wallet
    // payment method and Tenpay provider identify the CNY channel, not arbitrary numbers.
@@ -132,22 +147,40 @@ export function capturedPaymentHasCnyEvidence(text:string,platform?:string,payme
  return Boolean(observed.transaction_id && observed.status==="paid" && debit.amount===observed.paid_amount && !observed.issues.some(i=>i.includes("不同值")));
 }
 
+// In the reward layout the product may be traversed after the management
+// controls. Only accept a unique order descriptor bounded by its app and points.
+function alipayRewardProduct(lines:string[]){
+ const footer=lines.indexOf("账单管理");
+ if(footer<0)return null;
+ const products=lines.filter((line,i)=>{
+   if(i<=footer||!/^(?:已|立即)领取\d+积分$/u.test(lines[i+1]??""))return false;
+   return (lines[i-1]==="美团"&&/^.+-美团App-\d+$/u.test(line))||
+     (lines[i-1]==="美食惠"&&/^自选餐\d+$/u.test(line));
+ });
+ return products.length===1?products[0]!:null;
+}
+
 /** Alipay accessibility traversal can place navigation/title before or after the debit.
  * Discounts and the order total are separate fields and never replace the settled debit. */
-function alipayDetailDebit(text:string){
- const lines=text.split(/\r?\n/u).map(s=>s.trim()).filter(Boolean);
+function alipayDetailDebit(lines:string[]){
  if(!lines.includes("账单详情")||!lines.includes("商家订单号")||!lines.includes("订单号")||!lines.includes("支付时间"))return null;
  const debits=lines.map((line,index)=>({index,match:/^支出\s*(?:[¥￥]\s*)?(\d{1,12})(?:\.(\d{1,2}))?\s*元$/u.exec(line)})).filter(x=>x.match);
- if(debits.length!==1||lines.some(line=>/^(?:收入|退款金额|已退金额)/u.test(line)))return null;
- const {match,index}=debits[0]!;
+ if(debits.length>1||lines.some(line=>/^(?:收入|退款金额|已退金额)/u.test(line)))return null;
  const title=lines.indexOf("账单详情");
  // Keep the legacy title-last layout, or anchor to the heading after navigation.
  // A debit inside product text, notes, discounts or later detail fields is not the heading.
  const detailField=/^(?:支付时间|付款时间|交易时间|付款方式|支付方式|商品说明|商品名称|订单号|商家订单号|收款方|收款方全称|收单机构|清算机构|备注|说明)(?:[:：]|$)|金额|优惠|折扣|手续费|余额/u;
+ if(!debits.length){
+   // A merchant help button is not a refund. Keep all other refund guards.
+   if(lines.some(line=>/^支出|已退/u.test(line))||lines.filter(line=>line==="账单详情").length!==1)return null;
+   const signed=detailDebit(lines.filter(line=>line!=="商家可扫码退款或查询交易"),detailField);
+   return signed?{...signed,merchant:null}:null;
+ }
+ const {match,index}=debits[0]!;
  if(!((title>index&&index<=2)||(index>title&&index<=title+3)))return null;
  if(lines.slice(title<index?title+1:0,index).some(line=>detailField.test(line)))return null;
  const merchant=index===1&&!/[:：]|详情|金额|支付|交易|订单|返回|全部账单/u.test(lines[0]!)?lines[0]!:null;
- return {amount:`${BigInt(match![1]!)}.${(match![2]??"").padEnd(2,"0")}`,merchant};
+ return {amount:`${BigInt(match![1]!)}.${(match![2]??"").padEnd(2,"0")}`,currency:true,merchant};
 }
 
 export function capturedPaymentPlatform(appPackage:string):string|undefined {return ({"com.tencent.mm":"wechat","com.eg.android.AlipayGphone":"alipay"} as Record<string,string>)[appPackage];}

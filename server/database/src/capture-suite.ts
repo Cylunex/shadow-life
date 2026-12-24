@@ -3,12 +3,12 @@ import { relatedTakeoutPayment } from "./takeout-payment-group.js";
 import { capturePolicy,redactCaptureDerivations } from "./capture-completion.js";
 import { sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
-import { captureScreenshotSchema,recordingSegmentSchema,recordingJobSchema,completeRecordingSchema,failRecordingSchema,recordingActionSchema,reviseTranscriptSchema,orderCaptureRuleSchema,activityReviewInputSchema,type UniversalCommandEnvelope,type ExecutionResult } from "@shadow/contracts";
+import { paymentCaptureContextSchema,captureScreenshotSchema,recordingSegmentSchema,recordingJobSchema,completeRecordingSchema,failRecordingSchema,recordingActionSchema,reviseTranscriptSchema,orderCaptureRuleSchema,activityReviewInputSchema,type UniversalCommandEnvelope,type ExecutionResult } from "@shadow/contracts";
 import { conflict,permissionDenied,sha256Fingerprinter,type RequestContext } from "@shadow/kernel";
 import { buildCaptureReview,captureReviewSignature,type CaptureReviewFact } from "@shadow/kernel";
 import { configuredTranscriber } from "./recording-worker.js";
 import { screenshotVisionModels,llmVisionProcessorPrefix } from "./vision-processor.js";
-import { isOrderScreenshot, mergeOrderObservations, orderScreenshotSegment, redactOrderScreenshot } from "@shadow/kernel";
+import { screenOrderParserVersion, inspectActivityOrder, isOrderScreenshot, mergeOrderObservations, orderScreenshotSegment, redactOrderScreenshot } from "@shadow/kernel";
 type DB=Pick<NodePgDatabase<any>,"execute">;
 type WriteResult={resources:ExecutionResult["resources"];actualValues:ExecutionResult["actual_values"]};
 const iso=(v:unknown)=>v instanceof Date?v.toISOString():new Date(String(v)).toISOString();
@@ -151,10 +151,21 @@ export async function writeCaptureSuite(db:DB,subject:string,command:UniversalCo
  }
  return undefined;
 }
+// Refresh legacy Alipay observations on read without replaying accounting commands.
+// Keep the stored snapshot when the original text is unavailable.
+const orderObservations=sql`jsonb_agg(case when o.platform='alipay' and a.text<>'' and s.fields->>'parser_version' is distinct from ${screenOrderParserVersion}
+ then jsonb_build_object('alipay_text',a.text,'payment_context',a.payment_context)
+ else s.fields end order by a.started_at,a.id)`;
+function mergeCapturedOrder(observations:unknown){
+ type Observation=ReturnType<typeof inspectActivityOrder>|{alipay_text:string;payment_context:unknown};
+ return mergeOrderObservations((observations as Observation[]).map(o=>"alipay_text" in o
+   ?inspectActivityOrder(o.alipay_text,"alipay",paymentCaptureContextSchema.safeParse(o.payment_context).success)
+   :o));
+}
 export async function readCaptureWorkspace(db:DB,subject:string,input:{date:string;time_zone:string;recordings_before_id?:string|undefined},canReadMeals=false){
  if(input.recordings_before_id&&!(await db.execute(sql`select 1 from capture_recording_segments where id=${input.recordings_before_id} and subject_id=${subject}`)).rowCount)throw conflict("录音分页位置不可用");
  const recordingRows=await db.execute(sql`select * from capture_recording_segments where subject_id=${subject} and deleted_at is null and started_at<(${input.date}::date+1)::timestamp at time zone ${input.time_zone} and ended_at>${input.date}::date::timestamp at time zone ${input.time_zone} and (${input.recordings_before_id??null}::text is null or (started_at,id)<(select started_at,id from capture_recording_segments where id=${input.recordings_before_id??null} and subject_id=${subject})) order by started_at desc,id desc limit 101`);
- const orderRows=await db.execute(sql`select o.*,min(a.time_zone) order_zone,count(distinct a.time_zone)::int zone_count,count(*)::int source_count,jsonb_agg(s.fields order by a.started_at,a.id) observations from capture_orders o join capture_order_sources s on s.order_id=o.id join activity_captures a on a.id=s.capture_id and a.deleted_at is null where o.subject_id=${subject} and a.started_at>=${input.date}::date::timestamp at time zone ${input.time_zone} and a.started_at<(${input.date}::date+1)::timestamp at time zone ${input.time_zone} and not exists(select 1 from order_screenshot_sources shot where shot.subject_id=a.subject_id and shot.item_id=a.library_item_id)
+ const orderRows=await db.execute(sql`select o.*,min(a.time_zone) order_zone,count(distinct a.time_zone)::int zone_count,count(*)::int source_count,${orderObservations} observations from capture_orders o join capture_order_sources s on s.order_id=o.id join activity_captures a on a.id=s.capture_id and a.subject_id=o.subject_id and a.deleted_at is null where o.subject_id=${subject} and a.started_at>=${input.date}::date::timestamp at time zone ${input.time_zone} and a.started_at<(${input.date}::date+1)::timestamp at time zone ${input.time_zone} and not exists(select 1 from order_screenshot_sources shot where shot.subject_id=a.subject_id and shot.item_id=a.library_item_id)
  group by o.id order by o.id limit 101`);
  const batches=await readOrderScreenshots(db,subject,sql`exists(select 1 from order_screenshot_sources dated
    where dated.subject_id=shot.subject_id and dated.order_key=shot.order_key and dated.deleted_at is null and dated.item_state='active'
@@ -162,7 +173,7 @@ export async function readCaptureWorkspace(db:DB,subject:string,input:{date:stri
      and dated.captured_at<(${input.date}::date+1)::timestamp at time zone ${input.time_zone})`);
  const orders=batches.map(({source_ids,...row})=>row);
  for(const row of orderRows.rows.slice(0,Math.max(0,100-orders.length))){
-  const merged=mergeOrderObservations(row.observations as Parameters<typeof mergeOrderObservations>[0]);
+  const merged=mergeCapturedOrder(row.observations);
   const conflict=Boolean(row.conflict)||merged.conflict;
   const related=!row.record_id&&!conflict&&Number(row.zone_count)===1
     ?await relatedTakeoutPayment(db,subject,merged.fields,String(row.order_zone)):null;
@@ -203,11 +214,11 @@ export async function readCaptureRecord(db:DB,subject:string,kind:"recording"|"c
  const [batch]=await readOrderScreenshots(db,subject,sql`shot.order_key=${id}`);
  if(batch)return batch;
  const row=(await db.execute(sql`select o.*,min(a.time_zone) order_zone,count(distinct a.time_zone)::int zone_count,
-  jsonb_agg(s.fields order by a.started_at,a.id) observations,jsonb_agg(a.id order by a.started_at,a.id) source_ids
+  ${orderObservations} observations,jsonb_agg(a.id order by a.started_at,a.id) source_ids
   from capture_orders o join capture_order_sources s on s.order_id=o.id join activity_captures a on a.id=s.capture_id
   and a.subject_id=o.subject_id and a.deleted_at is null where o.subject_id=${subject} and o.id=${id} group by o.id`)).rows[0];
  if(!row)return;
- const merged=mergeOrderObservations(row.observations as Parameters<typeof mergeOrderObservations>[0]);
+ const merged=mergeCapturedOrder(row.observations);
  const related=!row.record_id&&!row.conflict&&Number(row.zone_count)===1?await relatedTakeoutPayment(db,subject,merged.fields,String(row.order_zone)):null;
  const sources=row.source_ids as string[];
  return {id,platform:String(row.platform),source_account:String(row.source_account),external_id:String(merged.fields.order_id??merged.fields.transaction_id??row.external_id),
