@@ -87,7 +87,12 @@ export function boundFoundationResult(value:any,input:any){
   const list=Array.isArray(result.items)?'items':Array.isArray(result.nodes)?'nodes':undefined;
   while(size()>result.truncation.byte_budget&&list&&result[list].length){result[list].pop();result.truncation.truncated=true;
     if(!result[list].length)throw invalidInput('A single item exceeds the byte budget; increase byte_budget or narrow the query',['byte_budget']);
-    if(list==='nodes'){const keys=new Set(result.nodes.map((node:any)=>`${node.ref.kind}:${node.ref.id}`));result.edges=result.edges.filter((edge:any)=>keys.has(`${edge.from.kind}:${edge.from.id}`)&&keys.has(`${edge.to.kind}:${edge.to.id}`));result.truncated=true;}
+    if(list==='nodes'){
+      const key=(ref:FoundationRef)=>JSON.stringify([ref.kind,ref.id,ref.revision]);
+      const keys=new Set(result.nodes.map((node:any)=>key(node.ref)));
+      result.edges=result.edges.filter((edge:any)=>keys.has(key(edge.from))&&keys.has(key(edge.to)));
+      result.truncated=true;
+    }
     if('next_offset' in result){result.has_more=true;const next=(input.offset??0)+result.items.length;result.next_offset=next<=10000?next:null;}
     if('cursor' in result){result.cursor=result.items.at(-1)?.sequence??input.after??result.acknowledged_cursor;result.has_more=true;}
   }

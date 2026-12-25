@@ -120,6 +120,32 @@ test('change polls enforce active consumer scope and visibility of watched objec
   assert.deepEqual(idle.items,[]);
 });
 
+test('change pages cross decimal digit boundaries in sequence order and never rewind a cursor',pgOnly,async t=>{
+  const {run,queries,context,pool}=await reviewFixture(t);
+  await run('agent.set_subscription',{consumer:'ordered',scope:'daily'});
+  const meal=await run('life.record_meal',mealInput);
+  const refs=[{kind:'meal',id:meal.actual_values.meal_id,revision:1}];
+  await pool.query(`insert into agent_changes(subject_id,event_id,event_type,refs)
+    select $1,'ordered-'||n,'meal.changed',$2::jsonb from generate_series(1,12) n`,[context.subjectId,JSON.stringify(refs)]);
+  const poll=(after:string)=>queries.foundation(context,'agent.changes',{consumer:'ordered',after,limit:3}) as Promise<any>;
+  let cursor='0',count=0;
+  for(let i=0;i<8;i++){
+    const page=await poll(cursor);
+    for(const item of page.items){
+      assert(BigInt(item.sequence)>BigInt(cursor));
+      cursor=item.sequence;
+      if(item.refs.some((ref:any)=>ref.kind==='meal'))count++;
+    }
+    cursor=page.cursor;
+    if(!page.has_more)break;
+  }
+  assert.equal(count,13);
+  const ahead=await poll('9007199254740993');
+  assert.equal(ahead.cursor,'9007199254740993');
+  assert.deepEqual(ahead.items,[]);
+  assert.equal(ahead.has_more,false);
+});
+
 test('copy restoration preserves history and validates evidence before any commit',pgOnly,async t=>{
   const {run,queries,context}=await reviewFixture(t);
   await run('agent.set_intention',intention);
@@ -129,6 +155,33 @@ test('copy restoration preserves history and validates evidence before any commi
   await assert.rejects(()=>run('agent.restore',{section:'intentions',copy_key:'restored',entries:exported.items}),/Key already exists/);
   await assert.rejects(()=>run('agent.restore',{section:'tasks',copy_key:'invalid',entries:[{task_key:'step',title:'不可恢复的任务',scope:'global',object_refs:[{kind:'meal',id:'meal_unavailable',revision:1}]}]}),/unavailable/);
   assert.equal((await queries.foundation(context,'agent.tasks',{}) as any).items.length,0);
+});
+
+test('owned item relations retain the exact document revision in both directions',pgOnly,async t=>{
+  const {run,queries,context}=await reviewFixture(t);
+  const proof=await run('library.capture',{item_type:'note',title:'凭证',text:'原始凭证'+'甲'.repeat(1500)});
+  const id=String(proof.actual_values.library_item_id);
+  const item=await run('life.save_owned_item',{name:'耳机',documents:[{library_item_id:id,library_revision:1,role:'warranty'}]});
+  await run('library.revise',{item_id:id,expected_revision:1,title:'凭证',text:'后续补充',tags:[],reason:'追加说明'});
+  const owned={kind:'owned_item',id:String(item.actual_values.owned_item_id),revision:1};
+  const original={kind:'library_item',id,revision:1}, latest={...original,revision:2};
+  const graph=(object_refs:unknown[],ctx=context)=>queries.foundation(ctx,'agent.objects',{object_refs,depth:1}) as Promise<any>;
+  const forward=await graph([owned]);
+  assert.deepEqual(forward.edges,[{from:owned,to:original,relation:'warranty'}]);
+  assert.equal(forward.nodes.find((n:any)=>n.ref.id===id).data.text,'原始凭证'+'甲'.repeat(1500));
+  assert.deepEqual((await graph([original])).edges,forward.edges);
+  assert.deepEqual((await graph([latest])).edges,[]);
+  const both=await graph([owned,latest]);
+  assert.deepEqual(both.edges,forward.edges);
+  assert.equal(both.nodes.filter((n:any)=>n.ref.id===id).length,2);
+  const bounded=await queries.foundation(context,'agent.objects',{object_refs:[owned,latest],depth:1,byte_budget:4096}) as any;
+  assert.equal(bounded.truncated,true);
+  assert.deepEqual(bounded.edges,[]);
+  const project=await run('life.save_project',{title:'售后',goal:'核对凭证',links:[{...original,role:'proof'}]});
+  const linked=await graph([{kind:'life_project',id:project.actual_values.project_id,revision:1}]);
+  assert.deepEqual(linked.edges[0].to,original);
+  const limited={...context,effects:new Set(['agent.run','life.item.read'])};
+  assert.deepEqual((await graph([owned],limited)).edges,[]);
 });
 
 test('relations are explicit and protected endpoints are not exposed',pgOnly,async t=>{

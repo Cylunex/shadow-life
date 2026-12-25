@@ -6,7 +6,8 @@ type Database = {execute: (statement: any) => Promise<any>};
 type Options = import('@shadow/kernel').FoundationOptions;
 type Node = {ref: FoundationRef; title: string; semantic: string; data: Record<string, any>; detail: {capability: string; input: Record<string, any>}};
 type JournalChange = {sequence: string; event_type: string; refs: FoundationRef[]; occurred_at: string};
-type JournalPageRow = JournalChange | {sequence: null; upper: string};
+type GraphLink = {from_kind:string; from_id:string; to_kind:FoundationRef['kind']; to_id:string; relation:string; to_revision:number|null};
+const refKey = (ref:FoundationRef) => JSON.stringify([ref.kind,ref.id,ref.revision]);
 const timestamp = (value: string) => sql.raw(`to_char(${value} at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`);
 const json = (value: unknown) => sql`${JSON.stringify(value)}::jsonb`;
 const array = (values: readonly string[]) => sql`array[${sql.join(values.map(value => sql`${value}`), sql`, `)}]::text[]`;
@@ -57,7 +58,10 @@ export function createFoundationStore(database: Database): FoundationStore {
     return parts;
   }
   async function nodeRows(subject:string,kinds:readonly string[],refs:FoundationRef[]=[],currentOnly=true,scenario?:string,filter:any={},readableKinds:readonly string[]=kinds):Promise<Node[] & {total?:number}> {
-    const parts=nodeParts(subject,kinds,refs,currentOnly,readableKinds);
+    // Only project the requested tables. Source and evidence checks still
+    // need the caller's full readable set, including related domains.
+    const requested = refs.length ? new Set<string>(refs.map(ref=>ref.kind)) : undefined;
+    const parts=nodeParts(subject,requested ? kinds.filter(kind=>requested.has(kind)) : kinds,refs,currentOnly,readableKinds);
     if (!parts.length) return [];
     const selection = refs.length ? sql`exists(select 1 from jsonb_to_recordset(${json(refs)}) ref(kind text,id text,revision integer) where ref.kind=n.kind and ref.id=n.id ${currentOnly ? sql`and ref.revision=n.revision` : sql`and (n.kind<>'library_item' or ref.revision=n.revision)`})` : sql`true`;
     const aliases=filter.query?(await database.execute(sql`select target_value from personal_aliases where subject_id=${subject} and lower(alias)=lower(${filter.query}) limit 30`)).rows.map((row:any)=>String(row.target_value)):[];
@@ -128,31 +132,56 @@ export function createFoundationStore(database: Database): FoundationStore {
   }
   async function graph(subject: string,input: any,options: Options) {
     const root=await nodes(subject,options.kinds,input,options);let frontier=root.nodes as Node[],truncated=root.truncated;
-    const result=new Map<string,Node>(frontier.map(node=>[`${node.ref.kind}:${node.ref.id}`,node]));const edges: any[]=[];
+    const result=new Map<string,Node>(frontier.map(node=>[refKey(node.ref),node]));const edges: any[]=[];
     for (let depth=0;depth<input.depth&&frontier.length;depth++) {
       const ids=frontier.map(node=>node.ref.id);
-      const links=(await database.execute(sql`
-        select 'life_project' from_kind,l.project_id from_id,l.ref_kind to_kind,l.ref_id to_id,l.role relation from life_project_links l join life_projects p on p.id=l.project_id where p.subject_id=${subject} and (l.project_id=any(${array(ids)}) or l.ref_id=any(${array(ids)}))
-        union all select 'life_project',project_id,'action_item',id,'action' from action_items where subject_id=${subject} and (project_id=any(${array(ids)}) or id=any(${array(ids)}))
-        union all select 'trip',trip_id,'reservation',id,'reservation' from reservations where subject_id=${subject} and (trip_id=any(${array(ids)}) or id=any(${array(ids)}))
-        union all select 'reservation',id,'money_entry',fare_entry_id,'fare' from reservations where subject_id=${subject} and fare_entry_id is not null and (id=any(${array(ids)}) or fare_entry_id=any(${array(ids)}))
-        union all select 'meal',l.meal_id,'money_entry',l.money_entry_id,'payment' from meal_money_links l join meals m on m.id=l.meal_id where m.subject_id=${subject} and (l.meal_id=any(${array(ids)}) or l.money_entry_id=any(${array(ids)}))
-        union all select 'meal',l.meal_id,'purchase',p.id,'purchase' from meal_consumption_links l join purchases p on p.record_id=l.consumption_record_id where l.subject_id=${subject} and (l.meal_id=any(${array(ids)}) or p.id=any(${array(ids)}))
-        union all select 'owned_item',d.owned_item_id,'library_item',d.library_item_id,d.role from owned_item_documents d join owned_items o on o.id=d.owned_item_id where o.subject_id=${subject} and (d.owned_item_id=any(${array(ids)}) or d.library_item_id=any(${array(ids)}))
-        union all select 'owned_item',o.id,'purchase',p.id,'purchase' from owned_items o join purchase_items i on i.id=o.purchase_item_id join purchases p on p.id=i.purchase_id where o.subject_id=${subject} and (o.id=any(${array(ids)}) or p.id=any(${array(ids)}))
-        union all select 'library_item',id,'source',source_id,'original' from library_items where subject_id=${subject} and source_id is not null and (id=any(${array(ids)}) or source_id=any(${array(ids)}))
-        union all select 'reservation',id,'source',source_id,'original' from reservations where subject_id=${subject} and source_id is not null and (id=any(${array(ids)}) or source_id=any(${array(ids)}))
-        union all select 'meal',l.meal_id,'source',l.source_id,'original' from meal_source_links l join meals m on m.id=l.meal_id where m.subject_id=${subject} and (l.meal_id=any(${array(ids)}) or l.source_id=any(${array(ids)}))
-        union all select 'purchase',l.purchase_id,'source',l.source_id,'original' from purchase_source_links l join purchases p on p.id=l.purchase_id where p.subject_id=${subject} and (l.purchase_id=any(${array(ids)}) or l.source_id=any(${array(ids)}))
+      const links: GraphLink[]=(await database.execute(sql`
+        select 'life_project' from_kind,l.project_id from_id,l.ref_kind to_kind,l.ref_id to_id,l.role relation,l.ref_revision to_revision from life_project_links l join life_projects p on p.id=l.project_id where p.subject_id=${subject} and (l.project_id=any(${array(ids)}) or l.ref_id=any(${array(ids)}))
+        union all select 'life_project',project_id,'action_item',id,'action',null from action_items where subject_id=${subject} and (project_id=any(${array(ids)}) or id=any(${array(ids)}))
+        union all select 'trip',trip_id,'reservation',id,'reservation',null from reservations where subject_id=${subject} and (trip_id=any(${array(ids)}) or id=any(${array(ids)}))
+        union all select 'reservation',id,'money_entry',fare_entry_id,'fare',null from reservations where subject_id=${subject} and fare_entry_id is not null and (id=any(${array(ids)}) or fare_entry_id=any(${array(ids)}))
+        union all select 'meal',l.meal_id,'money_entry',l.money_entry_id,'payment',null from meal_money_links l join meals m on m.id=l.meal_id where m.subject_id=${subject} and (l.meal_id=any(${array(ids)}) or l.money_entry_id=any(${array(ids)}))
+        union all select 'meal',l.meal_id,'purchase',p.id,'purchase',null from meal_consumption_links l join purchases p on p.record_id=l.consumption_record_id where l.subject_id=${subject} and (l.meal_id=any(${array(ids)}) or p.id=any(${array(ids)}))
+        union all select 'owned_item',d.owned_item_id,'library_item',d.library_item_id,d.role,d.library_revision from owned_item_documents d join owned_items o on o.id=d.owned_item_id where o.subject_id=${subject} and (d.owned_item_id=any(${array(ids)}) or d.library_item_id=any(${array(ids)}))
+        union all select 'owned_item',o.id,'purchase',p.id,'purchase',null from owned_items o join purchase_items i on i.id=o.purchase_item_id join purchases p on p.id=i.purchase_id where o.subject_id=${subject} and (o.id=any(${array(ids)}) or p.id=any(${array(ids)}))
+        union all select 'library_item',id,'source',source_id,'original',null from library_items where subject_id=${subject} and source_id is not null and (id=any(${array(ids)}) or source_id=any(${array(ids)}))
+        union all select 'reservation',id,'source',source_id,'original',null from reservations where subject_id=${subject} and source_id is not null and (id=any(${array(ids)}) or source_id=any(${array(ids)}))
+        union all select 'meal',l.meal_id,'source',l.source_id,'original',null from meal_source_links l join meals m on m.id=l.meal_id where m.subject_id=${subject} and (l.meal_id=any(${array(ids)}) or l.source_id=any(${array(ids)}))
+        union all select 'purchase',l.purchase_id,'source',l.source_id,'original',null from purchase_source_links l join purchases p on p.id=l.purchase_id where p.subject_id=${subject} and (l.purchase_id=any(${array(ids)}) or l.source_id=any(${array(ids)}))
         limit 501
       `)).rows;
       if(links.length>500)truncated=true;
-      const possible=await nodeRows(subject,options.kinds,[],true,options.scenario,{ids:[...new Set(links.flatMap((link:any)=>[link.from_id,link.to_id]))],limit:1000});frontier=[];
-      for(const link of links.slice(0,500)){
-        const from=possible.find(node=>node.ref.kind===link.from_kind&&node.ref.id===link.from_id),to=possible.find(node=>node.ref.kind===link.to_kind&&node.ref.id===link.to_id);
+      const page=links.slice(0,500);
+      if(!page.length)break;
+      const active=new Set(frontier.map(node=>refKey(node.ref)));
+      const idsInPage=[...new Set(page.flatMap(link=>[link.from_id,link.to_id]))];
+      const kinds=new Set(page.flatMap(link=>link.to_revision===null?[link.from_kind,link.to_kind]:[link.from_kind]));
+      const possible=await nodeRows(subject,options.kinds.filter(kind=>kinds.has(kind)),[],true,options.scenario,{ids:idsInPage,limit:1000},options.kinds);
+      // Project links and owned item documents pin exact revisions. Following
+      // either direction must not substitute a later edit for that proof.
+      const targets: FoundationRef[]=page.flatMap(link=>link.to_revision===null?[]:[
+        {kind:link.to_kind,id:link.to_id,revision:link.to_revision}
+      ]);
+      const pinned=targets.length?await nodeRows(subject,options.kinds,targets,true,options.scenario):[];
+      const current=new Map(possible.map(node=>[JSON.stringify([node.ref.kind,node.ref.id]),node]));
+      const originals=new Map(pinned.map(node=>[refKey(node.ref),node]));
+      // An original source belongs to the item across its revisions.
+      const libraries=frontier.filter(node=>node.ref.kind==='library_item');
+      frontier=[];
+      for(const link of page){
+        const from=(link.from_kind==='library_item' && libraries.find(node=>node.ref.id===link.from_id))
+          || current.get(JSON.stringify([link.from_kind,link.from_id]));
+        const to=link.to_revision===null ? current.get(JSON.stringify([link.to_kind,link.to_id]))
+          : originals.get(refKey({kind:link.to_kind,id:link.to_id,revision:link.to_revision}));
         if(!from||!to)continue;
-        for(const node of [from,to])if(!result.has(`${node.ref.kind}:${node.ref.id}`)){if(result.size>=input.limit){truncated=true;continue;}result.set(`${node.ref.kind}:${node.ref.id}`,node);frontier.push(node);}
-        if(result.has(`${from.ref.kind}:${from.ref.id}`)&&result.has(`${to.ref.kind}:${to.ref.id}`)&&!edges.some(edge=>edge.from.id===from.ref.id&&edge.to.id===to.ref.id&&edge.relation===link.relation))edges.push({from:from.ref,to:to.ref,relation:link.relation});
+        const start=refKey(from.ref),end=refKey(to.ref);
+        if(!active.has(start)&&!active.has(end))continue;
+        for(const node of [from,to])if(!result.has(refKey(node.ref))){
+          if(result.size>=input.limit){truncated=true;continue;}
+          result.set(refKey(node.ref),node);frontier.push(node);
+        }
+        if(result.has(start)&&result.has(end)&&!edges.some(edge=>refKey(edge.from)===start&&refKey(edge.to)===end&&edge.relation===link.relation))
+          edges.push({from:from.ref,to:to.ref,relation:link.relation});
       }
     }
     return {nodes:[...result.values()],edges,as_of:await now(),truncated};
@@ -166,7 +195,8 @@ export function createFoundationStore(database: Database): FoundationStore {
       // One subscription per subject and consumer. Keep this lookup and the
       // journal page in the caller's repeatable-read snapshot.
       const [watch] = (await database.execute(sql`
-        select s.data, coalesce(c.cursor,0)::text acknowledged, ${timestamp('transaction_timestamp()')} as_of
+        select s.data, coalesce(c.cursor,0)::text acknowledged,
+          (select coalesce(max(sequence),0)::text from agent_changes where subject_id=s.subject_id) as watermark, ${timestamp('transaction_timestamp()')} as_of
         from agent_subscriptions s
         left join agent_change_cursors c on c.subject_id=s.subject_id and c.consumer=s.business_key
         where s.subject_id=${subject} and s.business_key=${input.consumer} and s.data->>'state'='active'
@@ -181,21 +211,18 @@ export function createFoundationStore(database: Database): FoundationStore {
         if (!check.visible) throw notFound('Consumer is unavailable');
       }
       const acknowledged=watch.acknowledged,after=input.after??acknowledged;
+      // Check visibility first even for an idle watch. The commit-order
+      // fence and repeatable-read snapshot keep the watermark stable.
+      if(BigInt(after)>=BigInt(watch.watermark))
+        return {items:[],cursor:after,acknowledged_cursor:acknowledged,has_more:false,as_of:watch.as_of};
       const kinds:FoundationRef['kind'][]|undefined=subscription.kinds?.length
         ? subscription.kinds.filter((kind:FoundationRef['kind'])=>options.kinds.includes(kind)) : undefined;
       const kindMatches=kinds?.map(kind=>sql`refs @> ${json([{kind}])}`)??[];
-      // Read the filtered rows and the watermark from one database snapshot.
-      // The commit-order fence ensures that a later commit cannot land behind it.
-      const page: Array<JournalPageRow & {upper?: string}>=kinds
-        ? (await database.execute(sql`
-            select upper.seq::text upper,change.sequence::text,change.event_type,change.refs,${timestamp('change.created_at')} occurred_at
-            from (select coalesce(max(sequence),0) seq from agent_changes where subject_id=${subject}) upper
-            left join lateral (select sequence,event_type,refs,created_at from agent_changes
-              where subject_id=${subject} and sequence>${after}::bigint and
-              (${kindMatches.length?sql.join(kindMatches,sql` or `):sql`false`}) order by sequence limit 501) change on true
-            order by change.sequence`)).rows
-        : (await database.execute(sql`select sequence::text,event_type,refs,${timestamp('created_at')} occurred_at from agent_changes where subject_id=${subject} and sequence>${after}::bigint order by sequence limit 501`)).rows;
-      const changes=page.filter((row): row is JournalChange => row.sequence!==null);
+      const changes: JournalChange[]=(await database.execute(sql`
+        select sequence::text,event_type,refs,${timestamp('created_at')} occurred_at
+        from agent_changes where subject_id=${subject} and sequence>${after}::bigint
+        ${kinds?sql`and (${kindMatches.length?sql.join(kindMatches,sql` or `):sql`false`})`:sql``}
+        order by agent_changes.sequence limit 501`)).rows;
       const scoped = changes.slice(0,500).map(change => ({
         change, permitted: change.refs.filter(ref => options.kinds.includes(ref.kind) &&
           (!subscription.kinds?.length || subscription.kinds.includes(ref.kind)) &&
@@ -232,7 +259,7 @@ export function createFoundationStore(database: Database): FoundationStore {
         if((refs.length||invalidated.length)&&(!interested.length||[...refs,...invalidated].some((ref:FoundationRef)=>interested.some((watch:FoundationRef)=>watch.kind===ref.kind&&watch.id===ref.id))))items.push({sequence:change.sequence,type:change.event_type,refs,invalidated_refs:invalidated,occurred_at:change.occurred_at});
       }
       const hasMore=changes.some((row:any)=>BigInt(row.sequence)>BigInt(cursor));
-      if(kinds&&!hasMore&&page[0]?.upper&&BigInt(page[0].upper)>BigInt(cursor))cursor=page[0].upper;
+      if(kinds&&!hasMore)cursor=watch.watermark;
       return {items,cursor,acknowledged_cursor:acknowledged,has_more:hasMore,as_of:watch.as_of};
     }
     if(name==='agent.export'){
