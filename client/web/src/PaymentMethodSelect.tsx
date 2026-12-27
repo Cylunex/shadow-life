@@ -14,6 +14,11 @@ const labels: Record<(typeof paymentMethodSchema.options)[number], string> = {
   other: "其他",
 };
 
+export function paymentMethodLabel(method:string):string {
+  const parsed=paymentMethodSchema.safeParse(method);
+  return parsed.success?labels[parsed.data]:method;
+}
+
 export function PaymentMethodSelect({value, onChange, emptyLabel = "未说明"}: {
   value: string;
   onChange: (value: string) => void;

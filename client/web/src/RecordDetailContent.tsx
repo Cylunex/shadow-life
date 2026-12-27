@@ -1,4 +1,6 @@
 import { HealthSessionCharts } from "./HealthSessionCharts.js";
+import { paymentResultSchema } from "@shadow/contracts";
+import { PaymentSummary } from "./PaymentCaptures.js";
 import { ConsumptionLinkSummary } from "./ConsumptionLinks.js";
 import { AssetPreview } from "./LibraryPanel.js";
 import { MealDietReviewPanel } from "./MealDietReviewPanel.js";
@@ -23,7 +25,7 @@ function PurchaseOriginal({source,headers}:{source:Record<string,unknown>;header
     {open&&<AssetPreview asset={{id:String(source.asset_version_id)}} title="消费记录原件" headers={headers}/>}</details>;
 }
 
-export function RecordDetailContent({value,selection,headers={}}:{value:Record<string,unknown>;selection:RecordSelection;headers?:HeadersInit}){
+export function RecordDetailContent({value,selection,headers={},capabilities}:{value:Record<string,unknown>;selection:RecordSelection;headers?:HeadersInit;capabilities?:ReadonlySet<string>}){
   const trip=obj(value.trip),fact=obj(value.fact),entry=obj(value.money_entry),item=obj(value.item),zone=String(trip.time_zone??fact.time_zone??value.time_zone??"UTC");
   const relations=recordRelations(value),[date,setDate]=useState<string>(),[allRelations,setAllRelations]=useState(false);
   const visit=selection.domain==="travel"&&selection.kind==="visit"
@@ -32,7 +34,10 @@ export function RecordDetailContent({value,selection,headers={}}:{value:Record<s
   const plans=(Array.isArray(value.day_plans)?value.day_plans:[]) as TravelDayPlan[],travelTrip=trip as unknown as TravelTrip;
   const dates=trip.starts_on?itineraryDates(travelTrip,plans):[],selectedDate=selectedItineraryDate(dates,date??(typeof visit?.occurred_on==="string"?visit.occurred_on:undefined),formatInTimeZone(new Date(),zone).slice(0,10));
   const sourceRevision=selection.domain==="library"&&selection.sourceRevision?(Array.isArray(value.revisions)?value.revisions:[]).map(obj).find(revision=>revision.revision===selection.sourceRevision):undefined;
-  const content=Object.entries(value).filter(([key,content])=>!isMetadata(key)&&!sources.has(key)&&content!==null&&content!==undefined&&!(["payments","meals","day_plans"].includes(key)));
+  const capture=selection.domain==="library"&&selection.kind==="activity_capture";
+  const parsed=capture&&value.id===selection.id?paymentResultSchema.safeParse(value.payment_result):undefined;
+  const payment=parsed?.success?parsed.data:undefined;
+  const content=Object.entries(value).filter(([key,content])=>!isMetadata(key)&&!sources.has(key)&&content!==null&&content!==undefined&&!(["payments","meals","day_plans","payment_result"].includes(key)));
   const basics=Object.fromEntries(content.filter(([,item])=>typeof item!=="object")),sections=content.filter(([,item])=>typeof item==="object");
   return <div className="record-detail-content">
     <header className={`record-hero ${selection.domain} ${String(value.kind??"")}`}><small>{({meals:"饮食记录",money:"消费记录",health:"健康记录",travel:"旅行",library:"资料"})[selection.domain]}</small><h2>{recordTitle(value,selection)}</h2>{entry.amount!==undefined&&<strong>{formatMoneyAmount(entry.amount,entry.currency,entry.source_scale)} {String(entry.currency??"")}</strong>}{fact.value!==undefined&&<strong>{formatHealthReading(fact.value,fact.metric_key??fact.metric)} {String(fact.unit??"")}</strong>}
@@ -45,6 +50,12 @@ export function RecordDetailContent({value,selection,headers={}}:{value:Record<s
     </section>}
     {selection.sourceRevision&&selection.domain==="library"&&<section className="detail-section"><h3>本次查询的来源 · 修订 {selection.sourceRevision}</h3>{sourceRevision?<><p style={{whiteSpace:"pre-wrap"}}>{String(sourceRevision.text??sourceRevision.url??"此修订没有正文")}</p><small>此处为查询时指定的历史正文；下方详情保留当前记录。</small></>:<p>该修订已不可读取，请重新查询。</p>}</section>}
     {(value.kind==="record"||value.kind==="meal")&&<ConsumptionLinkSummary detail={value}/>}
+    {payment?.capture_id===selection.id&&capabilities?.has("money.records")&&
+      <section className="detail-section payment-card">
+        <PaymentSummary card={{result:payment}} capabilities={capabilities} filters={{
+          day:formatInTimeZone(String(value.started_at??""),zone).slice(0,10),reviewOnly:false,
+        }}/>
+      </section>}
     {value.kind==="meal"&&typeof value.meal_id==="string"&&<MealDietReviewPanel key={value.meal_id} mealId={value.meal_id} revision={value.revision} headers={headers}/>}
     {relations.length>0&&<section className="detail-relations"><h3>关联记录</h3><div>{(allRelations?relations:relations.slice(0,6)).map(link=><a key={link.href} href={link.href}><b>{link.title}</b>{link.supporting&&<span>{link.supporting}</span>}<small>查看详情 →</small></a>)}</div>{relations.length>6&&<button type="button" className="text-button" onClick={()=>setAllRelations(!allRelations)}>{allRelations?"收起":`查看全部 ${relations.length} 条关联`}</button>}</section>}
     {Boolean(trip.starts_on)&&<><TravelItinerary trip={travelTrip} plans={plans} date={selectedDate} onDate={setDate}/><a className="detail-workspace-link" href={`?tab=plan&section=travel&trip=${encodeURIComponent(String(trip.id))}`}>打开旅行工作台，调整日程 →</a></>}

@@ -1017,6 +1017,14 @@ html,body {background:#000;}
 .intake-portion-actions { justify-content:flex-start; }
 
 .workspace-date { display:grid; gap:5px; max-width:16rem; margin:10px 0; }
+.payment-cards { display:grid; gap:12px; margin-top:12px; }
+.payment-card { display:grid; gap:8px; overflow-wrap:anywhere; }
+.payment-card[data-review=true] { border-inline-start:4px solid #c6892b; }
+.payment-card :is(h3,p) { margin:0; }
+.payment-card small { color:var(--muted); }
+.payment-card a { width:fit-content; padding-block:6px; }
+.payment-facts { display:flex; flex-wrap:wrap; gap:6px 16px; font-variant-numeric:tabular-nums; }
+.payment-facts:empty { display:none; }
 .health-day-facts:empty { display:none; }
 .daily-health-card .diary-week { max-width:32rem; }
 .daily-health-card .diary-week [aria-pressed="true"] { background:#c8eab5; color:#224c29; }

@@ -10,6 +10,25 @@ export interface KernelDependencies {
   readonly fingerprinter: Fingerprinter;
 }
 
+// Writers and operations.read can acknowledge capture IDs. The money resources,
+// linkage counts and per-source outcomes require both read grants at delivery,
+// including when an earlier client committed the command with wider grants.
+function visibleReceipt(context: RequestContext, result: ExecutionResult): ExecutionResult {
+  if (context.effects.has("library.item.read") && context.effects.has("money.entry.read")) return result;
+  if (result.capability === "life.capture_screenshot") {
+    // Text attached to a screenshot may also have invoked an accounting rule.
+    const resources = result.resources.filter(r => r.type !== "consumption_record" && !r.type.startsWith("money_"));
+    const { payment_results, linked_records, ...actual_values } = result.actual_values;
+    return { ...result, resources, actual_values };
+  }
+  if (result.capability !== "life.ingest_activity" && result.capability !== "life.record_captured_expenses" &&
+      result.capability !== "life.restore_activities") return result;
+  const resources = result.resources.filter(resource => resource.type === "activity_capture");
+  if (!resources.length) throw notFound("Operation was not found or is no longer visible.");
+  const counts = Object.entries(result.actual_values).filter(([key]) => ["inserted", "duplicates", "processed"].includes(key));
+  return { ...result, resources, actual_values: Object.fromEntries(counts), warnings: [] };
+}
+
 export class CommandExecutor {
   constructor(private readonly dependencies: KernelDependencies) {}
 
@@ -31,7 +50,7 @@ export class CommandExecutor {
       const existing = await store.findOperation(context.subjectId, command.command_id);
       if (existing) {
         if (!operationFingerprintMatches(existing,fingerprint,command.capability,command.input,this.dependencies.fingerprinter)) throw conflict("command_id was already used with different facts");
-        return executionResultSchema.parse({ ...existing.result, replayed: true });
+        return visibleReceipt(context, executionResultSchema.parse({ ...existing.result, replayed: true }));
       }
       if(context.agentRun)await store.assertAgentRun(context.subjectId,context.agentRun.runId,context.agentRun.ownerId);
       await store.assertWriteDomains(writeDomains(effects),context.writeEpochs);
@@ -41,7 +60,7 @@ export class CommandExecutor {
       await store.insertOperation({...(context.uploadBatchId?{uploadBatchId:context.uploadBatchId}:{}),...(context.agentRun?{agentRunId:context.agentRun.runId,agentToolCallId:context.agentRun.toolCallId}:{}), actorId: context.actorId, clientId: context.clientId, executionId, subjectId: context.subjectId, commandId: command.command_id, capability: command.capability, fingerprint, result });
       const aggregateId = written.resources[0]!.id;
       if (command.capability !== "health.ingest_raw" || written.actualValues.changed !== false) await store.insertOutbox({ id: this.dependencies.ids.next("event"), subjectId: context.subjectId, eventType: `${command.capability}.committed`, aggregateId, payload: { execution_id: executionId, resources: written.resources, actual_values:written.actualValues } });
-      return result;
+      return visibleReceipt(context, result);
     });
   }
 
@@ -49,10 +68,15 @@ export class CommandExecutor {
     if (!context.effects.has("operations.read")) throw permissionDenied("operations.read");
     const operation = await this.dependencies.unitOfWork.read((store) => store.getOperationByExecutionId(context.subjectId, executionId));
     if (operation === undefined) throw notFound("Operation was not found or is no longer visible.");
-    return operation.result;
+    return visibleReceipt(context, operation.result);
   }
 
-  async findOperationByCommand(context:RequestContext,commandId:string):Promise<ExecutionResult>{if(!context.effects.has("operations.read"))throw permissionDenied("operations.read");const operation=await this.dependencies.unitOfWork.read(store=>store.findOperation(context.subjectId,commandId));if(operation===undefined)throw notFound("Operation was not found or is no longer visible.");return operation.result;}
+  async findOperationByCommand(context: RequestContext, commandId: string): Promise<ExecutionResult> {
+    if (!context.effects.has("operations.read")) throw permissionDenied("operations.read");
+    const operation = await this.dependencies.unitOfWork.read(store => store.findOperation(context.subjectId, commandId));
+    if (operation === undefined) throw notFound("Operation was not found or is no longer visible.");
+    return visibleReceipt(context, operation.result);
+  }
 
   private async recordMeal(context: RequestContext, command: RecordMealCommand,effects:readonly string[]): Promise<ExecutionResult> {
     const fingerprint = this.dependencies.fingerprinter.fingerprint({

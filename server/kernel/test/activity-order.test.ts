@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {inspectActivityOrder,capturedPaymentHasCnyEvidence,mergeOrderObservations} from "../src/activity-order.js";
+import { readFileSync } from "node:fs";
+import {capturedPaymentIdentity,inspectActivityOrder,capturedPaymentHasCnyEvidence,mergeOrderObservations} from "../src/activity-order.js";
 test("automatic payment currency belongs to the actual paid amount and transaction time stays explicit",()=>{
  const result="支付成功\n￥12.50\n交易单号：AUTO-PAYMENT-01\n交易时间：2026-11-05 12:00:00\n完成";
  assert.equal(inspectActivityOrder(result,"wechat",true).payment_time,"2026-11-05 12:00:00");
@@ -111,4 +112,119 @@ test("Alipay signed heading survives reward controls without treating recommenda
  }
  assert.equal(inspectActivityOrder(bill,"wechat").paid_amount,null);
  assert.equal(mergeOrderObservations([inspectActivityOrder(bill+"\n实付金额：28元","alipay")]).conflict,true);
+});
+
+const replay = JSON.parse(readFileSync(new URL("./fixtures/payment-cases.json",import.meta.url),"utf8")).cases as
+  Array<{id:string;platform:string;frames:Array<{text:string;mode:string}>}>;
+for(const {id,platform,frames} of replay)test(`payment evidence ${id}`,()=>{
+ const observations=frames.map(f=>inspectActivityOrder(f.text,platform,f.mode==="auto"));
+ const currency=frames.map(f=>capturedPaymentHasCnyEvidence(f.text,platform,f.mode==="auto"));
+ const merged=mergeOrderObservations(observations);
+ switch(id){
+ case "P1":
+  assert.equal(observations[0]!.paid_amount,null);
+  assert.equal(merged.fields.paid_amount,"38.00");assert.equal(merged.conflict,false);break;
+ case "P2":
+  assert.equal(merged.conflict,true);assert.match(observations[1]!.issues.join(),/方向/);break;
+ case "P3":assert.deepEqual(currency,[false,true,true]);break;
+ case "P4":assert.deepEqual(observations.map(o=>capturedPaymentIdentity(platform,o)),[undefined,"TEST-ALI-002"]);break;
+ case "P5":assert.deepEqual(currency,[true,true]);break;
+ case "P6":assert.equal(merged.fields.payment_method,"bank_card");assert.equal(merged.fields.payment_method_label,"招商银行信用卡(1234)");break;
+ case "P7":assert.equal(merged.fields.refund_amount,"30.00");assert.equal(merged.conflict,false);break;
+ case "P8":assert.equal(merged.fields.paid_amount,"7.00");assert.deepEqual(currency,[true]);break;
+ case "P9":assert.notEqual(merged.status,"paid");assert.equal(observations[0]!.paid_amount,null);break;
+ default:assert.fail(id);
+ }
+});
+
+const success=(fields:string)=>inspectActivityOrder("支付成功\n"+fields+"\n交易单号：WX-A\n支付时间：2026-10-30 12:00:00\n完成","wechat",true);
+test("only a clean standalone total or explicit actual payment supplies the paid amount and currency",()=>{
+ for(const label of ["优惠券","代金券","满减券","抵扣","红包","积分","返现","原价","订单金额","订单总额","可用余额","手续费","配送费"]){
+   const first=success(label+"\n￥6.00");
+   assert.equal(first.paid_amount,null,label);
+   assert.equal(success("￥6.00\n"+label).paid_amount,null,label);
+   assert.equal(success(label+"\n￥6.00\n实付款：38元").paid_amount,"38.00",label);
+ }
+ for(const label of ["实付","实付金额","实付款","实际支付","实际付款","支付金额","付款金额"]){
+   assert.equal(mergeOrderObservations([success(label+"\n￥38.00")]).fields.payment_currency,"CNY",label);
+   assert.equal(capturedPaymentHasCnyEvidence(label+"：38.00\n运费：￥5.00"),false,label);
+ }
+ assert.equal(success("实付：38元\n实付款：￥38.00").paid_amount,"38.00");
+ assert.equal(success("实付金额\n实付款：￥38.00").paid_amount,"38.00");
+ assert.equal(success("实付：未知\n￥6.00").paid_amount,null);
+ assert.equal(inspectActivityOrder("支付成功\n￥7.00\n交易单号\n123456\n商家可扫码退款或查询交易","wechat",true).paid_amount,"7.00");
+ assert.equal(mergeOrderObservations([success("实付：38元\n付款金额：￥6")]).conflict,true);
+ assert.equal(mergeOrderObservations([success("实付款：38元"),success("实付：38\n币种：USD")]).conflict,true);
+ assert.equal(mergeOrderObservations([success("实付款：38元\n商品说明：招商银行信用卡(1234)")]).fields.payment_method,undefined);
+});
+
+test("a payment day does not stand in for the transaction clock and a later clock can complete it",()=>{
+ const early=inspectActivityOrder("支付成功\n实付：38元\n交易单号：WX-A\n支付时间：2026-10-30","wechat",true);
+ assert.equal(early.payment_time,null);
+ const merged=mergeOrderObservations([early,success("实付：38元")]);
+ assert.equal(merged.conflict,false);
+ assert.equal(merged.fields.payment_time,"2026-10-30 12:00:00");
+});
+
+test("a more specific card label fills generic evidence without hiding incompatible cards",()=>{
+ const generic=success("实付款：38元\n付款方式：信用卡");
+ const detail=success("实付款：38元\n付款方式：招商银行信用卡（1234）");
+ for(const pair of [[generic,detail],[detail,generic]]){
+   const merged=mergeOrderObservations(pair);
+   assert.equal(merged.conflict,false);
+   assert.equal(merged.fields.payment_method_label,"招商银行信用卡（1234）");
+ }
+ assert.equal(mergeOrderObservations([detail,success("实付款：38元\n付款方式：招商银行信用卡(9876)")]).conflict,true);
+});
+
+test("direction conflict survives missing and split fields, but payee and merchant controls are not income",()=>{
+ const detail="账单详情\n交易成功\n交易单号：WX-A\n支付时间：2026-10-30 12:00:00";
+ for(const signal of ["+￥9.00","＋9元","+\n￥9.00","收入","收/支：收入","资金方向：收款","收支类型：收入","收入金额：9元",
+     "对方付款","本人收款","已收款","收款成功","付款金额：+9元"]){
+   const source="账单详情\n"+signal+"\n"+detail.slice("账单详情\n".length);
+   const combined=mergeOrderObservations([inspectActivityOrder(source,"wechat"),success("实付：9元")]);
+   assert.equal(combined.conflict,true,signal);
+   assert.equal(combined.fields.direction,"conflict",signal);
+   assert.equal(mergeOrderObservations([inspectActivityOrder(source+"\n实付：9元","wechat")]).conflict,true,signal);
+ }
+ const valid=inspectActivityOrder(detail.replace("账单详情","账单详情\n-￥9.00")+"\n收款方全称：合成商家\n收单机构：合成银行\n商家可扫码退款或查询交易\n发起群收款","wechat");
+ assert.equal(valid.paid_amount,"9.00");
+ assert.equal(mergeOrderObservations([valid]).conflict,false);
+ assert.equal(mergeOrderObservations([inspectActivityOrder(detail.replace("账单详情","账单详情\n-￥9.00\n收入"),"wechat")]).fields.direction,"conflict");
+ assert.equal(inspectActivityOrder("支付成功\n支付宝交易号：ALI-TEST","wechat",true).transaction_id,null);
+ assert.equal(inspectActivityOrder("支付成功\n交易单号\n完成","wechat",true).transaction_id,null);
+ assert.equal(inspectActivityOrder("支付成功\n交易单号\n优惠券","wechat",true).transaction_id,null);
+});
+
+test("refund observations require the original identity, scope and currency, and never combine as cash",()=>{
+ const payment=success("实付：100.00元");
+ const refund=(value:string,id="WX-A")=>inspectActivityOrder("账单详情\n退款成功\n交易单号："+id+"\n"+value,"wechat");
+ const cumulative=refund("累计已退：30元");
+ const single=refund("本次退款金额：10.00元\n退款单号：R1");
+ const progress=inspectActivityOrder("账单详情\n交易成功\n交易单号：WX-A\n实付：100元\n退款单号：R1\n已退金额：10元","wechat");
+ assert.equal(mergeOrderObservations([progress]).fields.direction,"refund");
+ const unbound=mergeOrderObservations([inspectActivityOrder("账单详情\n退款成功\n已退金额：20元","wechat")]);
+ assert.equal(unbound.conflict,false);
+ assert.equal(unbound.fields.refund_amount,undefined);
+ const observed=mergeOrderObservations([payment,cumulative,refund("已退金额：20元")]);
+ assert.equal(observed.fields.refund_amount,"30.00");
+ assert.equal(observed.fields.refund_scope,"cumulative");
+ assert.equal(observed.fields.direction,"expense");
+ assert.equal(observed.conflict,false);
+ assert.equal(mergeOrderObservations([payment,single,single]).conflict,false);
+ assert.equal(mergeOrderObservations([payment,single,single]).fields.refund_amount,"10.00");
+ for(const observations of [
+   [cumulative,refund("累计已退金额：20元\n金额更正")],[cumulative,refund("已退金额：20元","WX-B")],
+   [cumulative,refund("已退金额：20\n币种：USD")],[cumulative,refund("已退金额：20")],
+   [inspectActivityOrder("退款成功\n订单号：WX-A\n已退金额：30元","wechat")],
+   [refund("已退金额：20元\n订单号：ORDER-A"),refund("已退金额：30元\n订单号：ORDER-A","WX-B")],
+   [cumulative,single],[refund("退款金额：12元")],[refund("已退金额：100.01元")],
+   [single,refund("本次退款金额：11元\n退款单号：R1")],
+   [single,refund("本次退款：90.01元\n退款单号：R2")]
+ ]){
+   const merged=mergeOrderObservations([payment,...observations]);
+   assert.equal(merged.conflict,true,JSON.stringify(observations));
+   assert.equal(merged.fields.refund_amount,undefined);
+   assert.equal(merged.fields.refund_scope,"unknown");
+ }
 });

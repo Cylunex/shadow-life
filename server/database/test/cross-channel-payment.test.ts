@@ -25,6 +25,7 @@ test("mail first: a later wallet capture reuses the payment, its meal and both s
   const meal = await f.run("life.record_meal", mealInput);
   await f.run("life.link_meal_consumption", { meal_id: meal.actual_values.meal_id, consumption_record_id: record, evidence: "user_confirmed" });
   const receipt = await f.run("life.ingest_activity", shake("example_first"));
+  assert.equal(JSON.parse(String(receipt.actual_values.payment_results))[0].outcome,"linked");
   assert.equal(receipt.resources.find(r => r.type === "consumption_record")?.id, record);
   assert.equal(receipt.resources.find(r => r.type === "money_entry")?.id, payment.actual_values.money_entry_id);
   const capture = receipt.resources.find(r => r.type === "activity_capture")!.id;
@@ -54,6 +55,7 @@ test("uncertain cards, ambiguous mail and a second wallet identity never silentl
   const f = await reviewFixture(t);
   await f.run("money.record_entry", mail());
   const uncertain = await f.run("life.ingest_activity", shake("example_unknown", "信用卡"));
+  assert.equal(JSON.parse(String(uncertain.actual_values.payment_results))[0].outcome,"conflict");
   assert.ok(!uncertain.resources.some(r => r.type === "money_entry"));
   const batch = uncertain.resources.find(r => r.type === "money_import_batch")!.id;
   assert.ok((await f.queries.moneyImportReview(f.context, batch)).candidates[0]?.issues.includes("possible_existing_payment"));
@@ -68,6 +70,19 @@ test("uncertain cards, ambiguous mail and a second wallet identity never silentl
   await f.run("money.record_entry", other);
   const ambiguous = await f.run("life.ingest_activity", shake("example_ambiguous", undefined, "SYNTHETIC-ORDER-C", "19:18:23"));
   assert.ok(!ambiguous.resources.some(r => r.type === "money_entry"));
+});
+
+test("an absent card can be supplied later without losing the pending mail check",pgOnly,async t=>{
+  const f=await reviewFixture(t);
+  const mailFirst=await f.run("money.record_entry",mail());
+  const weak=shake("missing_method");
+  weak.items[0]!.text=weak.items[0]!.text.replace("付款方式\n招商银行信用卡（1234）\n","").replace("商品说明\n示例面条两份\n","");
+  const initial=await f.run("life.ingest_activity",weak);
+  assert.equal(JSON.parse(String(initial.actual_values.payment_results))[0].outcome,"conflict");
+  const complete=await f.run("life.ingest_activity",shake("later_method"));
+  const [result]=JSON.parse(String(complete.actual_values.payment_results));
+  assert.equal(result.outcome,"linked");assert.equal(result.record_id,mailFirst.actual_values.record_id);
+  assert.equal((await f.pool.query("select * from money_entries")).rowCount,1);
 });
 
 test("distinct cards and seconds stay separate, and payment-like manual notes are not mail", pgOnly, async t => {

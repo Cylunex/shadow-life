@@ -7,7 +7,7 @@ import { travelRecordInputSchema,travelRecordResultSchema } from "./travel-recor
 import { kitchenRecordInputSchema, kitchenRecordResultSchema } from "./schemas.js";
 import { moneyImportRulesInputSchema, moneyImportRulesResultSchema } from "./schemas.js";
 import { captureCompletionWrites,captureCompletionQueries } from "./capture-completion-schemas.js";
-import { activitySourceResultSchema } from "./activity-schemas.js";
+import { activitySourceResultSchema,paymentResultsSchema } from "./activity-schemas.js";
 import { importMoneyFileInputSchema, moneyImportFileInputSchema, moneyImportFileResultSchema } from "./schemas.js";
 import { moneyImportHistoryInputSchema, moneyImportHistoryResultSchema } from "./schemas.js";
 import { captureScreenshotSchema, recordingSegmentSchema, recordingJobSchema, completeRecordingSchema, failRecordingSchema, recordingActionSchema, reviseTranscriptSchema, orderCaptureRuleSchema, activityReviewInputSchema, captureDateSchema, captureWorkspaceResultSchema } from "./capture-suite-schemas.js";
@@ -50,8 +50,20 @@ import { setTripChecklistInputSchema } from "./schemas.js";
 import { moneyImportMonthInputSchema, moneyImportMonthResultSchema } from "./schemas.js";
 import { lifeDayInputSchema, lifeDayResultSchema, lifeMemoriesInputSchema, lifeMemoriesResultSchema } from "./schemas.js";
 
+const captureReceiptSchema=executionResultSchema.extend({
+  actual_values:executionResultSchema.shape.actual_values.describe("可含 payment_results，值为按来源返回的付款结果数组的 JSON 字符串。仅 created 表示本次新增。当前状态请按 capture_id 回查 life.activity_source 的 payment_result。")
+}).refine(receipt=>{
+  const encoded=receipt.actual_values.payment_results;
+  if(encoded===undefined)return true;
+  if(typeof encoded!=="string")return false;
+  const sources=new Set(receipt.resources.filter(r=>r.type==="activity_capture").map(r=>r.id));
+  try{return paymentResultsSchema.parse(JSON.parse(encoded)).every(row=>sources.delete(row.capture_id));}
+  catch{return false;}
+},{message:"Payment results must refer to distinct captures from this receipt"});
+
 function write(name: string, description: string, inputSchema: any, effects: readonly string[]) {
-  return { name, description, inputSchema, commandSchema: z.object({ protocol:z.literal("shadow.command"),capability:z.literal(name),command_id:commandId,input:inputSchema }).strict(), resultSchema: executionResultSchema, possibleEffects: effects, idempotency: "required" as const, statusQuery: "operations.get", resolveEffects: () => effects };
+  const resultSchema=name==="life.ingest_activity"||name==="life.record_captured_expenses"?captureReceiptSchema:executionResultSchema;
+  return { name, description, inputSchema, commandSchema: z.object({ protocol:z.literal("shadow.command"),capability:z.literal(name),command_id:commandId,input:inputSchema }).strict(), resultSchema, possibleEffects: effects, idempotency: "required" as const, statusQuery: "operations.get", resolveEffects: () => effects };
 }
 function contextEffects(value:{object_refs?:readonly {kind:string}[];evidence_refs?:readonly {kind:string}[]}):string[]{const refs=value.object_refs??value.evidence_refs??[],effects=new Set<string>(["agent.run"]);for(const ref of refs){if(ref.kind==="meal"||ref.kind==="purchase")effects.add("life.meal.read");else if(ref.kind==="money_entry")effects.add("money.entry.read");else if(ref.kind==="health_measurement"||ref.kind==="health_workout")effects.add("health.measurement.read");else if(ref.kind==="trip")effects.add("travel.trip.read");else if(ref.kind==="library_item")effects.add("library.item.read");}return[...effects].sort();}
 const reviewDomainEffect={money:"money.entry.read",meals:"life.meal.read",health:"health.measurement.read",items:"life.item.read",library:"library.item.read"} as const;

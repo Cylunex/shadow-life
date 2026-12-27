@@ -17946,6 +17946,103 @@
               "null"
             ]
           },
+          "payment_result": {
+            "type": "object",
+            "properties": {
+              "source_id": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,119}$"
+              },
+              "capture_id": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,119}$"
+              },
+              "platform": {
+                "type": "string"
+              },
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "created",
+                  "linked",
+                  "unrecorded",
+                  "conflict",
+                  "saved"
+                ]
+              },
+              "reason": {
+                "type": "string"
+              },
+              "record_id": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,119}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "record_revision": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "amount": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "record_amount": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "payment_method": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "category": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "refund_observed": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "source_id",
+              "capture_id",
+              "platform",
+              "outcome",
+              "reason",
+              "record_id",
+              "record_revision",
+              "amount",
+              "record_amount",
+              "payment_method",
+              "category",
+              "refund_observed"
+            ],
+            "additionalProperties": false
+          },
           "linked_ledger": {
             "anyOf": [
               {
@@ -18308,6 +18405,103 @@
               "record": {
                 "type": "object",
                 "properties": {
+                  "payment_result": {
+                    "type": "object",
+                    "properties": {
+                      "source_id": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,119}$"
+                      },
+                      "capture_id": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,119}$"
+                      },
+                      "platform": {
+                        "type": "string"
+                      },
+                      "outcome": {
+                        "type": "string",
+                        "enum": [
+                          "created",
+                          "linked",
+                          "unrecorded",
+                          "conflict",
+                          "saved"
+                        ]
+                      },
+                      "reason": {
+                        "type": "string"
+                      },
+                      "record_id": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,119}$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "record_revision": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "amount": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "record_amount": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "payment_method": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "category": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "refund_observed": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "source_id",
+                      "capture_id",
+                      "platform",
+                      "outcome",
+                      "reason",
+                      "record_id",
+                      "record_revision",
+                      "amount",
+                      "record_amount",
+                      "payment_method",
+                      "category",
+                      "refund_observed"
+                    ],
+                    "additionalProperties": false
+                  },
                   "id": {
                     "type": "string",
                     "pattern": "^[a-z][a-z0-9_]{7,127}$"
@@ -18736,12 +18930,210 @@
               "additionalProperties": false
             }
           },
+          "ungrouped_payments": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "source_id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,119}$"
+                },
+                "capture_id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,119}$"
+                },
+                "platform": {
+                  "type": "string"
+                },
+                "outcome": {
+                  "type": "string",
+                  "enum": [
+                    "created",
+                    "linked",
+                    "unrecorded",
+                    "conflict",
+                    "saved"
+                  ]
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "record_id": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,119}$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "record_revision": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "amount": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "record_amount": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "payment_method": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "category": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "refund_observed": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "source_id",
+                "capture_id",
+                "platform",
+                "outcome",
+                "reason",
+                "record_id",
+                "record_revision",
+                "amount",
+                "record_amount",
+                "payment_method",
+                "category",
+                "refund_observed"
+              ],
+              "additionalProperties": false
+            }
+          },
           "orders": {
             "maxItems": 100,
             "type": "array",
             "items": {
               "type": "object",
               "properties": {
+                "payment_result": {
+                  "type": "object",
+                  "properties": {
+                    "source_id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,119}$"
+                    },
+                    "capture_id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,119}$"
+                    },
+                    "platform": {
+                      "type": "string"
+                    },
+                    "outcome": {
+                      "type": "string",
+                      "enum": [
+                        "created",
+                        "linked",
+                        "unrecorded",
+                        "conflict",
+                        "saved"
+                      ]
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "record_id": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,119}$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "record_revision": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "amount": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "record_amount": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "payment_method": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "category": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "refund_observed": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "source_id",
+                    "capture_id",
+                    "platform",
+                    "outcome",
+                    "reason",
+                    "record_id",
+                    "record_revision",
+                    "amount",
+                    "record_amount",
+                    "payment_method",
+                    "category",
+                    "refund_observed"
+                  ],
+                  "additionalProperties": false
+                },
                 "id": {
                   "type": "string",
                   "pattern": "^[a-z][a-z0-9_]{7,127}$"
@@ -20403,7 +20795,8 @@
                 "boolean",
                 "null"
               ]
-            }
+            },
+            "description": "可含 payment_results，值为按来源返回的付款结果数组的 JSON 字符串。仅 created 表示本次新增。当前状态请按 capture_id 回查 life.activity_source 的 payment_result。"
           },
           "warnings": {
             "type": "array",
@@ -20813,7 +21206,8 @@
                 "boolean",
                 "null"
               ]
-            }
+            },
+            "description": "可含 payment_results，值为按来源返回的付款结果数组的 JSON 字符串。仅 created 表示本次新增。当前状态请按 capture_id 回查 life.activity_source 的 payment_result。"
           },
           "warnings": {
             "type": "array",
@@ -20880,6 +21274,179 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
+          "payment_result": {
+            "type": "object",
+            "properties": {
+              "source_id": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,119}$"
+              },
+              "capture_id": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,119}$"
+              },
+              "platform": {
+                "type": "string"
+              },
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "created",
+                  "linked",
+                  "unrecorded",
+                  "conflict",
+                  "saved"
+                ]
+              },
+              "reason": {
+                "type": "string"
+              },
+              "record_id": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,119}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "record_revision": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "amount": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "record_amount": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "payment_method": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "category": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "refund_observed": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "source_id",
+              "capture_id",
+              "platform",
+              "outcome",
+              "reason",
+              "record_id",
+              "record_revision",
+              "amount",
+              "record_amount",
+              "payment_method",
+              "category",
+              "refund_observed"
+            ],
+            "additionalProperties": false
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "expense",
+              "income",
+              "refund",
+              "unknown",
+              "conflict"
+            ]
+          },
+          "payment_method": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "bank_card"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payment_method_label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "payment_currency": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "CNY",
+                  "other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "refund_scope": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "cumulative",
+                  "single",
+                  "unknown"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "refund_currency": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "CNY",
+                  "other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "refund_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "activity_id": {
             "type": "string",
             "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,119}$"

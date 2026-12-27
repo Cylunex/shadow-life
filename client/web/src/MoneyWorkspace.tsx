@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {domainRecordsResultSchema,localDate,moneyImportMonthResultSchema,moneySummarySchema,type DomainRecordSummary,type MoneySummary} from "@shadow/contracts";
 import { RecordBrowser } from "./RecordBrowser.js";
 import { MoneyImportPanel } from "./MoneyImportPanel.js";
+import { PaymentCaptures } from "./PaymentCaptures.js";
 import { ForeignMoneyPanel } from "./ForeignMoneyPanel.js";
 import { formatInTimeZone } from "./travel-time.js";
 import { formatMoneyAmount } from "./money-display.js";
@@ -19,7 +20,10 @@ export function MoneyWorkspace({headers,capabilities,execute,onChanged,selection
   const params=new URLSearchParams(location.search);
   const [query,setQuery]=useState(params.get("q")??""),[search,setSearch]=useState(params.get("q")??""),[error,setError]=useState(""),[loading,setLoading]=useState(false),[reload,setReload]=useState(0);
   const defaultMonth=formatInTimeZone(new Date(),timeZone).slice(0,7);
-  const [tab,setTab]=useState(params.get("money_tab")==="imports"&&capabilities.has("money.import_review")?"imports":params.get("money_tab")==="foreign"&&capabilities.has("money.foreign_entries")?"foreign":"records");
+  const canReadCaptures=capabilities.has("life.capture_workspace");
+  const [tab,setTab]=useState(params.get("money_tab")==="captures"&&canReadCaptures?"captures":
+    params.get("money_tab")==="imports"&&capabilities.has("money.import_review")?"imports":
+    params.get("money_tab")==="foreign"&&capabilities.has("money.foreign_entries")?"foreign":"records");
   const [period,setPeriod]=useState(/^\d{4}-(0[1-9]|1[0-2])$/u.test(params.get("period")??"")?params.get("period")!:defaultMonth);
   const [currency,setCurrency]=useState(/^[A-Z]{3}$/u.test(params.get("money_currency")??"")?params.get("money_currency")!:"");
   const [on,setOn]=useState(localDate.safeParse(params.get("money_on")).success&&params.get("money_on")?.startsWith(period+"-")?params.get("money_on")!:"");
@@ -94,7 +98,7 @@ export function MoneyWorkspace({headers,capabilities,execute,onChanged,selection
   }
   function workspaceHref(record?:DomainRecordSummary){
     const query=new URLSearchParams({tab:"record",section:"money",money_tab:tab,period});
-    for(const key of ["batch","money_currency","money_on","entry_type","category","q"]){
+    for(const key of ["batch","money_currency","money_on","entry_type","category","q","capture_day","capture_review"]){
       const value=new URLSearchParams(location.search).get(key);
       if(value!==null)query.set(key,value);
     }
@@ -153,13 +157,14 @@ export function MoneyWorkspace({headers,capabilities,execute,onChanged,selection
   }
   if(selection){
     return <RecordBrowser timeline={[]} nextCursor={null} selection={selection} capabilities={capabilities} headers={headers} execute={execute}
-      returnTo={{href:workspaceHref(),label:"返回消费与账单"}}
+      returnTo={{href:workspaceHref(),label:tab==="captures"?"返回付款采集":"返回消费与账单"}}
       onChanged={async()=>{setReload(value=>value+1);await onChanged();}}/>;
   }
   return <section className="money-workspace wide">
     <div className="panel-heading"><h2>消费与账单</h2>{capabilities.has("money.record_entry")&&<button onClick={()=>onCapture(on||undefined)}>记一笔</button>}</div>
     <nav className="panel-actions" aria-label="消费与账单分区">
       <button aria-pressed={tab==="records"} onClick={()=>changeTab("records")}>消费明细</button>
+      {canReadCaptures&&<button aria-pressed={tab==="captures"} onClick={()=>changeTab("captures")}>付款采集</button>}
       {canReview&&<button aria-pressed={tab==="imports"} onClick={()=>changeTab("imports")}>账单待处理
         {activeMonth?` · ${activeMonth.totals.unconfirmed} 笔`:""}
       </button>}
@@ -183,6 +188,8 @@ export function MoneyWorkspace({headers,capabilities,execute,onChanged,selection
       {page&&!page.items.length&&<p>没有匹配的正式记录；尚未确认的账单可在「账单待处理」查看。</p>}
       {page?.next_cursor&&<button disabled={loading} onClick={()=>void more()}>{loading?"读取中…":"加载更多消费"}</button>}
     </>}
+    {tab==="captures"&&canReadCaptures&&<PaymentCaptures key={refreshKey} headers={headers}
+      capabilities={capabilities} timeZone={timeZone} initialDay={on}/>}
     {tab==="imports"&&monthError&&<p role="alert">{monthError} <button onClick={reloadMonth}>重试</button></p>}
     {tab==="imports"&&<MoneyImportPanel month={activeMonth} headers={headers} execute={execute} timeZone={timeZone} canStage={capabilities.has("money.stage_import")} canResolve={capabilities.has("money.resolve_import_candidate")} period={period} onPeriod={changePeriod}
       onChanged={()=>{reloadMonth();setReload(value=>value+1);setReceiptVersion(value=>value+1);}}/>}

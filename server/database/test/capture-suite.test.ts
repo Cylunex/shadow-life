@@ -87,6 +87,18 @@ test("screenshot command stores the fixed image and directly observed page text 
  assert.ok(receipt.resources.some(r=>r.type==='library_item'));const source=receipt.resources.find(r=>r.type==='activity_capture')!;const detail=await f.queries.activitySource(f.context,{id:source.id});assert.equal(detail.library_item_id,receipt.actual_values.library_item_id);assert.match(detail.text!,/SCREENSHOT-ONE/);
  await assert.rejects(()=>f.queries.activitySource({...f.context,subjectId:"other_subject"},{id:source.id}));
 });
+test("save-only screenshots do not use background payment rules and can be recorded explicitly",pgOnly,async t=>{
+ const f=await reviewFixture(t),asset=await new AssetService(f.pool).store(f.context.subjectId,"image/png",Buffer.from([137,80,78,71]));
+ await f.run("life.set_order_capture",{app_package:"com.tencent.mm",platform:"wechat",source_account:"default",enabled:true,auto_accounting:true});
+ const receipt=await f.run("life.capture_screenshot",{asset_version_id:asset.asset_version_id,title:"合成付款留存",
+   recognition:"save",captured_at:"2026-10-30T01:00:00Z",time_zone:"Asia/Shanghai",app_package:"com.tencent.mm",
+   text:"交易单号：WX-TEST-ONLY-SAVE\n实付金额：￥21.00\n付款时间：2026-10-30 09:00:00\n支付成功"});
+ const id=receipt.resources.find(r=>r.type==="activity_capture")!.id;
+ assert.equal((await f.pool.query("select * from money_entries")).rowCount,0);
+ assert.equal((await f.queries.activitySource(f.context,{id})).payment_result?.outcome,"saved");
+ await f.run("life.record_captured_expenses",{capture_ids:[id]});
+ assert.equal((await f.pool.query("select * from money_entries")).rowCount,1);
+});
 test("review worker updates only changed material and keeps unchanged revisions stable",pgOnly,async t=>{
  const {materializeCaptureReviews}=await import("../src/capture-review-worker.js");const f=await reviewFixture(t);const capture=await f.run("life.ingest_activity",screen("screen_auto_review","合成工作记录"));
  assert.equal((await materializeCaptureReviews(f.pool)).length,1);assert.equal((await materializeCaptureReviews(f.pool)).length,0);
@@ -243,7 +255,8 @@ test("payment capture provenance survives export and restore without booking and
  const exported:any=await f.queries.captureCompletion(f.context,"life.capture_export",{from_on:"2026-10-30",to_on_exclusive:"2026-10-31",time_zone:"UTC"});
  assert.deepEqual(exported.items[0]!.payment_context,item.payment_context);
  const count=(await f.pool.query("select count(*)::int n from money_entries")).rows[0].n;
- await f.run("life.restore_activities",{archive_id:"payment_backup",items:[item]});
+ const restored=await f.run("life.restore_activities",{archive_id:"payment_backup",items:[item]});
+ assert.equal(restored.actual_values.payment_results,undefined);
  assert.equal((await f.pool.query("select count(*)::int n from money_entries")).rows[0].n,count);
  assert.deepEqual((await f.pool.query("select payment_context from activity_captures where device_id='restore_payment_backup'")).rows[0].payment_context,item.payment_context);
  await f.run("life.delete_activity",{id});assert.equal((await f.pool.query("select payment_context from activity_captures where id=$1",[id])).rows[0].payment_context,null);

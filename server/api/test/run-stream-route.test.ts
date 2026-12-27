@@ -1,6 +1,61 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {createApp} from "../src/app.js";
+import {supportedLifeEffects} from "../src/auth.js";
+
+test("replayed payment receipts and capture tool results respect current read access on every run route",async t=>{
+  const payment={record_id:"record_private",amount:"32.90"};
+  const receipt={capability:"life.ingest_activity",resources:[{type:"activity_capture",id:"capture_one"}],
+    actual_values:{payment_results:JSON.stringify([payment])}};
+  const committed={type:"operation.committed",authority:"executor",subject_id:"subject_owner",
+    command_id:"command_capture",execution_id:"execution_capture",capability:receipt.capability,result:receipt};
+  const returned=(capability:string,result:unknown)=>({type:"tool.result",authority:"host",capability,outcome:"returned",result});
+  const restricted=[
+    committed,
+    returned("operations.find",{...receipt,capability:"life.record_captured_expenses"}),
+    returned("operations.get",{...receipt,capability:"life.restore_activities"}),
+    returned("operations.get",{...receipt,actual_values:{},resources:[{type:"money_entry",id:"money_private"}]}),
+    returned("life.activity_source",{payment_result:payment}),
+    returned("life.activity_order",{payment_result:payment}),
+    returned("life.capture_workspace",{orders:[{payment_result:payment}]}),
+    returned("life.capture_workspace",{orders:[],ungrouped_payments:[payment]}),
+    returned("life.capture_record",{kind:"capture_order",record:{payment_result:payment}}),
+    returned("life.capture_search",{items:[{linked_ledger:payment}]}),
+  ];
+  const run={id:"run_capture",thread_id:"thread_capture",status:"completed",error:null,
+    started_at:"2026-12-07T04:00:00Z",finished_at:"2026-12-07T04:00:01Z",last_sequence:restricted.length+2};
+  const events=[...restricted,
+    {...committed,result:{...receipt,actual_values:{inserted:1,duplicates:0}}},
+    returned("operations.get",{capability:"health.ingest_raw",actual_values:{changed:false}}),
+  ].map((row,i)=>({sequence:i+1,event_type:row.type,created_at:run.finished_at,
+    payload:{...row,id:"event_"+i,run_id:run.id,tool_call_id:"tool_"+i}}));
+  const repository={run:async()=>run,events:async()=>events};
+  const app=createApp({unitOfWork:{pool:{}},developmentAuth:true,agent:{repository}} as unknown as Parameters<typeof createApp>[0]);
+  const headers={authorization:"Bearer dev:subject_owner"};
+  const hidden=new Set<string>();
+  t.mock.method(supportedLifeEffects,"has",(effect:string)=>
+    !hidden.has(effect)&&Set.prototype.has.call(supportedLifeEffects,effect));
+  const request=async (suffix="")=>{
+    const response=await app.request("/api/runs/"+run.id+suffix,{headers});
+    assert.equal(response.status,200);
+    const raw=await response.text();
+    const body=JSON.parse(suffix==="/stream"?raw.split("\n").find(line=>line.startsWith("data: "))!.slice(6):raw);
+    assert.equal(body.next_after,events.length);
+    return (body.events??body.items) as typeof events;
+  };
+  for(const effect of ["money.entry.read","library.item.read"]){
+    hidden.add(effect);
+    for(const suffix of ["","/events","/stream"]){
+      const page=await request(suffix);
+      for(const event of page.slice(0,restricted.length)){
+        assert.deepEqual(event.payload,{type:"event.redacted",id:"event_"+(event.sequence-1),run_id:run.id});
+      }
+      assert.deepEqual(page.slice(restricted.length),events.slice(restricted.length));
+    }
+    hidden.clear();
+    assert.deepEqual(await request(),events);
+  }
+});
 
 test("a run subscription resumes from the committed sequence and is scoped to its owner", async () => {
   const run = {id:"run_fixture",thread_id:"thread_fixture",status:"completed",error:null,

@@ -5,7 +5,7 @@ export function walletCard(texts: readonly string[]): string | undefined {
   for (const text of texts) {
     const lines = text.split(/\r?\n/u).map(line => line.trim()).filter(Boolean);
     for (const [i, line] of lines.entries()) {
-      const label = /^(?:付款方式|支付方式)(?:[:：]\s*(.*))?$/u.exec(line);
+      const label = /^(?:付款方式|支付方式|扣款方式)(?:[:：]\s*(.*))?$/u.exec(line);
       if (!label) continue;
       const method = (label[1] || lines[i + 1] || "").normalize("NFKC").replace(/\s+/gu, "");
       if (!method || method === "信用卡") continue;

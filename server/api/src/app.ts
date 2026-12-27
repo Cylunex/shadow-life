@@ -19,6 +19,43 @@ import { agentCatalogRevision, CommandExecutor, KernelError, QueryService, permi
 import { authMiddleware } from "./auth.js";
 import { installWebSessionRoutes, type WebSessionOptions } from "./web-session.js";
 
+// Stored run events are snapshots. The original operation may have had both
+// capture and ledger access even if the viewer can now only write or read logs.
+function hasPaymentSnapshot(payload:Record<string,unknown>):boolean {
+  if(payload.type!=="operation.committed"&&(payload.type!=="tool.result"||payload.outcome!=="returned"))return false;
+  const object=(value:unknown)=>value&&typeof value==="object"?value as Record<string,unknown>:undefined;
+  const result=object(payload.result);
+  if(!result)return false;
+  const capability=payload.capability==="operations.get"||payload.capability==="operations.find"
+    ?result.capability:payload.capability;
+  const linked=(value:unknown)=>{
+    const row=object(value);
+    return Boolean(row?.payment_result||row?.linked_ledger||row?.consumption_record_id||
+      row?.related_consumption_record_id||row?.record_id||row?.related_record_id);
+  };
+  switch(capability){
+    case "life.ingest_activity":
+    case "life.record_captured_expenses":
+    case "life.restore_activities":
+    case "life.capture_screenshot":{
+      const values=object(result.actual_values);
+      return values?.payment_results!==undefined||values?.linked_records!==undefined||
+        Array.isArray(result.resources)&&result.resources.some(item=>{
+          const type=object(item)?.type;
+          return type==="consumption_record"||typeof type==="string"&&type.startsWith("money_");
+        });
+    }
+    case "life.activity_order":
+    case "life.activity_source":return linked(result);
+    case "life.capture_record":return linked(result.record);
+    case "life.capture_workspace":return Boolean(Array.isArray(result.ungrouped_payments)&&result.ungrouped_payments.length)||
+      Array.isArray(result.orders)&&result.orders.some(linked);
+    case "life.capture_search":
+    case "life.capture_export":return Array.isArray(result.items)&&result.items.some(linked);
+    default:return false;
+  }
+}
+
 // Never echo rejected values or raw Zod messages supplied by a parser.
 export function commandValidationError(error:z.ZodError) {
   const fields = error.issues.map(issue=>issue.path.join("."));
@@ -566,7 +603,9 @@ export function createApp(dependencies: { unitOfWork: PostgresUnitOfWork; execut
     const payload=event.payload as Record<string,unknown>|null;
     if(typeof payload?.capability==="string"){
       const capability=capabilityRegistry[payload.capability as keyof typeof capabilityRegistry];
-      if(!capability||!capabilityVisible(capability,requestContext.effects))return {...event,payload:{id:payload.id,run_id:payload.run_id,type:"event.redacted"}};
+      const canReadPayments=requestContext.effects.has("money.entry.read")&&requestContext.effects.has("library.item.read");
+      if(!capability||!capabilityVisible(capability,requestContext.effects)||!canReadPayments&&hasPaymentSnapshot(payload))
+        return {...event,payload:{id:payload.id,run_id:payload.run_id,type:"event.redacted"}};
     }
     if(payload?.type!=="tool.result"||payload.outcome!=="returned")return event;
     if(typeof payload.capability==="string"&&payload.capability in foundationQueries){

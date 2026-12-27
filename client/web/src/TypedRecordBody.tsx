@@ -7,6 +7,11 @@ const rows=(v:unknown)=>(Array.isArray(v)?v:[]).map(obj);
 const names:Record<string,string>={weight:'体重',body_fat:'体脂率',muscle_mass:'肌肉量',body_water:'体水分',body_water_rate:'体水分比例',bmi:'BMI',fat_mass:'脂肪量',lean_mass:'去脂体重',bone_mass:'骨量',bmr:'基础代谢',heart_rate:'心率',visceral_fat:'内脏脂肪等级',impedance_low:'低频阻抗',impedance_high:'高频阻抗',muscle_rate:'肌肉比例',bone_rate:'骨量比例'};
 export function TypedRecordBody({value,selection}:{value:Record<string,unknown>;selection:RecordSelection}){
  const fact=obj(value.fact),entry=obj(value.money_entry),[selected,setSelected]=useState('');
+ if(selection.domain==='library'&&selection.kind==='activity_capture'){
+  return <section className="detail-section"><h3>采集原文</h3>
+    {typeof value.text==='string'&&value.text?<p className="source-original">{value.text}</p>:<p>没有可见的文字材料。</p>}
+  </section>;
+ }
  const metric=(label:string,v:unknown,unit='')=>v!==null&&v!==undefined&&v!==''?<div className="event-metric" key={label}><small>{label}</small><strong>{String(v)} <em>{unit}</em></strong></div>:null;
  if(selection.domain==='health'){
   const related=rows(fact.related_observations);

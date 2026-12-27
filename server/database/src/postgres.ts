@@ -25,9 +25,10 @@ import { readMorningWindow, writeMorningCheckin } from "./morning-checkin.js";
 import { readRelatedPaymentRecord } from "./payment-capture-group.js";
 import { writeCaptureCompletion,readCaptureCompletion,initializeCaptureClassification } from "./capture-completion.js";
 import { writeCaptureSuite,readCaptureWorkspace } from "./capture-suite.js";
-import { guardBankMail } from "./cross-channel-payment.js";
+import { guardBankMail,lockCaptureOrders } from "./cross-channel-payment.js";
 import { bankMailCard, isBankMail } from "@shadow/kernel";
-import { associateCapturedOrder } from "./capture-orders.js";
+import { associateCapturedOrders } from "./capture-orders.js";
+import { paymentReceipt,readPaymentResults } from "./payment-results.js";
 import { activityActionInputSchema, recordCapturedExpensesInputSchema, ingestActivityInputSchema, activitiesResultSchema } from "@shadow/contracts";
 import { readMoneyImportFile, writeMoneyImportFile } from "./money-file-import.js";
 import { readMoneyImportHistory } from "./money-import-history.js";
@@ -359,11 +360,12 @@ function storeFor(database: Database | Transaction): TransactionStore {
       switch (command.capability) {
         case "life.delete_activity": {
           const input=activityActionInputSchema.parse(command.input);
+          await lockCaptureOrders(database,subjectId);
           const linked=(await database.execute(sql`select a.source_id from activity_captures a join capture_recording_segments r on r.id=a.source_id and r.subject_id=a.subject_id where a.id=${input.id} and a.subject_id=${subjectId} and a.kind='recording' and a.device_id='recording_processor'`)).rows[0];
           if(linked){const result=await storeFor(database).executeDomainWrite({subjectId,command:{protocol:"shadow.command",capability:"life.delete_recording",command_id:command.command_id,input:{segment_id:String(linked.source_id)}},nextId,...(context?{context}:{})});return {resources:[...result.resources,{type:"activity_capture",id:input.id,revision:2}],actualValues:{...result.actualValues,activity_id:input.id,deleted:true}};}
           const removed=(await database.execute(sql`select started_at,ended_at,source_id,device_id from activity_captures where id=${input.id} and subject_id=${subjectId}`)).rows[0];
           if(removed){await database.execute(sql`update capture_screenshot_sources set deleted_at=coalesce(deleted_at,clock_timestamp()) where item_id=${String(removed.source_id)} and subject_id=${subjectId} and ${['screenshot_capture','screenshot_ocr'].includes(String(removed.device_id))}`);await database.execute(sql`update capture_review_revisions h set body='相关来源已删除，历史正文已清理' from capture_reviews r where r.id=h.review_id and r.subject_id=${subjectId} and ${new Date(String(removed.started_at)).toISOString()}::timestamptz<r.to_on_exclusive::timestamp at time zone r.time_zone and ${new Date(String(removed.ended_at)).toISOString()}::timestamptz>=r.from_on::timestamp at time zone r.time_zone`);await database.execute(sql`update capture_reviews set body='来源已删除，请重新生成回顾',source_refs='[]'::jsonb where subject_id=${subjectId} and ${new Date(String(removed.started_at)).toISOString()}::timestamptz<to_on_exclusive::timestamp at time zone time_zone and ${new Date(String(removed.ended_at)).toISOString()}::timestamptz>=from_on::timestamp at time zone time_zone`);await database.execute(sql`update capture_order_sources set fields='{}'::jsonb where capture_id=${input.id}`);}
-          const result=await database.execute(sql`update activity_captures set deleted_at=coalesce(deleted_at,now()),title='',text=null,payment_context=null,app_package=null,latitude=null,longitude=null,accuracy_m=null where subject_id=${subjectId} and id=${input.id} returning id,revision`);
+          const result=await database.execute(sql`update activity_captures set deleted_at=coalesce(deleted_at,now()),title='',text=null,payment_context=null,expense_requested=null,expense_identity_conflict=false,app_package=null,latitude=null,longitude=null,accuracy_m=null where subject_id=${subjectId} and id=${input.id} returning id,revision`);
           if(!result.rows.length)throw conflict("Activity is unavailable");
           return {resources:[{type:"activity_capture",id:input.id,revision:Number(result.rows[0]!.revision)}],actualValues:{activity_id:input.id,deleted:true}};
         }
@@ -378,23 +380,27 @@ function storeFor(database: Database | Transaction): TransactionStore {
         }
         case "life.record_captured_expenses": {
           const input=recordCapturedExpensesInputSchema.parse(command.input),resources:ExecutionResult["resources"]=[];
+          await lockCaptureOrders(database,subjectId);
+          const created=new Set<string>();
           for(const id of [...input.capture_ids].sort()){
             const source=(await database.execute(sql`select id,revision from activity_captures where subject_id=${subjectId} and id=${id} and kind='screen_text' and deleted_at is null`)).rows[0];
             if(!source)throw conflict("采集账单不存在、已删除或不是屏幕账单");
             resources.push({type:"activity_capture",id,revision:Number(source.revision)});
-            const linked=await associateCapturedOrder(database,subjectId,id,context,nextId,async nested=>{
-              if(nested.capability.startsWith("money."))await storeFor(database).assertWriteDomains(["ledger"],context?.writeEpochs);
-              return storeFor(database).executeDomainWrite({subjectId,command:nested,nextId,...(context?{context}:{})});
-            },command.command_id,true);
-            if(linked)resources.push(...linked);
           }
+          const linked=await associateCapturedOrders(database,subjectId,input.capture_ids,context,nextId,async nested=>{
+            if(nested.capability.startsWith("money."))await storeFor(database).assertWriteDomains(["ledger"],context?.writeEpochs);
+            return storeFor(database).executeDomainWrite({subjectId,command:nested,nextId,...(context?{context}:{})});
+          },command.command_id,true,created);
+          resources.push(...linked);
           const unique=[...new Map(resources.map(r=>[`${r.type}:${r.id}`,r])).values()];
-          return {resources:unique,actualValues:{processed:input.capture_ids.length,linked_records:unique.filter(r=>r.type==="consumption_record").length}};
+          return {resources:unique,actualValues:{...await paymentReceipt(database,subjectId,context,input.capture_ids,created),processed:input.capture_ids.length,linked_records:unique.filter(r=>r.type==="consumption_record").length}};
         }
         case "life.ingest_activity": {
           const input=ingestActivityInputSchema.parse(command.input);let inserted=0;const resources:ExecutionResult["resources"]=[];
+          if(input.items.some(item=>item.kind==="screen_text"))await lockCaptureOrders(database,subjectId);
           // Stable order prevents reverse batch order from deadlocking concurrent imports.
-          for(const item of [...input.items].sort((a,b)=>a.source_id.localeCompare(b.source_id))){
+          const ordered=[...input.items].sort((a,b)=>a.source_id.localeCompare(b.source_id));
+          for(const item of ordered){
             const fingerprint=sha256Fingerprinter.fingerprint(item);
             // Android capture can contain NULs. Preserve source identity while storing valid PostgreSQL text.
             const title=item.title.replaceAll("\0","").trim();
@@ -403,11 +409,21 @@ function storeFor(database: Database | Transaction): TransactionStore {
             if(result.rows.length){inserted++;resources.push({type:"activity_capture",id:String(result.rows[0]!.id),revision:1});}
             else {const previous=await database.execute(sql`select id,fingerprint from activity_captures where subject_id=${subjectId} and device_id=${input.device_id} and source_id=${item.source_id}`);if(previous.rows[0]?.fingerprint!==fingerprint)throw conflict("同一活动来源标识对应不同内容，请保留原记录并使用新的来源标识");resources.push({type:"activity_capture",id:String(previous.rows[0]!.id),revision:1});}
           }
-          for(const resource of [...resources]){await initializeCaptureClassification(database,subjectId,resource.id);if(input.device_id.startsWith('restore_'))await database.execute(sql`update activity_captures a set library_item_id=r.library_item_id from capture_restore_assets r where a.id=${resource.id} and r.subject_id=${subjectId} and r.archive_id=${input.device_id.slice(8)} and r.source_id=a.source_id`);const linked=await associateCapturedOrder(database,subjectId,resource.id,input.device_id.startsWith("restore_")&&context?{...context,effects:new Set([...context.effects].filter(effect=>effect!=="money.entry.write"&&effect!=="life.purchase.write"))}:context,nextId,async nested=>{
+          // Lock in stable order, then attribute payment decisions in submission order.
+          const created=new Set<string>();
+          const bySource=new Map(ordered.map((item,i)=>[item.source_id,resources[i]!.id] as const));
+          const captures=input.device_id.startsWith("restore_")?[]:input.items
+            .filter(item=>item.kind==="screen_text").map(item=>bySource.get(item.source_id)!);
+          for(const resource of resources){
+            await initializeCaptureClassification(database,subjectId,resource.id);
+            if(input.device_id.startsWith('restore_'))await database.execute(sql`update activity_captures a set library_item_id=r.library_item_id from capture_restore_assets r where a.id=${resource.id} and r.subject_id=${subjectId} and r.archive_id=${input.device_id.slice(8)} and r.source_id=a.source_id`);
+          }
+          const linked=await associateCapturedOrders(database,subjectId,captures,context,nextId,async nested=>{
             if(nested.capability.startsWith("money."))await storeFor(database).assertWriteDomains(["ledger"],context?.writeEpochs);
             return storeFor(database).executeDomainWrite({subjectId,command:nested,nextId,...(context?{context}:{})});
-          },command.command_id,input.record_expenses===true);if(linked)resources.push(...linked);}
-          return {resources,actualValues:{inserted,duplicates:input.items.length-inserted}};
+          },command.command_id,input.record_expenses===true,created);
+          resources.push(...linked);
+          return {resources,actualValues:{...await paymentReceipt(database,subjectId,context,captures,created),inserted,duplicates:input.items.length-inserted}};
         }
 
         case "money.import_file": return writeMoneyImportFile(database as Database,subjectId,command.input,nextId,(target,capability,input)=>storeFor(target).executeDomainWrite({subjectId,command:{protocol:"shadow.command",capability,command_id:command.command_id,input} as import("@shadow/contracts").UniversalCommandEnvelope,nextId,...(context?{context}:{})}));
@@ -1345,10 +1361,10 @@ function storeFor(database: Database | Transaction): TransactionStore {
     },
     captureRecord(subject,kind,id){return readCaptureRecord(database,subject,kind,id);},
     async captureWorkspace(subjectId,input,canReadMeals){return readCaptureWorkspace(database,subjectId,input,canReadMeals);},
-    async activitySource(subjectId,id){const result=await database.execute(sql`select a.*,coalesce((select shot.order_key from order_screenshot_sources shot where shot.item_id=a.library_item_id and shot.subject_id=a.subject_id),(select o.id from capture_orders o join capture_order_sources s on s.order_id=o.id where o.subject_id=a.subject_id and s.capture_id=a.id order by o.id limit 1)) capture_order_id,(select o.record_id from capture_orders o join capture_order_sources s on s.order_id=o.id where o.subject_id=a.subject_id and s.capture_id=a.id and o.record_id is not null order by o.id limit 1) consumption_record_id,coalesce(c.behavior,'unknown') behavior,coalesce(c.life_domain,'unknown') life_domain,coalesce(c.origin,'unknown') classification_origin,coalesce(c.revision,0) classification_revision,c.project_id,p.title project_title,to_char(started_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') started,to_char(ended_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') ended from activity_captures a left join capture_classifications c on c.capture_id=a.id and c.subject_id=a.subject_id left join life_projects p on p.id=c.project_id and p.subject_id=a.subject_id where a.subject_id=${subjectId} and a.id=${id} and a.deleted_at is null`);const r=result.rows[0];return r?{linked_ledger:r.consumption_record_id?(await database.execute(sql`select cr.id record_id,cr.occurred_on::text,to_jsonb(cr.occurred_at) occurred_at,cr.state,m.payment_method from consumption_records cr left join money_entries m on m.record_id=cr.id where cr.subject_id=${subjectId} and cr.id=${String(r.consumption_record_id)}`)).rows[0]??null:null,capture_order_id:r.capture_order_id??null,related_consumption_record_id:await readRelatedPaymentRecord(database,subjectId,r),consumption_record_id:r.consumption_record_id??null,id:r.id,device_id:r.device_id,source_id:r.source_id,kind:r.kind,started_at:r.started,ended_at:r.ended,time_zone:r.time_zone,title:r.title,library_item_id:r.library_item_id,app_package:r.app_package,text:r.text,latitude:r.latitude,longitude:r.longitude,accuracy_m:r.accuracy_m,behavior:r.behavior,life_domain:r.life_domain,classification_origin:r.classification_origin,classification_revision:Number(r.classification_revision),revision:Number(r.revision),project_id:r.project_id,project_title:r.project_title,protected:r.protected}:undefined;},
+    async activitySource(subjectId,id){const result=await database.execute(sql`select a.*,coalesce((select shot.order_key from order_screenshot_sources shot where shot.item_id=a.library_item_id and shot.subject_id=a.subject_id),(select o.id from capture_orders o join capture_order_sources s on s.order_id=o.id where o.subject_id=a.subject_id and s.capture_id=a.id order by o.id limit 1)) capture_order_id,(select o.record_id from capture_orders o join capture_order_sources s on s.order_id=o.id where o.subject_id=a.subject_id and s.capture_id=a.id and o.record_id is not null order by o.id limit 1) consumption_record_id,coalesce(c.behavior,'unknown') behavior,coalesce(c.life_domain,'unknown') life_domain,coalesce(c.origin,'unknown') classification_origin,coalesce(c.revision,0) classification_revision,c.project_id,p.title project_title,to_char(started_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') started,to_char(ended_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') ended from activity_captures a left join capture_classifications c on c.capture_id=a.id and c.subject_id=a.subject_id left join life_projects p on p.id=c.project_id and p.subject_id=a.subject_id where a.subject_id=${subjectId} and a.id=${id} and a.deleted_at is null`);const r=result.rows[0];return r?{payment_result:(await readPaymentResults(database,subjectId,[id])).get(id),linked_ledger:r.consumption_record_id?(await database.execute(sql`select cr.id record_id,cr.occurred_on::text,to_jsonb(cr.occurred_at) occurred_at,cr.state,m.payment_method from consumption_records cr left join money_entries m on m.record_id=cr.id where cr.subject_id=${subjectId} and cr.id=${String(r.consumption_record_id)}`)).rows[0]??null:null,capture_order_id:r.capture_order_id??null,related_consumption_record_id:await readRelatedPaymentRecord(database,subjectId,r),consumption_record_id:r.consumption_record_id??null,id:r.id,device_id:r.device_id,source_id:r.source_id,kind:r.kind,started_at:r.started,ended_at:r.ended,time_zone:r.time_zone,title:r.title,library_item_id:r.library_item_id,app_package:r.app_package,text:r.text,latitude:r.latitude,longitude:r.longitude,accuracy_m:r.accuracy_m,behavior:r.behavior,life_domain:r.life_domain,classification_origin:r.classification_origin,classification_revision:Number(r.classification_revision),revision:Number(r.revision),project_id:r.project_id,project_title:r.project_title,protected:r.protected}:undefined;},
     async activityMaterial(subjectId,id){const result=await database.execute(sql`select a.id,a.text,a.app_package,a.payment_context,a.started_at,a.time_zone,
       (select o.record_id from capture_orders o join capture_order_sources s on s.order_id=o.id where o.subject_id=a.subject_id and s.capture_id=a.id and o.record_id is not null and not o.conflict order by o.id limit 1) record_id
-      from activity_captures a where a.subject_id=${subjectId} and a.id=${id} and a.deleted_at is null`);const row=result.rows[0];return row?{id:String(row.id),captured_at:new Date(String(row.started_at)).toISOString(),time_zone:String(row.time_zone),record_id:row.record_id?String(row.record_id):null,text:row.text===null?null:String(row.text),app_package:row.app_package===null?null:String(row.app_package),automaticPayment:row.payment_context!==null,...(row.payment_context?{paymentPlatform:String((row.payment_context as {platform:string}).platform)}:{})}:undefined;},
+      from activity_captures a where a.subject_id=${subjectId} and a.id=${id} and a.deleted_at is null`);const row=result.rows[0];return row?{payment_result:(await readPaymentResults(database,subjectId,[id])).get(id),id:String(row.id),captured_at:new Date(String(row.started_at)).toISOString(),time_zone:String(row.time_zone),record_id:row.record_id?String(row.record_id):null,text:row.text===null?null:String(row.text),app_package:row.app_package===null?null:String(row.app_package),automaticPayment:row.payment_context!==null,...(row.payment_context?{paymentPlatform:String((row.payment_context as {platform:string}).platform)}:{})}:undefined;},
     async activities(subjectId,input){
       const result=await database.execute(sql`with bounds as (select ${input.date}::date::timestamp at time zone ${input.time_zone} lo, (${input.date}::date+1)::timestamp at time zone ${input.time_zone} hi), matched as (select a.* from activity_captures a,bounds b where a.subject_id=${subjectId} and a.deleted_at is null and a.started_at<b.hi and (a.ended_at>b.lo or (a.kind='screen_text' and a.started_at>=b.lo))), page as (select * from matched where (${input.before_id??null}::text is null or (started_at,id)<(select started_at,id from matched where id=${input.before_id??null})) order by started_at desc,id desc limit ${input.limit+1}), ranges as (select range_agg(tstzrange(greatest(started_at,b.lo),least(ended_at,b.hi),'[)')) spans from matched,bounds b where kind='app_usage') select (select coalesce(jsonb_agg(jsonb_build_object('id',id,'device_id',device_id,'source_id',source_id,'kind',kind,'started_at',to_char(started_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),'ended_at',to_char(ended_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),'time_zone',time_zone,'title',title,'library_item_id',library_item_id,'app_package',app_package,'text',text,'latitude',latitude,'longitude',longitude,'accuracy_m',accuracy_m) order by started_at desc,id desc),'[]'::jsonb) from page) items,(select count(*)::int from matched) total,(select coalesce(sum(extract(epoch from upper(span)-lower(span))),0)::int from ranges,unnest(spans) span) usage_seconds`);
       const row=result.rows[0]!;const items=row.items as Array<Record<string,unknown>>;const more=items.length>input.limit;const selected=items.slice(0,input.limit);

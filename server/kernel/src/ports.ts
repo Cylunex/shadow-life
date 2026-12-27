@@ -58,7 +58,7 @@ export interface TransactionStore {
   captureRecord?(subject:string,kind:"recording"|"capture_order",id:string):Promise<unknown|undefined>;
   captureWorkspace?(subjectId:string,input:{date:string;time_zone:string;recordings_before_id?:string|undefined},canReadMeals?:boolean):Promise<unknown>;
   activitySource?(subjectId:string,id:string):Promise<unknown>;
-  activityMaterial?(subjectId:string,id:string):Promise<{id:string;text:string|null;app_package?:string|null;captured_at?:string;time_zone?:string;record_id?:string|null;automaticPayment?:boolean;paymentPlatform?:string}|undefined>;
+  activityMaterial?(subjectId:string,id:string):Promise<{id:string;text:string|null;app_package?:string|null;captured_at?:string;time_zone?:string;record_id?:string|null;payment_result?:import("@shadow/contracts").PaymentResult|undefined;automaticPayment?:boolean;paymentPlatform?:string}|undefined>;
   activities?(subjectId:string,input:import("@shadow/contracts").ActivitiesInput):Promise<unknown>;
   healthReleaseHistory(subjectId:string,input:{from:string;to:string;limit:number}):Promise<unknown>;
   morningWindow(subjectId:string, to:string, timeZone:string):Promise<unknown>;

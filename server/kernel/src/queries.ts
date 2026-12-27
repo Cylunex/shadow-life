@@ -548,7 +548,21 @@ export class QueryService {
   }
   async activitySource(context:RequestContext,input:unknown){
     if(!context.effects.has("library.item.read"))throw permissionDenied("library.item.read");const parsed=activityActionInputSchema.parse(input);
-    return this.unitOfWork.read(async store=>{const source=await store.activitySource?.(context.subjectId,parsed.id);if(!source)throw notFound("Activity source");const result=activitySourceResultSchema.parse(source);if(!context.effects.has("money.entry.read")){result.consumption_record_id=null;result.related_consumption_record_id=null;delete result.linked_ledger;}if(!context.effects.has("life.project.read")){result.project_id=null;result.project_title=null;}return result;});
+    return this.readSnapshot(async store=>{
+      const source=await store.activitySource?.(context.subjectId,parsed.id);
+      if(!source)throw notFound("Activity source");
+      const result=activitySourceResultSchema.parse(source);
+      if(!context.effects.has("money.entry.read")){
+        result.consumption_record_id=null;
+        result.related_consumption_record_id=null;
+        delete result.linked_ledger;
+        delete result.payment_result;
+      }else if(result.payment_result){
+        result.consumption_record_id=result.payment_result.record_id;
+      }
+      if(!context.effects.has("life.project.read")){result.project_id=null;result.project_title=null;}
+      return result;
+    });
   }
   async captureRecord(context:RequestContext,input:unknown){
     if(!context.effects.has("library.item.read"))throw permissionDenied("library.item.read");
@@ -557,7 +571,7 @@ export class QueryService {
     if(!row)throw notFound("capture record was not found");
     const value=captureRecordResultSchema.parse({kind:q.kind,record:row});
     if(value.record.id!==q.id)throw notFound("capture record was not found");
-    if(value.kind==="capture_order"&&!context.effects.has("money.entry.read")){value.record.record_id=null;value.record.related_record_id=null;}
+    if(value.kind==="capture_order"&&!context.effects.has("money.entry.read")){value.record.record_id=null;value.record.related_record_id=null;delete value.record.payment_result;}
     return value;
   }
   async captureWorkspace(context:RequestContext,input:unknown){
@@ -566,16 +580,19 @@ export class QueryService {
     return this.readSnapshot(async store=>{
       if(!store.captureWorkspace)throw invalidInput("Capture storage unavailable",[]);
       const result=captureWorkspaceResultSchema.parse(await store.captureWorkspace(context.subjectId,parsed,context.effects.has("life.meal.read")));
-      if(!context.effects.has("money.entry.read"))for(const order of result.orders){order.record_id=null;order.related_record_id=null;}
+      if(!context.effects.has("money.entry.read")){
+        delete result.ungrouped_payments;
+        for(const order of result.orders){order.record_id=null;order.related_record_id=null;delete order.payment_result;}
+      }
       return result;
     });
   }
   async activityOrder(context:RequestContext,input:unknown){
     if(!context.effects.has("library.item.read"))throw permissionDenied("library.item.read");
     const parsed=activityActionInputSchema.parse(input);
-    const material=await this.unitOfWork.read(async store=>store.activityMaterial?.(context.subjectId,parsed.id));
+    const material=await this.readSnapshot(async store=>store.activityMaterial?.(context.subjectId,parsed.id));
     if(!material)throw notFound("Activity is unavailable");
-    return activityOrderResultSchema.parse({activity_id:material.id,captured_at:material.captured_at,time_zone:material.time_zone,...(context.effects.has("money.entry.read")?{consumption_record_id:material.record_id??null}:{}),...inspectActivityOrder(material.text??"",material.paymentPlatform??capturedPaymentPlatform(material.app_package??""),material.automaticPayment===true)});
+    return activityOrderResultSchema.parse({activity_id:material.id,captured_at:material.captured_at,time_zone:material.time_zone,...(context.effects.has("money.entry.read")?{payment_result:material.payment_result,consumption_record_id:material.payment_result?material.payment_result.record_id:material.record_id??null}:{}),...inspectActivityOrder(material.text??"",material.paymentPlatform??capturedPaymentPlatform(material.app_package??""),material.automaticPayment===true)});
   }
   async activities(context:RequestContext,input:unknown){
     if(!context.effects.has("library.item.read"))throw permissionDenied("library.item.read");
