@@ -202,7 +202,16 @@ type Item = {
   paid_amount: string | null;
   unit_price: string | null;
 };
-function itemRows(text: string): Item[] {
+type OrderEvidence = {
+  delivery: Set<string>;
+  methods: Set<string>;
+  packingFees: Set<string | null>;
+  deliveryFees: Set<string | null>;
+};
+const singleValue = (values: Set<string | null>) =>
+  values.size === 1 ? (values.values().next().value ?? null) : null;
+
+function itemRows(text: string, evidence: OrderEvidence): Item[] {
   const rows: Item[] = [];
   let current: Item | undefined;
   let inItems = false;
@@ -212,9 +221,14 @@ function itemRows(text: string): Item[] {
       current = undefined;
       continue;
     }
-    if (!inItems) continue;
     const [label, value] = line.split("：", 2);
     if (!value) continue;
+    if (label === "订单状态") evidence.delivery.add(value);
+    if (label === "支付方式") evidence.methods.add(value);
+    if (label === "打包费" || label === "包装费" || label === "餐盒费")
+      evidence.packingFees.add(amountText(value));
+    if (label === "配送费" || label === "运费") evidence.deliveryFees.add(amountText(value));
+    if (!inItems) continue;
     if (label === "商品名称") {
       current = { name: value, specification: null, quantity: null, paid_amount: null, unit_price: null };
       rows.push(current);
@@ -244,31 +258,34 @@ export function mergeOrderScreenshots(
   supplements: string[] = [],
 ) {
   return mergeTranscripts(
-    parts.map((part) => ({ index: part.index, text: redactOrderScreenshot(part.text) })),
+    parts
+      .map((part) => ({ index: part.index, text: redactOrderScreenshot(part.text) }))
+      .sort((a, b) => a.index - b.index),
     complete,
     supplements,
   );
 }
 
-function mergeTranscripts(
-  parts: Array<{ index: number; text: string }>,
-  complete: boolean,
-  supplements: string[],
-) {
+type Transcript = { index: number | null; text: string };
+
+function mergeTranscripts(parts: Transcript[], complete: boolean, supplements: string[]) {
   const items: Item[] = [];
   const documents: string[] = [];
-  let previousIndex = 0;
+  const evidence: OrderEvidence = {
+    delivery: new Set(),
+    methods: new Set(),
+    packingFees: new Set(),
+    deliveryFees: new Set(),
+  };
+  let previousIndex: number | null = null;
   let previousLength = 0;
-  for (const part of [...parts].sort((a, b) => a.index - b.index)) {
+  for (const part of parts) {
     const transcript = part.text;
     documents.push(transcript);
-    const next = itemRows(transcript);
-    let overlap = part.index === previousIndex + 1 ? Math.min(previousLength, next.length) : 0;
-    while (
-      overlap > 0 &&
-      !next.slice(0, overlap).every((item, i) => sameItem(items[items.length - overlap + i]!, item))
-    )
-      overlap--;
+    const next = itemRows(transcript, evidence);
+    let overlap =
+      previousIndex !== null && part.index === previousIndex + 1 ? Math.min(previousLength, next.length) : 0;
+    while (overlap > 0 && !overlapMatches(items, next, overlap)) overlap--;
     for (let i = 0; i < overlap; i++) {
       const old = items[items.length - overlap + i]!,
         incoming = next[i]!;
@@ -289,23 +306,6 @@ function mergeTranscripts(
   documents.push(...merchantNotes);
   const parsed = inspectLibraryOrder(documents.map((text) => "### 订单与商户\n" + text).join("\n"));
   const { accounting_created, parser_version, status, issues, ...fields } = parsed;
-  const delivery = [
-    ...new Set(documents.flatMap((text) => [...text.matchAll(/^订单状态：(.+)$/gmu)].map((m) => m[1]!))),
-  ];
-  const methods = [
-    ...new Set(documents.flatMap((text) => [...text.matchAll(/^支付方式：(.+)$/gmu)].map((m) => m[1]!))),
-  ];
-  const fee = (labels: string[]) => {
-    const amounts = new Set(
-      documents.flatMap((text) =>
-        text.split("\n").flatMap((line) => {
-          const [label, value] = line.split("：", 2);
-          return label && labels.includes(label) && value ? [amountText(value)] : [];
-        }),
-      ),
-    );
-    return amounts.size === 1 ? [...amounts][0] : null;
-  };
   return {
     fields: {
       ...fields,
@@ -325,20 +325,28 @@ function mergeTranscripts(
         ...(!fields.paid_amount ? ["paid_amount"] : []),
         ...(!items.length ? ["items"] : []),
       ],
-      delivery_status: delivery.length === 1 ? delivery[0] : null,
-      payment_method: methods.length === 1 ? methods[0] : null,
-      packing_fee: fee(["打包费", "包装费", "餐盒费"]),
-      delivery_fee: fee(["配送费", "运费"]),
+      delivery_status: singleValue(evidence.delivery),
+      payment_method: singleValue(evidence.methods),
+      packing_fee: singleValue(evidence.packingFees),
+      delivery_fee: singleValue(evidence.deliveryFees),
       issues,
     },
     status:
       status !== "unknown"
         ? status
-        : delivery.some((v) => /已完成|已送达|已签收|配送完成/u.test(v))
+        : [...evidence.delivery].some((v) => /已完成|已送达|已签收|配送完成/u.test(v))
           ? "completed"
           : status,
-    conflict: issues.some((issue) => /多个|不同值|不一致/u.test(issue)) || methods.length > 1,
+    conflict: issues.some((issue) => /多个|不同值|不一致/u.test(issue)) || evidence.methods.size > 1,
   };
+}
+
+function overlapMatches(items: Item[], next: Item[], overlap: number) {
+  const start = items.length - overlap;
+  for (let i = 0; i < overlap; i++) {
+    if (!sameItem(items[start + i]!, next[i]!)) return false;
+  }
+  return true;
 }
 
 export interface OrderScreenshotPart {
@@ -353,35 +361,58 @@ export interface OrderScreenshotPart {
 // Retain every original. Only one unambiguous transcript per position can
 // contribute items; never bridge missing or disputed pages when deduplicating.
 export function projectOrderScreenshotBatch(parts: OrderScreenshotPart[]) {
-  const counts = new Set(parts.flatMap((p) => (p.count === null ? [] : [p.count])));
-  const expected = counts.size === 1 ? [...counts][0]! : null;
-  const known = expected !== null && parts.every((p) => p.index !== null && p.count === expected);
-  const positions = new Map<number, Set<string>>();
-  const segments = parts.map((part, i) => {
-    const text = part.recognized && part.content ? redactOrderScreenshot(part.content) : "";
-    const index = known ? part.index! : (i + 1) * 2;
-    const texts = positions.get(index) ?? new Set<string>();
-    if (text) texts.add(text);
-    positions.set(index, texts);
+  const counts = new Set<number>();
+  const positions = new Map<number, { received: number; text: string; conflict: boolean }>();
+  const transcripts: Transcript[] = [];
+  // Keep identical retries cheap without retaining their raw text beyond this projection.
+  const redacted = new Map<string, string>();
+  let numbered = true;
+  const segments = parts.map((part) => {
+    if (part.count !== null) counts.add(part.count);
+    if (part.index === null || part.count === null) numbered = false;
+    let text = "";
+    if (part.recognized && part.content) {
+      text = redacted.get(part.content) ?? redactOrderScreenshot(part.content);
+      redacted.set(part.content, text);
+    }
+    if (part.index === null) {
+      if (text) transcripts.push({ index: null, text });
+    } else {
+      const page = positions.get(part.index) ?? { received: 0, text: "", conflict: false };
+      page.received++;
+      if (text && page.text && text !== page.text) page.conflict = true;
+      if (text) page.text = text;
+      positions.set(part.index, page);
+    }
     return { item_id: part.item_id, part: part.index, readable: Boolean(text) };
   });
-  const numbers = Array.from({ length: expected ?? 0 }, (_, i) => i + 1);
-  const transcripts = [...positions].flatMap(([index, texts]) =>
-    texts.size === 1 ? [{ index, text: [...texts][0]! }] : [],
-  );
+  const expected = counts.size === 1 ? [...counts][0]! : null;
+  const aligned = numbered && expected !== null;
+  const missing: number[] = [],
+    unreadable: number[] = [],
+    duplicates: number[] = [],
+    conflicts: number[] = [];
+  for (let n = 1; n <= (expected ?? 0); n++) {
+    if (!positions.has(n)) missing.push(n);
+  }
+  // Inconsistent totals prevent alignment, but never erase a known page number.
+  for (const [index, page] of [...positions].sort(([a], [b]) => a - b)) {
+    if (page.received > 1) duplicates.push(index);
+    if (page.conflict) conflicts.push(index);
+    else if (!page.text) unreadable.push(index);
+    else transcripts.push({ index: aligned ? index : null, text: page.text });
+  }
   const coverage = {
     expected_parts: expected,
     received_parts: parts.length,
     readable_parts: transcripts.length,
-    missing_parts: numbers.filter((n) => !parts.some((p) => p.index === n)),
-    unreadable_parts: numbers.filter(
-      (n) => parts.some((p) => p.index === n) && !segments.some((p) => p.part === n && p.readable),
-    ),
-    duplicate_parts: numbers.filter((n) => parts.filter((p) => p.index === n).length > 1),
-    conflicting_parts: known ? numbers.filter((n) => (positions.get(n)?.size ?? 0) > 1) : [],
+    missing_parts: missing,
+    unreadable_parts: unreadable,
+    duplicate_parts: duplicates,
+    conflicting_parts: conflicts,
     segments,
   };
-  const complete = known && transcripts.length === expected;
+  const complete = aligned && transcripts.length === expected && missing.length === 0;
   const merged = mergeTranscripts(
     transcripts,
     complete,

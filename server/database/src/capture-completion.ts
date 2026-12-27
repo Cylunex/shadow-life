@@ -2,6 +2,7 @@ import { readOrderLedgerLinks } from "./order-screenshots.js";
 import { sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import {
+  type captureExportResultSchema,
   capturePolicySchema,
   setCapturePolicySchema,
   classifyActivitySchema,
@@ -503,6 +504,51 @@ export async function captureRows(
   if (result.rows.length > 50000) throw conflict("窗口超过 50000 项来源，请缩小范围");
   return result.rows;
 }
+type ExportItem = ReturnType<typeof captureExportResultSchema.parse>["items"][number];
+type Attachments = Pick<ExportItem, "originals" | "recording">;
+
+// Resolve only this page, preserving the portable order of image then audio.
+// The source ID is device-scoped: unrelated activities may share a segment ID.
+async function exportAttachments(db: DB, subject: string, page: Record<string, unknown>[]) {
+  const attachments = new Map<string, Attachments>();
+  const ids = page
+    .filter((row) => row.kind === "recording" || row.library_item_id)
+    .map((row) => sql`${row.id}`);
+  if (!ids.length) return attachments;
+  const { rows } = await db.execute<{
+    capture_id: string;
+    id: string | null;
+    started_at: Date | null;
+    ended_at: Date | null;
+    originals: Attachments["originals"];
+  }>(sql`
+    select a.id capture_id, r.id, r.session_id, r.segment_index, r.title, r.started_at, r.ended_at,
+      r.time_zone, r.asset_version_id, r.spans, r.revision, r.audio_expired_at,
+      coalesce(files.originals, '[]'::jsonb) originals
+    from activity_captures a
+    left join capture_recording_segments r on a.kind='recording' and a.device_id='recording_processor'
+      and r.subject_id=a.subject_id and r.id=a.source_id and r.deleted_at is null
+    left join library_items l on l.id=a.library_item_id and l.subject_id=a.subject_id and l.state='active'
+    left join sources s on s.id=l.source_id and s.subject_id=l.subject_id
+    left join lateral (
+      select jsonb_agg(jsonb_build_object('asset_version_id',v.id,'sha256',v.sha256,
+        'media_type',asset.media_type,'bytes',v.byte_size) order by ref.position) originals
+      from (values (1,s.asset_version_id),(2,case when r.audio_expired_at is null then r.asset_version_id end)) ref(position,id)
+      join asset_versions v on v.id=ref.id
+      join assets asset on asset.id=v.asset_id and asset.subject_id=a.subject_id
+    ) files on true
+    where a.subject_id=${subject} and a.deleted_at is null and a.id in (${sql.join(ids, sql`,`)})`);
+  for (const { capture_id, originals, ...row } of rows) {
+    attachments.set(capture_id, {
+      originals,
+      recording: row.id
+        ? JSON.stringify({ ...row, started_at: iso(row.started_at), ended_at: iso(row.ended_at) })
+        : null,
+    });
+  }
+  return attachments;
+}
+
 export async function readCaptureCompletion(
   db: DB,
   subject: string,
@@ -650,45 +696,19 @@ export async function readCaptureCompletion(
       : [],
     "item",
   );
-  const items = [];
-  for (const r of page) {
+  const attachments = name === "life.capture_export" ? await exportAttachments(db, subject, page) : undefined;
+  const items = page.map((r) => {
     const link = r.library_item_id ? links.get(String(r.library_item_id)) : undefined;
-    if (link) r.linked_ledger = link.ledger;
-    const item = mapRow(r);
-    if (name === "life.capture_export") {
-      const recording = (
-        await db.execute(
-          sql`select id,session_id,segment_index,title,started_at,ended_at,time_zone,asset_version_id,spans,revision,audio_expired_at from capture_recording_segments where id=(select source_id from activity_captures where id=${item.id}) and subject_id=${subject} and deleted_at is null`,
-        )
-      ).rows[0];
-      const portable: Record<string, unknown> | null = recording
-        ? { ...recording, started_at: iso(recording.started_at), ended_at: iso(recording.ended_at) }
-        : null;
-      const originals = [];
-      if (item.library_item_id) {
-        const assets = (
-          await db.execute(
-            sql`select v.id asset_version_id,v.sha256,a.media_type,v.byte_size::double precision bytes from library_items l join sources s on s.id=l.source_id and s.subject_id=l.subject_id join asset_versions v on v.id=s.asset_version_id join assets a on a.id=v.asset_id where l.id=${item.library_item_id} and l.subject_id=${subject} and l.state='active'`,
-          )
-        ).rows;
-        originals.push(...assets);
-      }
-      if (portable && !portable.audio_expired_at) {
-        const assets = (
-          await db.execute(
-            sql`select v.id asset_version_id,v.sha256,a.media_type,v.byte_size::double precision bytes from asset_versions v join assets a on a.id=v.asset_id where v.id=${String(portable.asset_version_id)} and a.subject_id=${subject}`,
-          )
-        ).rows;
-        originals.push(...assets);
-      }
-      items.push({
-        ...item,
-        originals,
-        sha256: sha256Fingerprinter.fingerprint(item),
-        recording: portable ? JSON.stringify(portable) : null,
-      });
-    } else items.push(item);
-  }
+    const item = mapRow(link ? { ...r, linked_ledger: link.ledger } : r);
+    if (!attachments) return item;
+    const files = attachments.get(item.id);
+    return {
+      ...item,
+      originals: files?.originals ?? [],
+      sha256: sha256Fingerprinter.fingerprint(item),
+      recording: files?.recording ?? null,
+    };
+  });
   const cursor = rows.rows.length > limit ? String(rows.rows[limit - 1]!.id) : null;
   return name === "life.capture_export"
     ? { schema_version: 1, items, next_before_id: cursor }

@@ -531,6 +531,51 @@ test(
 );
 
 test(
+  "conflicting page totals preserve searchable evidence but exclude disputed order items",
+  pgOnly,
+  async (t) => {
+    const { context, pool, queries, run } = await reviewFixture(t);
+    const assets = new AssetService(pool);
+    for (const [position, name] of [
+      ["1/2", "合成苹果"],
+      ["1/3", "合成橙子"],
+      ["2/3", "合成小米"],
+    ] as const) {
+      const asset = await assets.store(context.subjectId, "image/png", Buffer.from(position + name));
+      await run("life.capture_screenshot", {
+        title: `订单长截图 · 第 ${position} 段`,
+        app_package: "example.shop",
+        batch_id: "order_mismatched_pages",
+        captured_at: "2026-12-27T08:21:00Z",
+        time_zone: "Asia/Shanghai",
+        recognition: "save",
+        text: `### 商品明细\n商品名称：${name}\n数量：1盒`,
+        asset_version_id: asset.asset_version_id,
+      });
+    }
+    const workspace = await queries.captureWorkspace(context, {
+      date: "2026-12-27",
+      time_zone: "Asia/Shanghai",
+    });
+    assert.equal(workspace.orders.length, 1);
+    const order = workspace.orders[0]!;
+    assert.equal(order.conflict, true);
+    const fields = JSON.parse(order.fields);
+    assert.equal(fields.complete, false);
+    assert.deepEqual(fields.coverage.conflicting_parts, [1]);
+    assert.equal(fields.product, "合成小米");
+    assert.equal(fields.items.length, 1);
+    const page = await queries.lifeSearch(context, { q: "合成苹果", view: "events", types: ["library"] });
+    assert.equal(page.items.length, 1);
+    assert.equal(page.items[0]!.capture_order_id, order.id);
+    const detail = await queries.captureRecord(context, { kind: "capture_order", id: order.id });
+    assert.ok(detail.kind === "capture_order");
+    assert.equal(detail.record.source_ids.length, 3);
+    assert.deepEqual(JSON.parse(detail.record.fields), fields);
+  },
+);
+
+test(
   "order screenshots follow explicit purchases across every read without creating payment facts",
   pgOnly,
   async (t) => {

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { captureExportResultSchema } from "@shadow/contracts";
 import { pgOnly, reviewFixture } from "./review-fixture.js";
 import { AssetService } from "../src/asset-service.js";
 import { processPendingRecordings } from "../src/recording-worker.js";
@@ -140,6 +141,78 @@ test(
     );
   },
 );
+test(
+  "export batches originals and only binds a recording to its own processed activity",
+  pgOnly,
+  async (t) => {
+    const f = await reviewFixture(t);
+    const assets = new AssetService(f.pool);
+    const audio = await assets.store(f.context.subjectId, "audio/wav", Buffer.from("synthetic recording"));
+    const image = await assets.store(f.context.subjectId, "image/png", Buffer.from("synthetic screenshot"));
+    const segment_id = "audio_export_collision";
+    await f.run("life.restore_recording", {
+      segment_id,
+      session_id: "recording_export_one",
+      segment_index: 0,
+      title: "合成录音",
+      started_at: "2026-10-30T03:00:00Z",
+      ended_at: "2026-10-30T03:01:00Z",
+      time_zone: "UTC",
+      asset_version_id: audio.asset_version_id,
+      spans: [{ start_ms: 0, end_ms: 1000, text: "转写" }],
+    });
+    await capture(f, [item(segment_id), item("other_capture_source")]);
+    await f.run("life.capture_screenshot", {
+      title: "合成截图",
+      app_package: "example.reader",
+      recognition: "save",
+      text: "合成材料",
+      asset_version_id: image.asset_version_id,
+      captured_at: "2026-10-30T04:00:00Z",
+      time_zone: "UTC",
+    });
+    const read = async () =>
+      captureExportResultSchema.parse(
+        await f.queries.captureCompletion(f.context, "life.capture_export", {
+          from_on: range.date,
+          to_on_exclusive: "2026-10-31",
+          time_zone: range.time_zone,
+        }),
+      ).items;
+    let queries = 0;
+    const count = () => {
+      queries++;
+    };
+    f.pool.on("acquire", count);
+    const rows = await read();
+    f.pool.off("acquire", count);
+    assert.equal(rows.length, 4);
+    for (const row of rows.filter((r) => r.kind === "app_usage")) {
+      assert.equal(row.recording, null);
+      assert.deepEqual(row.originals, []);
+    }
+    assert.ok(queries <= 3, `export needed ${queries} database round trips`);
+    const recorded = rows.find((r) => r.kind === "recording")!;
+    assert.equal(JSON.parse(recorded.recording!).id, segment_id);
+    assert.equal(JSON.parse(recorded.recording!).started_at, "2026-10-30T03:00:00.000Z");
+    assert.deepEqual(
+      recorded.originals.map((row) => row.asset_version_id),
+      [audio.asset_version_id],
+    );
+    const screenshot = rows.find((r) => r.kind === "screen_text")!;
+    assert.deepEqual(
+      screenshot.originals.map((row) => row.asset_version_id),
+      [image.asset_version_id],
+    );
+    await f.pool.query("update capture_recording_segments set audio_expired_at=now() where id=$1", [
+      segment_id,
+    ]);
+    const expired = (await read()).find((r) => r.kind === "recording")!;
+    assert.equal(JSON.parse(expired.recording!).spans[0].text, "转写");
+    assert.deepEqual(expired.originals, []);
+  },
+);
+
 test(
   "restore retains source metadata and classifications but never automatically creates money",
   pgOnly,
