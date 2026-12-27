@@ -15,12 +15,17 @@ const portions = [
   { value: "3", label: "三份", servings: 3, fraction: "1" },
 ];
 const nutrients = [
-  ["energy_kcal", "热量", "kcal"], ["protein_g", "蛋白质", "g"], ["fat_g", "脂肪", "g"],
-  ["carb_g", "碳水", "g"], ["fiber_g", "膳食纤维", "g"], ["sodium_mg", "钠", "mg"],
-  ["calcium_mg", "钙", "mg"], ["iron_mg", "铁", "mg"],
+  ["energy_kcal", "热量", "kcal"],
+  ["protein_g", "蛋白质", "g"],
+  ["fat_g", "脂肪", "g"],
+  ["carb_g", "碳水", "g"],
+  ["fiber_g", "膳食纤维", "g"],
+  ["sodium_mg", "钠", "mg"],
+  ["calcium_mg", "钙", "mg"],
+  ["iron_mg", "铁", "mg"],
 ] as const;
 const energyFormat = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 1 });
-type Selected = { food: CatalogFood; portion: typeof portions[number] };
+type Selected = { food: CatalogFood; portion: (typeof portions)[number] };
 
 function forServings(value: string, servings: number) {
   const [whole, decimal = ""] = value.split(".");
@@ -53,19 +58,28 @@ function intake({ food, portion }: Selected) {
   const evidence = [`食物档案第 ${food.revision} 版`, food.provenance];
   if (base && portion.servings > 1) evidence.unshift(`按档案 ${portion.servings} 份计算原份量`);
   const item = {
-    name: food.name, food_ref_id: food.id, provenance: "reference_snapshot",
+    name: food.name,
+    food_ref_id: food.id,
+    provenance: "reference_snapshot",
     evidence_note: evidence.filter(Boolean).join(" · ").slice(0, 500),
   };
   if (!base) return item;
   return {
-    ...item, ...base, ...knownNutrients(food, portion.servings), consumed_fraction: portion.fraction,
+    ...item,
+    ...base,
+    ...knownNutrients(food, portion.servings),
+    consumed_fraction: portion.fraction,
     ...(["g", "克"].includes(base.unit.toLowerCase()) ? { amount_g: base.quantity } : {}),
   };
 }
 
 type Props = {
-  foods: CatalogFood[]; canRecord: boolean; date: string; timeZone: string;
-  execute: Execute; onRecorded: () => void;
+  foods: CatalogFood[];
+  canRecord: boolean;
+  date: string;
+  timeZone: string;
+  execute: Execute;
+  onRecorded: () => void;
 };
 export function CatalogMeal({ foods, canRecord, date, timeZone, execute, onRecorded }: Props) {
   const [selected, setSelected] = useState<Selected[]>([]);
@@ -81,9 +95,11 @@ export function CatalogMeal({ foods, canRecord, date, timeZone, execute, onRecor
   function toggle(food: CatalogFood) {
     setReceipt("");
     setError("");
-    setSelected(current => current.some(row => row.food.id === food.id)
-      ? current.filter(row => row.food.id !== food.id)
-      : [...current, { food, portion: oneServing }]);
+    setSelected((current) =>
+      current.some((row) => row.food.id === food.id)
+        ? current.filter((row) => row.food.id !== food.id)
+        : [...current, { food, portion: oneServing }],
+    );
   }
 
   async function save(event: FormEvent) {
@@ -92,9 +108,16 @@ export function CatalogMeal({ foods, canRecord, date, timeZone, execute, onRecor
     setPending(true);
     setError("");
     try {
-      await execute("life.record_meal", {
-        occurred_on: date, time_zone: timeZone, meal_type: mealType, items: selected.map(intake),
-      }, "food-catalog:selected-meal");
+      await execute(
+        "life.record_meal",
+        {
+          occurred_on: date,
+          time_zone: timeZone,
+          meal_type: mealType,
+          items: selected.map(intake),
+        },
+        "food-catalog:selected-meal",
+      );
       setReceipt(`已记入 ${date} 的饮食日记，共 ${selected.length} 项食物。`);
       setSelected([]);
       onRecorded();
@@ -105,49 +128,122 @@ export function CatalogMeal({ foods, canRecord, date, timeZone, execute, onRecor
     }
   }
 
-  return <>
-    {canRecord && selected.length > 0 && <form className="catalog-form" aria-label="本餐已选食物" onSubmit={save}>
-      <h3>本餐已选食物</h3>
-      <p>用餐日 {date}</p>
-      {energy.length > 0 && <p>已知热量 {energyFormat.format(energy.reduce((sum, value) => sum + value, 0))} kcal · {energy.length}／{selected.length} 项有依据</p>}
-      <label>餐次<select value={mealType} disabled={pending} onChange={event => setMealType(event.target.value as typeof mealType)}>
-        <option value="breakfast">早餐</option><option value="lunch">午餐</option><option value="dinner">晚餐</option>
-        <option value="snack">加餐</option><option value="other">其他</option>
-      </select></label>
-      <ul className="catalog-list">{selected.map(({ food, portion }) => {
-        const base = serving(food);
-        return <li key={food.id}><b>{food.name}</b>
-          {base ? <label>每份 {base.quantity} {base.unit} · 实际食用
-            <select aria-label={`${food.name}食用份量`} value={portion.value} disabled={pending} onChange={event => {
-              const next = portions.find(option => option.value === event.target.value);
-              if (next) setSelected(current => current.map(row => row.food.id === food.id ? { ...row, portion: next } : row));
-            }}>
-              {portions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-            </select></label> : <small>档案缺少每份用量，本次仅记录食物名称。</small>}
-          <button type="button" className="secondary catalog-add" aria-label={`移除${food.name}`}
-            disabled={pending} onClick={() => toggle(food)}>移除</button>
-        </li>;
-      })}</ul>
-      {error && <p role="alert">{error}</p>}
-      <button disabled={pending}>{pending ? "保存中…" : "保存为一餐"}</button>
-    </form>}
-    {receipt && <p role="status">{receipt}</p>}
-    <ul className="catalog-list">{foods.map(food => {
-      const base = serving(food), values = knownNutrients(food);
-      const added = selected.some(row => row.food.id === food.id);
-      return <li key={food.id}>
-        <details>
-          <summary><b>{food.name}</b> · {base ? `每份 ${base.quantity} ${base.unit}` : "份量未填写"}
-            {food.state === "archived" && " · 已归档"}{values.energy_kcal !== undefined && ` · ${values.energy_kcal} kcal`}</summary>
-          {nutrients.filter(([key]) => values[key] !== undefined).map(([key, label, unit]) =>
-            <div key={key}>{label} {values[key]} {unit}</div>)}
-          {!Object.keys(values).length && <p>尚无营养数据。</p>}
-          <small>{[food.provenance, `档案第 ${food.revision} 版`].filter(Boolean).join(" · ")}</small>
-        </details>
-        {canRecord && food.state === "active" && <button type="button" className="secondary catalog-add"
-          aria-label={`${food.name}加入本餐`} aria-pressed={added} disabled={pending || (!added && selected.length >= 100)}
-          onClick={() => toggle(food)}>{added ? "已选" : "加入本餐"}</button>}
-      </li>;
-    })}</ul>
-  </>;
+  return (
+    <>
+      {canRecord && selected.length > 0 && (
+        <form className="catalog-form" aria-label="本餐已选食物" onSubmit={save}>
+          <h3>本餐已选食物</h3>
+          <p>用餐日 {date}</p>
+          {energy.length > 0 && (
+            <p>
+              已知热量 {energyFormat.format(energy.reduce((sum, value) => sum + value, 0))} kcal ·{" "}
+              {energy.length}／{selected.length} 项有依据
+            </p>
+          )}
+          <label>
+            餐次
+            <select
+              value={mealType}
+              disabled={pending}
+              onChange={(event) => setMealType(event.target.value as typeof mealType)}
+            >
+              <option value="breakfast">早餐</option>
+              <option value="lunch">午餐</option>
+              <option value="dinner">晚餐</option>
+              <option value="snack">加餐</option>
+              <option value="other">其他</option>
+            </select>
+          </label>
+          <ul className="catalog-list">
+            {selected.map(({ food, portion }) => {
+              const base = serving(food);
+              return (
+                <li key={food.id}>
+                  <b>{food.name}</b>
+                  {base ? (
+                    <label>
+                      每份 {base.quantity} {base.unit} · 实际食用
+                      <select
+                        aria-label={`${food.name}食用份量`}
+                        value={portion.value}
+                        disabled={pending}
+                        onChange={(event) => {
+                          const next = portions.find((option) => option.value === event.target.value);
+                          if (next)
+                            setSelected((current) =>
+                              current.map((row) =>
+                                row.food.id === food.id ? { ...row, portion: next } : row,
+                              ),
+                            );
+                        }}
+                      >
+                        {portions.map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : (
+                    <small>档案缺少每份用量，本次仅记录食物名称。</small>
+                  )}
+                  <button
+                    type="button"
+                    className="secondary catalog-add"
+                    aria-label={`移除${food.name}`}
+                    disabled={pending}
+                    onClick={() => toggle(food)}
+                  >
+                    移除
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          {error && <p role="alert">{error}</p>}
+          <button disabled={pending}>{pending ? "保存中…" : "保存为一餐"}</button>
+        </form>
+      )}
+      {receipt && <p role="status">{receipt}</p>}
+      <ul className="catalog-list">
+        {foods.map((food) => {
+          const base = serving(food),
+            values = knownNutrients(food);
+          const added = selected.some((row) => row.food.id === food.id);
+          return (
+            <li key={food.id}>
+              <details>
+                <summary>
+                  <b>{food.name}</b> · {base ? `每份 ${base.quantity} ${base.unit}` : "份量未填写"}
+                  {food.state === "archived" && " · 已归档"}
+                  {values.energy_kcal !== undefined && ` · ${values.energy_kcal} kcal`}
+                </summary>
+                {nutrients
+                  .filter(([key]) => values[key] !== undefined)
+                  .map(([key, label, unit]) => (
+                    <div key={key}>
+                      {label} {values[key]} {unit}
+                    </div>
+                  ))}
+                {!Object.keys(values).length && <p>尚无营养数据。</p>}
+                <small>{[food.provenance, `档案第 ${food.revision} 版`].filter(Boolean).join(" · ")}</small>
+              </details>
+              {canRecord && food.state === "active" && (
+                <button
+                  type="button"
+                  className="secondary catalog-add"
+                  aria-label={`${food.name}加入本餐`}
+                  aria-pressed={added}
+                  disabled={pending || (!added && selected.length >= 100)}
+                  onClick={() => toggle(food)}
+                >
+                  {added ? "已选" : "加入本餐"}
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </>
+  );
 }

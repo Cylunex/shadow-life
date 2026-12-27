@@ -4,12 +4,12 @@ Life 保存个人生活的权威记录、明确意图、持续任务和可核对
 
 ## 已落实的四步
 
-| 步骤 | 实现 | 用户或 Agent 的入口 |
-| --- | --- | --- |
-| 个人意图与任务材料 | 有类型的偏好、限制、目标，适用场景和有效期；一致快照中的事实、计划、库存、设备状态、任务与经验 | `agent.set_intention`、`agent.intentions`、`agent.workspace`；Web 计划 → 目标与助手、Android 计划 → 目标与助手 |
-| 来源与实体关系 | 复用现有图片、Library、订单、Health 接入；统一当前对象引用，字面查询、个人别名、Library 正文匹配与既有关系展开 | `agent.objects`，原有领域详情和认证资产下载 |
-| 跨 Agent 持续任务 | 持久检查点、原命令回执恢复、短期领取租约；按消费者分别确认的变化游标 | `agent.save_task`、`agent.tasks`、`agent.set_subscription`、`agent.changes`、`agent.ack_changes` |
-| 有依据的长期知识 | 区分观察与工作流经验，记录环境、版本、依据、结果和限制；导出及恢复新副本 | `agent.save_learning`、`agent.learning`、`agent.export`、`agent.restore` |
+| 步骤               | 实现                                                                                                           | 用户或 Agent 的入口                                                                                            |
+| ------------------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| 个人意图与任务材料 | 有类型的偏好、限制、目标，适用场景和有效期；一致快照中的事实、计划、库存、设备状态、任务与经验                 | `agent.set_intention`、`agent.intentions`、`agent.workspace`；Web 计划 → 目标与助手、Android 计划 → 目标与助手 |
+| 来源与实体关系     | 复用现有图片、Library、订单、Health 接入；统一当前对象引用，字面查询、个人别名、Library 正文匹配与既有关系展开 | `agent.objects`，原有领域详情和认证资产下载                                                                    |
+| 跨 Agent 持续任务  | 持久检查点、原命令回执恢复、短期领取租约；按消费者分别确认的变化游标                                           | `agent.save_task`、`agent.tasks`、`agent.set_subscription`、`agent.changes`、`agent.ack_changes`               |
+| 有依据的长期知识   | 区分观察与工作流经验，记录环境、版本、依据、结果和限制；导出及恢复新副本                                       | `agent.save_learning`、`agent.learning`、`agent.export`、`agent.restore`                                       |
 
 新接口是既有 `agent.context` 的补充。历史事实查询仍可使用它；需要计划、资源和当前意图的任务优先使用 `agent.workspace`。不复制领域数据，不根据名字相似自动合并对象，不增加模型服务或另一套采集流程。
 
@@ -63,11 +63,11 @@ observation 的结果只能是 observed；workflow_experience 可记录 succeede
 
 调研中的项目用于指导增量设计，未引入其运行时或以论文指标代替 Life 验收。
 
-| 官方参考 | 本批采用的思路 |
-| --- | --- |
-| [LifeOS](https://github.com/danielmiessler/LifeOS) | 个人目标、偏好与当前状态共同服务任务 |
-| [Hindsight](https://github.com/vectorize-io/hindsight) / [论文](https://arxiv.org/abs/2512.12818) | 明确区分业务事实、观察和 Agent 经验，保留依据与适用条件 |
-| [Cognee](https://github.com/topoteretes/cognee) | 规范实体和关系；Life 先展开原有 PostgreSQL 关系，不再建图数据库 |
-| [LongMemory](https://github.com/CaviraOSS/LongMemory) | 跨客户端共同读取；权限和写入来源仍由 Life 服务端决定 |
-| [Khoj](https://github.com/khoj-ai/khoj) | 个人资料与业务记录一起成为可用任务材料 |
-| [长任务工程文章](https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents) / [LongMemEval V2](https://github.com/xiaowu0162/LongMemEval-V2) | 通过持久检查点恢复，并单独评测动态状态、环境和工作流知识 |
+| 官方参考                                                                                                                                                             | 本批采用的思路                                                  |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| [LifeOS](https://github.com/danielmiessler/LifeOS)                                                                                                                   | 个人目标、偏好与当前状态共同服务任务                            |
+| [Hindsight](https://github.com/vectorize-io/hindsight) / [论文](https://arxiv.org/abs/2512.12818)                                                                    | 明确区分业务事实、观察和 Agent 经验，保留依据与适用条件         |
+| [Cognee](https://github.com/topoteretes/cognee)                                                                                                                      | 规范实体和关系；Life 先展开原有 PostgreSQL 关系，不再建图数据库 |
+| [LongMemory](https://github.com/CaviraOSS/LongMemory)                                                                                                                | 跨客户端共同读取；权限和写入来源仍由 Life 服务端决定            |
+| [Khoj](https://github.com/khoj-ai/khoj)                                                                                                                              | 个人资料与业务记录一起成为可用任务材料                          |
+| [长任务工程文章](https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents) / [LongMemEval V2](https://github.com/xiaowu0162/LongMemEval-V2) | 通过持久检查点恢复，并单独评测动态状态、环境和工作流知识        |

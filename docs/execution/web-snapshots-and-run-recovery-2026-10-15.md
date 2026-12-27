@@ -23,15 +23,15 @@
 
 ## 验证结果
 
-| 检查 | 结果 |
-| --- | --- |
-| `pnpm check` | 合同生成、依赖与 Android 边界、全部 TypeScript 项目及包测试通过；未配置测试库的数据库用例由下一项完整执行 |
-| `pnpm test:full:offline` | 351/351 通过，0 跳过；本机新建并自动销毁 PostgreSQL |
-| `pnpm eval:agent:offline` | 19/19 通过，包括 18 类受控检索/来源场景 |
-| `pnpm test:foundation:offline` | 11/11 通过，包括实际 MCP 路径与任务租约恢复 |
-| `pnpm --filter @shadow/web build` | 通过；保留既有主包超过 500 kB 的构建提示 |
-| `pnpm test:web:offline` | 桌面 1440×1000、窄屏 390×844 的实际浏览器流程通过；0 页面异常、0 外部资源请求 |
-| Android `:app:compileDebugKotlin :app:testDebugUnitTest --offline` | 任务通过，复用构建与单测缓存；未打包 APK |
+| 检查                                                               | 结果                                                                                                      |
+| ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
+| `pnpm check`                                                       | 合同生成、依赖与 Android 边界、全部 TypeScript 项目及包测试通过；未配置测试库的数据库用例由下一项完整执行 |
+| `pnpm test:full:offline`                                           | 351/351 通过，0 跳过；本机新建并自动销毁 PostgreSQL                                                       |
+| `pnpm eval:agent:offline`                                          | 19/19 通过，包括 18 类受控检索/来源场景                                                                   |
+| `pnpm test:foundation:offline`                                     | 11/11 通过，包括实际 MCP 路径与任务租约恢复                                                               |
+| `pnpm --filter @shadow/web build`                                  | 通过；保留既有主包超过 500 kB 的构建提示                                                                  |
+| `pnpm test:web:offline`                                            | 桌面 1440×1000、窄屏 390×844 的实际浏览器流程通过；0 页面异常、0 外部资源请求                             |
+| Android `:app:compileDebugKotlin :app:testDebugUnitTest --offline` | 任务通过，复用构建与单测缓存；未打包 APK                                                                  |
 
 浏览器测试由仓库脚本 `scripts/test-web-snapshots-offline.mjs` 提供，显式选择本机测试 Chrome，使用真实
 API / Executor、合成资料与受控 Runtime。验证了：捕获提交后丢弃回包再继续只有一个业务捕获；

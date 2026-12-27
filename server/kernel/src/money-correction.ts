@@ -14,12 +14,20 @@ export function moneyCorrectionPatch(input: Correction, currentOccurredAt: strin
     category: clear.has("category") ? null : input.category,
     counterparty: clear.has("counterparty") ? null : input.counterparty,
     payment_method: clear.has("payment_method") ? null : input.payment_method,
-    note: clear.has("note") ? null : input.note
+    note: clear.has("note") ? null : input.note,
   };
   const occurredAt = patch.occurred_at === undefined ? currentOccurredAt : patch.occurred_at;
-  if (!correctMoneyEntryInputSchema.safeParse({ ...input, occurred_at: occurredAt ?? undefined,
-    clear_fields: input.clear_fields?.filter(field => field !== "occurred_at") }).success) {
-    throw invalidInput("Retained occurred_at does not fall on occurred_on in time_zone; supply a matching occurred_at or explicitly clear it with clear_fields.", ["occurred_at"]);
+  if (
+    !correctMoneyEntryInputSchema.safeParse({
+      ...input,
+      occurred_at: occurredAt ?? undefined,
+      clear_fields: input.clear_fields?.filter((field) => field !== "occurred_at"),
+    }).success
+  ) {
+    throw invalidInput(
+      "Retained occurred_at does not fall on occurred_on in time_zone; supply a matching occurred_at or explicitly clear it with clear_fields.",
+      ["occurred_at"],
+    );
   }
   return patch;
 }

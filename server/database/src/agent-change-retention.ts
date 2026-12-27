@@ -2,8 +2,10 @@ import type { Pool } from "pg";
 
 /** Prune old, acknowledged journal projections. Keep each subject's high watermark. */
 export async function maintainAgentChanges(pool: Pool, limit = 500): Promise<number> {
-  if (!Number.isInteger(limit) || limit < 1 || limit > 5_000) throw new RangeError("Agent change retention limit must be 1–5000");
-  const result = await pool.query(`
+  if (!Number.isInteger(limit) || limit < 1 || limit > 5_000)
+    throw new RangeError("Agent change retention limit must be 1–5000");
+  const result = await pool.query(
+    `
     with locked as materialized (
       select pg_try_advisory_xact_lock(hashtextextended('agent-change-retention', 9)) acquired
     ), acknowledged as materialized (
@@ -27,6 +29,8 @@ export async function maintainAgentChanges(pool: Pool, limit = 500): Promise<num
     )
     delete from agent_changes change using candidates
     where change.sequence = candidates.sequence
-  `, [limit]);
+  `,
+    [limit],
+  );
   return result.rowCount ?? 0;
 }

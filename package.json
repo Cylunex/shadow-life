@@ -12,7 +12,11 @@
     "dev": "pnpm --parallel --filter @shadow/api --filter @shadow/web dev",
     "db:migrate": "node --import tsx server/database/src/migrate.ts",
     "build": "pnpm -r --if-present build",
-    "check": "pnpm check:contracts && pnpm check:boundaries && pnpm -r --if-present typecheck && pnpm -r --if-present test",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "format:python": "uvx ruff@0.17.8 format server/database",
+    "format:python:check": "uvx ruff@0.17.8 format --check server/database",
+    "check": "pnpm format:check && pnpm check:contracts && pnpm check:boundaries && pnpm -r --if-present typecheck && pnpm -r --if-present test",
     "check:contracts": "pnpm --filter @shadow/contracts check-generated",
     "check:boundaries": "node scripts/check-boundaries.mjs",
     "test:journey": "node scripts/test-journey.mjs",
@@ -53,6 +57,7 @@
   "devDependencies": {
     "@types/node": "^24.10.0",
     "playwright": "1.62.1",
+    "prettier": "3.9.6",
     "tsx": "^4.20.6",
     "typescript": "^5.9.3"
   }

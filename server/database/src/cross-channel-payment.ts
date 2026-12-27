@@ -31,9 +31,20 @@ export async function guardBankMail(db: DB, subject: string, payment: Payment, c
   }
 }
 
-export async function findBankPayment(db: DB, subject: string, payment: Payment, clock: string, texts: string[]) {
+export async function findBankPayment(
+  db: DB,
+  subject: string,
+  payment: Payment,
+  clock: string,
+  texts: string[],
+) {
   const matches = await db.execute<{
-    record_id: string; kind: string; external_id: string | null; original_text: string | null; note: string | null; claimed: boolean;
+    record_id: string;
+    kind: string;
+    external_id: string | null;
+    original_text: string | null;
+    note: string | null;
+    claimed: boolean;
   }>(sql`
     select m.record_id,s.kind,s.external_id,s.original_text,m.note,
       exists(select 1 from capture_orders o where o.subject_id=m.subject_id and o.record_id=m.record_id) claimed
@@ -41,7 +52,13 @@ export async function findBankPayment(db: DB, subject: string, payment: Payment,
     join sources s on s.id=m.source_id and s.subject_id=m.subject_id
     where ${sameExpense(subject, payment)} and s.kind='import'
     order by r.id for update of r,m`);
-  return matchBankPayment(clock, walletCard(texts), matches.rows.filter(isBankMail).map(row => ({
-    record_id: row.record_id, card: bankMailCard(row.original_text, row.note), claimed: row.claimed
-  })));
+  return matchBankPayment(
+    clock,
+    walletCard(texts),
+    matches.rows.filter(isBankMail).map((row) => ({
+      record_id: row.record_id,
+      card: bankMailCard(row.original_text, row.note),
+      claimed: row.claimed,
+    })),
+  );
 }

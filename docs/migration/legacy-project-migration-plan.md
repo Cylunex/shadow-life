@@ -4,12 +4,12 @@ Shadow Life must import old data as a one-time, independently verified operation
 
 ## Current readiness
 
-| Source | Catalog location | Native destination | Current gate |
-|---|---|---|---|
-| Shadow Health | `health` plus audited `public` | raw health revisions, typed projections, meals, plans and searchable historical records | Snapshot path is ready; production table-to-bundle mapper and real-data reconciliation are still required |
-| Shadow Ledger | `public` | consumption facts, money/refunds, purchases, plans and searchable historical records | Snapshot path is ready; production table-to-bundle mapper and real-data reconciliation are still required |
-| Shadow Travel | `public` | trips, maps, places, visits, routes, media references and portable history | Catalog can be snapshotted, but the current importer has no native Travel target writer; do not cut over Travel yet |
-| Shadow Archive | `public` | revisioned Library items, protected assets, tags, annotations and relations | Catalog can be snapshotted; the current `archive` target preserves basic searchable content only, so rich relations/assets need a mapper before cutover |
+| Source         | Catalog location               | Native destination                                                                      | Current gate                                                                                                                                            |
+| -------------- | ------------------------------ | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Shadow Health  | `health` plus audited `public` | raw health revisions, typed projections, meals, plans and searchable historical records | Snapshot path is ready; production table-to-bundle mapper and real-data reconciliation are still required                                               |
+| Shadow Ledger  | `public`                       | consumption facts, money/refunds, purchases, plans and searchable historical records    | Snapshot path is ready; production table-to-bundle mapper and real-data reconciliation are still required                                               |
+| Shadow Travel  | `public`                       | trips, maps, places, visits, routes, media references and portable history              | Catalog can be snapshotted, but the current importer has no native Travel target writer; do not cut over Travel yet                                     |
+| Shadow Archive | `public`                       | revisioned Library items, protected assets, tags, annotations and relations             | Catalog can be snapshotted; the current `archive` target preserves basic searchable content only, so rich relations/assets need a mapper before cutover |
 
 The importer currently writes `money_entry`, `meal`, `health_raw` and basic `archive` targets. That is enough to exercise safety, idempotency, replay and reconciliation, but it is not a complete production mapper for all four old projects. A successful synthetic fixture must never be presented as proof that real legacy data is ready.
 

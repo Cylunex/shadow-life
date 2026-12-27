@@ -42,16 +42,19 @@ replenishment)` 唯一键写入现有通知表。重复运行不会重复提醒�
      "expected_revision": 1,
      "detail_state": "supplemented",
      "folded_item_ids": ["REPLACE_FOLDED_PURCHASE_ITEM_ID"],
-     "changes": [{
-       "action": "append",
-       "item": {"raw_name": "西麦即食燕麦片，共1854g，3袋", "quantity": "1854", "unit": "g"}
-     }],
+     "changes": [
+       {
+         "action": "append",
+         "item": { "raw_name": "西麦即食燕麦片，共1854g，3袋", "quantity": "1854", "unit": "g" }
+       }
+     ],
      "reason": "订单来源将多件商品折叠为首件摘要；按用户确认补录燕麦总规格"
    }
    ```
 
    示例中的版本 `1` 必须替换成读取值。保存返回的 `changed_item_id` 是燕麦商品行 ID。若版本
    冲突，重新读取后人工核对，不重复提交新订单。
+
 3. 用 `money.planning` 读取 `plan_d52190ce250045c08a459961ee06a053` 的当前完整字段与版本，
    再用 `money.set_use_cycle` 更新；除下面字段外保留读取值：
 
@@ -78,6 +81,7 @@ replenishment)` 唯一键写入现有通知表。重复运行不会重复提醒�
    90g 是按 45g/日取两天余量的默认阈值，可按用户偏好修改。只有后续有效摄入项的名称精确为
    “西麦燕麦”（Unicode/空白规范化后）才会扣减；需要别名时应显式更新 `match_value` 或使用稳定
    `food_ref_id`。
+
 4. 补货完成后再次读取最新版本，并将同一周期完整更新为 `state=replenished`、
    `ended_on=实际完成日期`。下一袋另建周期。
 

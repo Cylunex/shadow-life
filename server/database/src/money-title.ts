@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 
 // Purchase details are a separate read permission. All money list projections share this expression.
-export function moneyTitle(includePurchase:boolean){
+export function moneyTitle(includePurchase: boolean) {
   return sql`coalesce(
     case when ${includePurchase} then (select nullif(string_agg(item.raw_name,'、' order by item.position,item.id),'') from purchases purchase join purchase_items item on item.purchase_id=purchase.id where purchase.record_id=entry.record_id and purchase.subject_id=entry.subject_id and item.detail_role<>'folded_summary') end,
     case when ${includePurchase} then (select nullif(string_agg(item.raw_name,'、' order by item.position,item.id),'') from purchases purchase join purchase_items item on item.purchase_id=purchase.id where purchase.record_id=entry.record_id and purchase.subject_id=entry.subject_id) end,

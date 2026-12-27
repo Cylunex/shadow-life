@@ -17,14 +17,14 @@
 `builtin-html-v1` 使用既有 `text_extract` 任务和领取、租约、attempt、完成、失败、重试命令。
 同步解析放在可终止的 Node Worker 中；超时会终止 Worker，而不是只让调用方停止等待。
 
-| 边界 | 首批限制 |
-| --- | --- |
-| HTML 输入 | 10 MiB；API 原件上传上限仍为 20 MiB |
-| 编码 | 严格 UTF-8；非法字节或其他 meta 编码声明失败 |
-| DOM | 构建最多 50,000 节点；解析后最多 256 层 |
-| 正文 | 最多 100,000 UTF-16 字符，超过时保留截断说明 |
-| 时间与内存 | 5 秒；Worker old generation 128 MiB、young generation 16 MiB |
-| 输出 | 纯文本派生、最多 500 个既有片段；本处理器每片段最多 4,000 字符 |
+| 边界       | 首批限制                                                       |
+| ---------- | -------------------------------------------------------------- |
+| HTML 输入  | 10 MiB；API 原件上传上限仍为 20 MiB                            |
+| 编码       | 严格 UTF-8；非法字节或其他 meta 编码声明失败                   |
+| DOM        | 构建最多 50,000 节点；解析后最多 256 层                        |
+| 正文       | 最多 100,000 UTF-16 字符，超过时保留截断说明                   |
+| 时间与内存 | 5 秒；Worker old generation 128 MiB、young generation 16 MiB   |
+| 输出       | 纯文本派生、最多 500 个既有片段；本处理器每片段最多 4,000 字符 |
 
 评估 [Readability](https://github.com/mozilla/readability) 后，首批选择小型
 [parse5](https://parse5.js.org/) HTML 树解析器，避免引入浏览器 DOM 与资源加载机制。优先提取第一个可见

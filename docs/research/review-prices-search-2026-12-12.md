@@ -4,13 +4,13 @@
 
 ## 项目参考和使用入口
 
-| 操作 | 参考 | Life 的实现 |
-| --- | --- | --- |
-| 定期回顾生活 | [ediurnum](https://github.com/ZZELAV/ediurnum#readme)提供周、月回顾，[Diurnal](https://github.com/zodac/diurnal#readme)按周和月观察记录变化。 | 在「计划 → 生活复盘」按领域和日期找历史复盘。可选今天、近七天、本周、上周、本月、上月，或手填 1 至 366 天。相同区间、时区和领域已生成时，直接打开原快照。 |
-| 与上一期或更正前对照 | [Matomo 的时间范围对照](https://matomo.org/faq/reporting-tools/compare-date-ranges/)区分本期与上一期。 | 完整自然月对照前一个自然月，其他区间对照紧邻的等长区间。缺少上一期且时区相同时可以预填。重算后可按修订号核对之前的指标和来源。 |
-| 按实际数量比价 | [PriceWitness](https://github.com/KanadeK/pricewitness#readme)强调单价可追溯，[Grocery Gauge](https://github.com/kauthamd/grocery-gauge#readme)整理历史单价与最低价。 | 按「查找功能 → 我的常购价」输入部分名称，选「比较同款」。有原单的商品也能从购买详情进入。最近和最低单价可直接打开原单。 |
-| 判断本次价格是否高于以往 | [Receipt Radar](https://github.com/andrecedik/receipt-radar#readme)对照既往实付价格中位数。 | Life 按同款商品跨门店对照。价格口径、原币种、标准单位必须相同。展示样本量与差额，保留各自门店和日期。 |
-| 查找记录和功能 | [cmdk](https://github.com/pacocoursey/cmdk#readme)提供键盘打开的命令菜单，[Joplin](https://joplinapp.org/help/apps/search/)支持短语与过滤条件，[Meilisearch](https://www.meilisearch.com/docs/reference/api/search/search-with-post)围绕匹配词截取摘要。 | 在主页面按 ⌘K 或 Ctrl+K 打开查找。可叠加日期和领域筛选，结果中标出命中内容。关键词按字面匹配，支持查找百分号、下划线和反斜杠。 |
+| 操作                     | 参考                                                                                                                                                                                                                                                     | Life 的实现                                                                                                                                               |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 定期回顾生活             | [ediurnum](https://github.com/ZZELAV/ediurnum#readme)提供周、月回顾，[Diurnal](https://github.com/zodac/diurnal#readme)按周和月观察记录变化。                                                                                                            | 在「计划 → 生活复盘」按领域和日期找历史复盘。可选今天、近七天、本周、上周、本月、上月，或手填 1 至 366 天。相同区间、时区和领域已生成时，直接打开原快照。 |
+| 与上一期或更正前对照     | [Matomo 的时间范围对照](https://matomo.org/faq/reporting-tools/compare-date-ranges/)区分本期与上一期。                                                                                                                                                   | 完整自然月对照前一个自然月，其他区间对照紧邻的等长区间。缺少上一期且时区相同时可以预填。重算后可按修订号核对之前的指标和来源。                            |
+| 按实际数量比价           | [PriceWitness](https://github.com/KanadeK/pricewitness#readme)强调单价可追溯，[Grocery Gauge](https://github.com/kauthamd/grocery-gauge#readme)整理历史单价与最低价。                                                                                    | 按「查找功能 → 我的常购价」输入部分名称，选「比较同款」。有原单的商品也能从购买详情进入。最近和最低单价可直接打开原单。                                   |
+| 判断本次价格是否高于以往 | [Receipt Radar](https://github.com/andrecedik/receipt-radar#readme)对照既往实付价格中位数。                                                                                                                                                              | Life 按同款商品跨门店对照。价格口径、原币种、标准单位必须相同。展示样本量与差额，保留各自门店和日期。                                                     |
+| 查找记录和功能           | [cmdk](https://github.com/pacocoursey/cmdk#readme)提供键盘打开的命令菜单，[Joplin](https://joplinapp.org/help/apps/search/)支持短语与过滤条件，[Meilisearch](https://www.meilisearch.com/docs/reference/api/search/search-with-post)围绕匹配词截取摘要。 | 在主页面按 ⌘K 或 Ctrl+K 打开查找。可叠加日期和领域筛选，结果中标出命中内容。关键词按字面匹配，支持查找百分号、下划线和反斜杠。                            |
 
 ## 复盘的统计范围
 
@@ -30,11 +30,11 @@
 
 ## CLI 与接口
 
-| 能力 | 参数与结果 |
-| --- | --- |
-| `life.reviews` | `domain` 筛选包含该领域的快照，`on` 筛选覆盖该日期的快照。精确匹配用 `from_on`、`to_on`、`time_zone`、`domains`。有 `next_offset` 时把它传给下一页的 `offset`。用 `id` 加 `revision` 读取指定修订。 |
-| `life.purchase_prices` | `query` 匹配商品名或原单名称。指定 `product` 且未同时指定 `query`、`item_id` 时，返回 `comparisons`。分页仍使用 `before_on` 和 `before_id`。全局 `coverage` 与当前商品的样本量分开。 |
-| `life.search` | 延续日期左闭右开约定，按字面查找。新分页游标使用固定长度摘要绑定查询、主体和购买详情权限，兼容此前的查询游标。 |
+| 能力                   | 参数与结果                                                                                                                                                                                          |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `life.reviews`         | `domain` 筛选包含该领域的快照，`on` 筛选覆盖该日期的快照。精确匹配用 `from_on`、`to_on`、`time_zone`、`domains`。有 `next_offset` 时把它传给下一页的 `offset`。用 `id` 加 `revision` 读取指定修订。 |
+| `life.purchase_prices` | `query` 匹配商品名或原单名称。指定 `product` 且未同时指定 `query`、`item_id` 时，返回 `comparisons`。分页仍使用 `before_on` 和 `before_id`。全局 `coverage` 与当前商品的样本量分开。                |
+| `life.search`          | 延续日期左闭右开约定，按字面查找。新分页游标使用固定长度摘要绑定查询、主体和购买详情权限，兼容此前的查询游标。                                                                                      |
 
 ## 离线验证
 

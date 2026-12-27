@@ -1,15 +1,25 @@
-import {sql} from "drizzle-orm";
-import type {NodePgDatabase} from "drizzle-orm/node-postgres";
-import type {StockRecipeQuery} from "@shadow/contracts";
-import {conflict} from "@shadow/kernel";
+import { sql } from "drizzle-orm";
+import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import type { StockRecipeQuery } from "@shadow/contracts";
+import { conflict } from "@shadow/kernel";
 
-type Database=Pick<NodePgDatabase,"execute">;
-export async function stockRecipes(database:Database,subject:string,v:StockRecipeQuery){
-  const lot=(await database.execute<{id:string;name:string;revision:number;quantity:string;unit:string;expires_on:string|null}>(sql`
-    select id,name,revision,quantity::text,unit,expires_on::text from food_stock_lots where subject_id=${subject} and id=${v.lot_id}`)).rows[0];
-  if(!lot)throw conflict("食材批次不可用");
-  if(Number(lot.quantity)<=0||(lot.expires_on&&lot.expires_on<v.on))return {lot,items:[],next_offset:null};
-  const result=await database.execute(sql`
+type Database = Pick<NodePgDatabase, "execute">;
+export async function stockRecipes(database: Database, subject: string, v: StockRecipeQuery) {
+  const lot = (
+    await database.execute<{
+      id: string;
+      name: string;
+      revision: number;
+      quantity: string;
+      unit: string;
+      expires_on: string | null;
+    }>(sql`
+    select id,name,revision,quantity::text,unit,expires_on::text from food_stock_lots where subject_id=${subject} and id=${v.lot_id}`)
+  ).rows[0];
+  if (!lot) throw conflict("食材批次不可用");
+  if (Number(lot.quantity) <= 0 || (lot.expires_on && lot.expires_on < v.on))
+    return { lot, items: [], next_offset: null };
+  const result = await database.execute(sql`
     with candidates as (
       select r.id,r.title,r.revision,r.servings from recipes r where r.subject_id=${subject} and r.state='active'
       and exists(select 1 from recipe_items i where i.recipe_id=r.id and lower(trim(i.snapshot->>'name'))=lower(trim(${lot.name})) and i.snapshot->>'unit'=${lot.unit})
@@ -31,13 +41,27 @@ export async function stockRecipes(database:Database,subject:string,v:StockRecip
       from candidates r join gaps g on g.id=r.id group by r.id,r.title,r.revision,r.servings
     )
     select * from matches order by case when unknown_count=0 and short_count=0 then 0 when unknown_count=0 and short_count=1 then 1
-      when unknown_count=0 then 2 else 3 end,short_count,unknown_count,title,id offset ${v.offset} limit ${v.limit+1}`);
-  return {lot,items:result.rows.slice(0,v.limit),next_offset:result.rows.length>v.limit?v.offset+v.limit:null};
+      when unknown_count=0 then 2 else 3 end,short_count,unknown_count,title,id offset ${v.offset} limit ${v.limit + 1}`);
+  return {
+    lot,
+    items: result.rows.slice(0, v.limit),
+    next_offset: result.rows.length > v.limit ? v.offset + v.limit : null,
+  };
 }
 
 /** Derive the deficit from all currently valid lots; a missing inventory row is unknown. */
-export async function subtractStock(database:Database,subject:string,on:string,rows:Array<{name:string;quantity?:string;unit?:string;sourceIds:string[]}>){
-  const result=await database.execute<{name:string;unit:string|null;quantity:string|null;sources:string[]}>(sql`
+export async function subtractStock(
+  database: Database,
+  subject: string,
+  on: string,
+  rows: Array<{ name: string; quantity?: string; unit?: string; sourceIds: string[] }>,
+) {
+  const result = await database.execute<{
+    name: string;
+    unit: string | null;
+    quantity: string | null;
+    sources: string[];
+  }>(sql`
     with requested as (
       select elem->>'name' name,elem->>'unit' unit,(elem->>'quantity')::numeric need,elem->'sourceIds' sources
       from jsonb_array_elements(${JSON.stringify(rows)}::jsonb) elem
@@ -47,14 +71,18 @@ export async function subtractStock(database:Database,subject:string,on:string,r
     ) select r.name,case when s.have is not null and r.need is not null then r.unit end unit,(r.need-s.have)::text quantity,r.sources
       from requested r left join stock s on s.name=lower(trim(r.name)) and s.unit=r.unit
       where r.need is null or s.have is null or r.need>s.have order by r.name,r.unit`);
-  return result.rows.map(r=>({name:r.name,...(r.unit&&r.quantity?{unit:r.unit,quantity:r.quantity}:{}),sourceIds:r.sources}));
+  return result.rows.map((r) => ({
+    name: r.name,
+    ...(r.unit && r.quantity ? { unit: r.unit, quantity: r.quantity } : {}),
+    sourceIds: r.sources,
+  }));
 }
 
 // Use every matching batch even when the inventory browser is on its first page.
 // A missing batch has unknown availability. An explicit zero is a known shortage.
-export async function shoppingItems(database:Database,subject:string,ids:string[]){
-  if(!ids.length)return {rows:[]};
-  return database.execute<Record<string,unknown>>(sql`
+export async function shoppingItems(database: Database, subject: string, ids: string[]) {
+  if (!ids.length) return { rows: [] };
+  return database.execute<Record<string, unknown>>(sql`
     select item.id,item.shopping_list_id,item.name,item.quantity::text,item.unit,item.source_entry_ids,
       item.state,item.purchase_item_id,item.revision,
       coalesce((select id from food_stock_lots where subject_id=${subject} and shopping_item_id=item.id),
@@ -68,6 +96,9 @@ export async function shoppingItems(database:Database,subject:string,ids:string[
     left join food_stock_lots lot on list.required_on is not null and item.state='needed'
       and lot.subject_id=list.subject_id and lower(trim(lot.name))=lower(trim(item.name))
       and lot.unit=item.unit and (lot.expires_on is null or lot.expires_on>=list.required_on)
-    where item.shopping_list_id in (${sql.join(ids.map(id=>sql`${id}`),sql`,`)})
+    where item.shopping_list_id in (${sql.join(
+      ids.map((id) => sql`${id}`),
+      sql`,`,
+    )})
     group by item.id order by item.shopping_list_id,item.state,item.name,item.id`);
 }

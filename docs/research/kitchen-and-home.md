@@ -28,61 +28,61 @@
 
 ## 16 个项目的具体启发
 
-| 项目 | 观察到的做法 | Life 的取舍 |
-| --- | --- | --- |
-| [Mise](https://github.com/durocodes/mise#readme) | 买完后填写各项入库量，可按常去商店路线整理 | 已做单项实际入库。货架顺序留给有明确门店的采购。 |
-| [PlatoPlan](https://github.com/marabunta-labs/platoplan#readme) | 同屏对照食材需求、库存和待买量 | Web 已补缺项生成入口，保留总需求与冻结缺口两种含义。 |
-| [Meals](https://github.com/bhr-tools/Meals#readme) | 采购条目显示哪些菜要用到它 | Web 已使用来源餐次和修订号，帮助判断是否还需要买。 |
-| [Recipe → Grocery List](https://github.com/Vey87/grocery-list#readme) | 同一食材按单位分别汇总 | 保留同名同单位的合并规则。只在有可靠换算依据时合并克和袋。 |
-| [Smart Pantry](https://github.com/InediblePie/smart_pantry#readme) | 导出时分开列待买与需检查库存的条目 | 后续可将「用量待核对」独立分组，减少重复购买。 |
-| [Groly](https://github.com/peterthepeter/groly#readme) | 离线勾选，联网后同步 | Android 沿用本机队列。Web 离线编辑需先解决账号隔离和跨设备冲突。 |
-| [EverShelf](https://github.com/dadaloop82/EverShelf#readme) | 能做的菜按临期食材加权，展示少量优先使用项 | 首页可从当前有效批次挑出最急的一项，直达现有「用这批食材找菜」。 |
-| [Pantry Rhythm](https://github.com/Sam-ds/pantry-rhythm#readme) | 用真实耗尽周期估计补货时间，提前补货不算用完 | 复用[消耗品周期](../architecture/consumable-usage.md)。对用完事件不足的品类只展示已知余量。 |
-| [DailyBread](https://github.com/lazaruslinux/dailybread#readme) | 晚餐、周餐单和按门店区分的购物清单集中展示 | 今天页优先显示晚餐与该餐仍待买的项目。 |
-| [Kinwall](https://github.com/JohnDuprey/kinwall#readme) | 当日安排包含出门时间与明日预览 | 出门前显示下一段行程与行李缺项。缺少可靠耗时时保留原始出发时间。 |
-| [Tribu](https://github.com/itsDNNS/tribu#readme) | 只读家庭看板展示下一件事与当日时间线 | 个人主页与公共屏幕分开。公共屏幕不默认展示健康、账单或原件。 |
-| [Familily](https://github.com/PierrePetite/familily#readme) | 日历提示预约重叠 | 仅在起止时刻和时区明确时提示，日期型待办不占用全天。 |
-| [IntelliKeep](https://github.com/henriquekraemer/intellikeep#readme) | 可按到期日或实际完成日重复 | 年检按固定日推进，滤芯按实际更换日推进。现有间隔提醒能承接后者。 |
-| [OpenMaintenance](https://github.com/vtellier/OpenMaintenance#readme) | 设备退役后停止提醒并保留历史 | 物品退回、赠送、处置后，关联维护提醒应随持有状态停用。 |
-| [micasa](https://github.com/micasa-dev/micasa#readme) | 维护记录、历史供应商和报价放在一起 | 在物品详情聚合已有维修事件与真实付款，单独标示报价。 |
-| [MaintenanceLog](https://github.com/mitch-b/MaintenanceLog#readme) | 从家庭维护日志入手，提醒列为待做 | 先打通原物品、维护经过、票据的回看路径，复用间隔提醒。 |
+| 项目                                                                  | 观察到的做法                                 | Life 的取舍                                                                                 |
+| --------------------------------------------------------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| [Mise](https://github.com/durocodes/mise#readme)                      | 买完后填写各项入库量，可按常去商店路线整理   | 已做单项实际入库。货架顺序留给有明确门店的采购。                                            |
+| [PlatoPlan](https://github.com/marabunta-labs/platoplan#readme)       | 同屏对照食材需求、库存和待买量               | Web 已补缺项生成入口，保留总需求与冻结缺口两种含义。                                        |
+| [Meals](https://github.com/bhr-tools/Meals#readme)                    | 采购条目显示哪些菜要用到它                   | Web 已使用来源餐次和修订号，帮助判断是否还需要买。                                          |
+| [Recipe → Grocery List](https://github.com/Vey87/grocery-list#readme) | 同一食材按单位分别汇总                       | 保留同名同单位的合并规则。只在有可靠换算依据时合并克和袋。                                  |
+| [Smart Pantry](https://github.com/InediblePie/smart_pantry#readme)    | 导出时分开列待买与需检查库存的条目           | 后续可将「用量待核对」独立分组，减少重复购买。                                              |
+| [Groly](https://github.com/peterthepeter/groly#readme)                | 离线勾选，联网后同步                         | Android 沿用本机队列。Web 离线编辑需先解决账号隔离和跨设备冲突。                            |
+| [EverShelf](https://github.com/dadaloop82/EverShelf#readme)           | 能做的菜按临期食材加权，展示少量优先使用项   | 首页可从当前有效批次挑出最急的一项，直达现有「用这批食材找菜」。                            |
+| [Pantry Rhythm](https://github.com/Sam-ds/pantry-rhythm#readme)       | 用真实耗尽周期估计补货时间，提前补货不算用完 | 复用[消耗品周期](../architecture/consumable-usage.md)。对用完事件不足的品类只展示已知余量。 |
+| [DailyBread](https://github.com/lazaruslinux/dailybread#readme)       | 晚餐、周餐单和按门店区分的购物清单集中展示   | 今天页优先显示晚餐与该餐仍待买的项目。                                                      |
+| [Kinwall](https://github.com/JohnDuprey/kinwall#readme)               | 当日安排包含出门时间与明日预览               | 出门前显示下一段行程与行李缺项。缺少可靠耗时时保留原始出发时间。                            |
+| [Tribu](https://github.com/itsDNNS/tribu#readme)                      | 只读家庭看板展示下一件事与当日时间线         | 个人主页与公共屏幕分开。公共屏幕不默认展示健康、账单或原件。                                |
+| [Familily](https://github.com/PierrePetite/familily#readme)           | 日历提示预约重叠                             | 仅在起止时刻和时区明确时提示，日期型待办不占用全天。                                        |
+| [IntelliKeep](https://github.com/henriquekraemer/intellikeep#readme)  | 可按到期日或实际完成日重复                   | 年检按固定日推进，滤芯按实际更换日推进。现有间隔提醒能承接后者。                            |
+| [OpenMaintenance](https://github.com/vtellier/OpenMaintenance#readme) | 设备退役后停止提醒并保留历史                 | 物品退回、赠送、处置后，关联维护提醒应随持有状态停用。                                      |
+| [micasa](https://github.com/micasa-dev/micasa#readme)                 | 维护记录、历史供应商和报价放在一起           | 在物品详情聚合已有维修事件与真实付款，单独标示报价。                                        |
+| [MaintenanceLog](https://github.com/mitch-b/MaintenanceLog#readme)    | 从家庭维护日志入手，提醒列为待做             | 先打通原物品、维护经过、票据的回看路径，复用间隔提醒。                                      |
 
 ## 扩展参考项目（厨房以外的生活领域）
 
 下表按使用场景汇总各轮参考项目。最后一列记录 Life 自己的产品选择。
 
-| 领域 | 项目 | 观察到的做法 | Life 的取舍 |
-| --- | --- | --- | --- |
-| 物品与资产 | [HomeBox](https://github.com/sysadminsmedia/homebox#readme) | 按房间/位置树管理物品，集中保修期、序列号、说明书、凭证附件与二维码标签 | 已有结构化位置与二维码；本轮补齐物品编辑器的保修/维修资料关联，并将维护事件类型中文化。 |
-| 物品与资产 | [LubeLogger](https://github.com/hargatin/lubelogger#readme) / [HomeLogger](https://github.com/FrancisLaboratories/homelogger#readme) | 针对车辆和家电记录保养日志、间隔提醒与维修花费汇总 | 复用物品维护事件、费用关联和间隔提醒；后续在物品详情汇总关联维修支出总额。 |
-| 物品与资产 | [Koillection](https://github.com/benjaminjonard/koillection#readme) | 按自定义集合整理实体与数字收藏品，支持多属性检索 | 保持显式加入物品的轻量结构，不强制引入重型自定义字段建模。 |
-| 订阅与预算 | [Wallos](https://github.com/ellite/Wallos#readme) | 集中展示订阅与周期账单，按月/年折算固定支出并区分多币种 | 本轮在「预算与周期事项」补上按币种汇总的月均/年计固定支出（未知金额单独计数、不当零元），并支持直接编辑、暂停和恢复周期事项。 |
-| 订阅与预算 | [Actual Budget](https://github.com/actualbudget/actual#readme) | 月度包络预算与周期交易联动，剩余额度直观可读 | 已有月度预算进度条与支出明细穿透；保持计划金额与真实消费分离，不因周期事项自动入账。 |
-| 订阅与预算 | [Firefly III](https://github.com/firefly-iii/firefly-iii#readme) | 规则引擎自动归类导入流水、识别周期账单与多币种对账 | 已有账单导入规则、周期建议与原币种账本；继续强化导入规则与周期识别复用。 |
-| 周期家务与任务 | [Donetick](https://github.com/donetick/donetick#readme) | 周期家务按完成时间推进下次到期，逾期项直接展示逾期天数并支持一键打卡 | 本轮在首页「间隔提醒」显示「今天到期 / 已逾期 N 天」，支持一键「今天做了」直接写入发生记录；详情页同步展示逾期或剩余天数。 |
-| 周期家务与任务 | [Vikunja](https://github.com/go-vikunja/vikunja#readme) | 项目任务支持多条件筛选、截止日期聚焦与进度统计 | 复用「生活项目」的到期筛选与行动进度，不额外复制复杂看板视图。 |
-| 旅行与足迹 | [AdventureLog](https://github.com/seanmorley15/AdventureLog#readme) | 按天串联行程、住宿预订、清单与足迹地图 | 已有按天日程、预订、打包清单、主题地图与离线行程单；后续补齐跨旅程地点与花费串联。 |
-| 旅行与足迹 | [TREK](https://github.com/liketrek/TREK#readme) | 行程内收纳凭证文件、行李清单与旅行预算，支持离线查看 | 离线 HTML 行程单包含日程、预订、交通衔接和清单。旅程内按币种汇总本人关联支出。 |
-| 旅行与足迹 | [Wanderer](https://github.com/open-wanderer/wanderer#readme) | 管理 GPX 轨迹并展示里程、爬升等路线指标 | GPX 导入后可看地图、里程和点数。到访仍需明确记录。 |
-| 旅行与足迹 | [Dawarich](https://github.com/Freika/dawarich#readme) | 私人历史位置时间线与常去地点回顾 | 复用独立到访记录与日历回看，避免无边界后台定位采集。 |
-| 资料与文档 | [Readeck](https://github.com/readeck/readeck#readme) | 无干扰阅读队列、高亮摘录、标签筛选与阅读进度 | 可按阅读状态与精确标签筛选，保留正文提取与分修订进度。 |
-| 资料与文档 | [Linkwarden](https://github.com/linkwarden/linkwarden#readme) | 网页同时保留原件与可读正文，按集合归档防止链接失效 | 已采用固定原件 + 本地提取纯文本；保持原件只读保护与可更正修订分离。 |
-| 资料与文档 | [Karakeep](https://github.com/karakeep-app/karakeep#readme) | 链接、笔记、图片统一收件箱，配合全文搜索与自动标签 | 已有统一录入、视觉识别与全局搜索；自动识别结果保留为可更正修订。 |
-| 资料与文档 | [Paperless-ngx](https://github.com/paperless-ngx/paperless-ngx#readme) | 扫描件、发票、说明书 OCR 归档与按类型/日期检索 | 按资料日期与常用文档筛选，可关联物品凭证、说明书和保修单。 |
-| 健康与个人 | [wger](https://github.com/wger-project/wger#readme) | 训练计划、动作库、实际组数与体测趋势结合 | 已有居家力量动作菜单、实际组数记录与体测趋势。 |
-| 健康与个人 | [SparkyFitness](https://github.com/CodeWithCJ/SparkyFitness#readme) | 饮食、运动、睡眠、体测在同周期内联合复盘 | 已有 7/30/90 天至三年的健康饮食联合复盘与穿戴同步入口。 |
-| 健康与个人 | [MedTimer](https://github.com/Futsch1/medTimer#readme) | 灵活间隔提醒、依从性历史与余量跟踪 | 周期服药或补充剂可复用间隔提醒与消耗品周期，避免另建平行提醒体系。 |
-| 健康与个人 | [Fasten Health](https://github.com/fastenhealth/fasten-onprem#readme) | 个人/家庭体检报告与医疗文档时间线归档 | 体检与医疗文档通过资料库原件保存并与健康记录互链，不默认进入公共看板。 |
-| 健康与个人 | [Monica](https://github.com/monicahq/monica#readme) | 记录亲友往来、纪念日与礼物备忘 | 重要纪念日可由每年周期事项承接，送礼记录关联真实购买与物品赠予事件，暂不单建重型 CRM。 |
-| 晨评与睡眠 | [Sleep Tracker](https://github.com/ga-142/sleep-tracker) / [JournalOS](https://github.com/djaiss/journalOS) / [Nightlio](https://github.com/shirsakm/nightlio) | 睡眠日记、多项每日记录和简短情绪日志 | 主睡眠与晨起评分按起床日对照，可只填其中一项。 |
-| 项目与行动 | [Tududi](https://github.com/chrisvel/tududi) / [Super Productivity](https://github.com/super-productivity/super-productivity) / [PLANKA](https://github.com/plankanban/planka) | 用项目、每日计划和看板组织任务 | 直接在项目内查看里程碑，添加下一步行动。 |
-| 阅读与资料 | [Wallabag](https://github.com/wallabag/wallabag) / [Omnivore](https://github.com/omnivore-app/omnivore) / [Calibre-Web](https://github.com/janeczku/calibre-web) | 收藏、分类、稍后阅读与电子书阅读 | 保留资料原件，正文支持标为读完、重设进度。 |
-| 记录对照 | [Loop Habit Tracker](https://github.com/iSoron/uhabits) / [Track & Graph](https://github.com/SamAmco/track-and-graph) | 按时间查看历史统计与个人数据图表 | 同屏列出近 7 天与前 7 天，显示每个指标的记录天数。 |
-| 项目进度 | [Nextcloud Tasks](https://github.com/nextcloud/tasks) | 任务状态、截止日期和子任务 | 里程碑和行动分别计算完成数，已取消项从分母排除。 |
-| 提醒 | [Taskfern](https://github.com/riyadmondol2006/Taskfern) | 提供相对时长和次日提醒操作 | 保留一小时后与自选时间，给今晚和明早明确的本地时刻。 |
-| 阅读估时 | [reading-time 的分词实现](https://github.com/ngryman/reading-time/blob/master/src/reading-time.ts) / [KOReader 的阅读统计](https://github.com/koreader/koreader/blob/master/plugins/statistics.koplugin/main.lua) | 前者识别中日韩文字，后者按实际阅读页数与用时计算平均值 | Life 只用正文和已保存进度估算，未采集停留时间。 |
-| 消耗品与补货 | [Grocy](https://github.com/grocy/grocy#readme) / [ShelfSpot](https://github.com/ogb4n/ShelfSpot#readme) | 追踪消耗品余量百分比、补货阈值状态、预计耗尽倒计时，并支持待启用商品一键开封 | [消耗品](../../client/web/src/UseCyclePanel.tsx)补齐搜索与「建议补货 / 已耗尽」筛选、余量进度条、预计耗尽倒计时及待启用「今天开封启用」快捷按钮。 |
-| 训练计划 | [openGym](https://github.com/DuarteSantos8/openGym#readme) / [Lyftr](https://github.com/Cawlumm/lyftr#readme) / [Workout.cool](https://github.com/Snouzy/workout-cool#readme) / [Endurain](https://github.com/joaovitoriasilva/endurain#readme) | 首页直接展示今日训练动作数量，休息日提示下一次排定训练与间隔天数 | [首页训练卡片](../../client/web/src/TrainingHomeCard.tsx)在训练日显示动作数，在休息日自动预告最近一次排定计划与天数。 |
+| 领域           | 项目                                                                                                                                                                                                                                            | 观察到的做法                                                                 | Life 的取舍                                                                                                                                       |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 物品与资产     | [HomeBox](https://github.com/sysadminsmedia/homebox#readme)                                                                                                                                                                                     | 按房间/位置树管理物品，集中保修期、序列号、说明书、凭证附件与二维码标签      | 已有结构化位置与二维码；本轮补齐物品编辑器的保修/维修资料关联，并将维护事件类型中文化。                                                           |
+| 物品与资产     | [LubeLogger](https://github.com/hargatin/lubelogger#readme) / [HomeLogger](https://github.com/FrancisLaboratories/homelogger#readme)                                                                                                            | 针对车辆和家电记录保养日志、间隔提醒与维修花费汇总                           | 复用物品维护事件、费用关联和间隔提醒；后续在物品详情汇总关联维修支出总额。                                                                        |
+| 物品与资产     | [Koillection](https://github.com/benjaminjonard/koillection#readme)                                                                                                                                                                             | 按自定义集合整理实体与数字收藏品，支持多属性检索                             | 保持显式加入物品的轻量结构，不强制引入重型自定义字段建模。                                                                                        |
+| 订阅与预算     | [Wallos](https://github.com/ellite/Wallos#readme)                                                                                                                                                                                               | 集中展示订阅与周期账单，按月/年折算固定支出并区分多币种                      | 本轮在「预算与周期事项」补上按币种汇总的月均/年计固定支出（未知金额单独计数、不当零元），并支持直接编辑、暂停和恢复周期事项。                     |
+| 订阅与预算     | [Actual Budget](https://github.com/actualbudget/actual#readme)                                                                                                                                                                                  | 月度包络预算与周期交易联动，剩余额度直观可读                                 | 已有月度预算进度条与支出明细穿透；保持计划金额与真实消费分离，不因周期事项自动入账。                                                              |
+| 订阅与预算     | [Firefly III](https://github.com/firefly-iii/firefly-iii#readme)                                                                                                                                                                                | 规则引擎自动归类导入流水、识别周期账单与多币种对账                           | 已有账单导入规则、周期建议与原币种账本；继续强化导入规则与周期识别复用。                                                                          |
+| 周期家务与任务 | [Donetick](https://github.com/donetick/donetick#readme)                                                                                                                                                                                         | 周期家务按完成时间推进下次到期，逾期项直接展示逾期天数并支持一键打卡         | 本轮在首页「间隔提醒」显示「今天到期 / 已逾期 N 天」，支持一键「今天做了」直接写入发生记录；详情页同步展示逾期或剩余天数。                        |
+| 周期家务与任务 | [Vikunja](https://github.com/go-vikunja/vikunja#readme)                                                                                                                                                                                         | 项目任务支持多条件筛选、截止日期聚焦与进度统计                               | 复用「生活项目」的到期筛选与行动进度，不额外复制复杂看板视图。                                                                                    |
+| 旅行与足迹     | [AdventureLog](https://github.com/seanmorley15/AdventureLog#readme)                                                                                                                                                                             | 按天串联行程、住宿预订、清单与足迹地图                                       | 已有按天日程、预订、打包清单、主题地图与离线行程单；后续补齐跨旅程地点与花费串联。                                                                |
+| 旅行与足迹     | [TREK](https://github.com/liketrek/TREK#readme)                                                                                                                                                                                                 | 行程内收纳凭证文件、行李清单与旅行预算，支持离线查看                         | 离线 HTML 行程单包含日程、预订、交通衔接和清单。旅程内按币种汇总本人关联支出。                                                                    |
+| 旅行与足迹     | [Wanderer](https://github.com/open-wanderer/wanderer#readme)                                                                                                                                                                                    | 管理 GPX 轨迹并展示里程、爬升等路线指标                                      | GPX 导入后可看地图、里程和点数。到访仍需明确记录。                                                                                                |
+| 旅行与足迹     | [Dawarich](https://github.com/Freika/dawarich#readme)                                                                                                                                                                                           | 私人历史位置时间线与常去地点回顾                                             | 复用独立到访记录与日历回看，避免无边界后台定位采集。                                                                                              |
+| 资料与文档     | [Readeck](https://github.com/readeck/readeck#readme)                                                                                                                                                                                            | 无干扰阅读队列、高亮摘录、标签筛选与阅读进度                                 | 可按阅读状态与精确标签筛选，保留正文提取与分修订进度。                                                                                            |
+| 资料与文档     | [Linkwarden](https://github.com/linkwarden/linkwarden#readme)                                                                                                                                                                                   | 网页同时保留原件与可读正文，按集合归档防止链接失效                           | 已采用固定原件 + 本地提取纯文本；保持原件只读保护与可更正修订分离。                                                                               |
+| 资料与文档     | [Karakeep](https://github.com/karakeep-app/karakeep#readme)                                                                                                                                                                                     | 链接、笔记、图片统一收件箱，配合全文搜索与自动标签                           | 已有统一录入、视觉识别与全局搜索；自动识别结果保留为可更正修订。                                                                                  |
+| 资料与文档     | [Paperless-ngx](https://github.com/paperless-ngx/paperless-ngx#readme)                                                                                                                                                                          | 扫描件、发票、说明书 OCR 归档与按类型/日期检索                               | 按资料日期与常用文档筛选，可关联物品凭证、说明书和保修单。                                                                                        |
+| 健康与个人     | [wger](https://github.com/wger-project/wger#readme)                                                                                                                                                                                             | 训练计划、动作库、实际组数与体测趋势结合                                     | 已有居家力量动作菜单、实际组数记录与体测趋势。                                                                                                    |
+| 健康与个人     | [SparkyFitness](https://github.com/CodeWithCJ/SparkyFitness#readme)                                                                                                                                                                             | 饮食、运动、睡眠、体测在同周期内联合复盘                                     | 已有 7/30/90 天至三年的健康饮食联合复盘与穿戴同步入口。                                                                                           |
+| 健康与个人     | [MedTimer](https://github.com/Futsch1/medTimer#readme)                                                                                                                                                                                          | 灵活间隔提醒、依从性历史与余量跟踪                                           | 周期服药或补充剂可复用间隔提醒与消耗品周期，避免另建平行提醒体系。                                                                                |
+| 健康与个人     | [Fasten Health](https://github.com/fastenhealth/fasten-onprem#readme)                                                                                                                                                                           | 个人/家庭体检报告与医疗文档时间线归档                                        | 体检与医疗文档通过资料库原件保存并与健康记录互链，不默认进入公共看板。                                                                            |
+| 健康与个人     | [Monica](https://github.com/monicahq/monica#readme)                                                                                                                                                                                             | 记录亲友往来、纪念日与礼物备忘                                               | 重要纪念日可由每年周期事项承接，送礼记录关联真实购买与物品赠予事件，暂不单建重型 CRM。                                                            |
+| 晨评与睡眠     | [Sleep Tracker](https://github.com/ga-142/sleep-tracker) / [JournalOS](https://github.com/djaiss/journalOS) / [Nightlio](https://github.com/shirsakm/nightlio)                                                                                  | 睡眠日记、多项每日记录和简短情绪日志                                         | 主睡眠与晨起评分按起床日对照，可只填其中一项。                                                                                                    |
+| 项目与行动     | [Tududi](https://github.com/chrisvel/tududi) / [Super Productivity](https://github.com/super-productivity/super-productivity) / [PLANKA](https://github.com/plankanban/planka)                                                                  | 用项目、每日计划和看板组织任务                                               | 直接在项目内查看里程碑，添加下一步行动。                                                                                                          |
+| 阅读与资料     | [Wallabag](https://github.com/wallabag/wallabag) / [Omnivore](https://github.com/omnivore-app/omnivore) / [Calibre-Web](https://github.com/janeczku/calibre-web)                                                                                | 收藏、分类、稍后阅读与电子书阅读                                             | 保留资料原件，正文支持标为读完、重设进度。                                                                                                        |
+| 记录对照       | [Loop Habit Tracker](https://github.com/iSoron/uhabits) / [Track & Graph](https://github.com/SamAmco/track-and-graph)                                                                                                                           | 按时间查看历史统计与个人数据图表                                             | 同屏列出近 7 天与前 7 天，显示每个指标的记录天数。                                                                                                |
+| 项目进度       | [Nextcloud Tasks](https://github.com/nextcloud/tasks)                                                                                                                                                                                           | 任务状态、截止日期和子任务                                                   | 里程碑和行动分别计算完成数，已取消项从分母排除。                                                                                                  |
+| 提醒           | [Taskfern](https://github.com/riyadmondol2006/Taskfern)                                                                                                                                                                                         | 提供相对时长和次日提醒操作                                                   | 保留一小时后与自选时间，给今晚和明早明确的本地时刻。                                                                                              |
+| 阅读估时       | [reading-time 的分词实现](https://github.com/ngryman/reading-time/blob/master/src/reading-time.ts) / [KOReader 的阅读统计](https://github.com/koreader/koreader/blob/master/plugins/statistics.koplugin/main.lua)                               | 前者识别中日韩文字，后者按实际阅读页数与用时计算平均值                       | Life 只用正文和已保存进度估算，未采集停留时间。                                                                                                   |
+| 消耗品与补货   | [Grocy](https://github.com/grocy/grocy#readme) / [ShelfSpot](https://github.com/ogb4n/ShelfSpot#readme)                                                                                                                                         | 追踪消耗品余量百分比、补货阈值状态、预计耗尽倒计时，并支持待启用商品一键开封 | [消耗品](../../client/web/src/UseCyclePanel.tsx)补齐搜索与「建议补货 / 已耗尽」筛选、余量进度条、预计耗尽倒计时及待启用「今天开封启用」快捷按钮。 |
+| 训练计划       | [openGym](https://github.com/DuarteSantos8/openGym#readme) / [Lyftr](https://github.com/Cawlumm/lyftr#readme) / [Workout.cool](https://github.com/Snouzy/workout-cool#readme) / [Endurain](https://github.com/joaovitoriasilva/endurain#readme) | 首页直接展示今日训练动作数量，休息日提示下一次排定训练与间隔天数             | [首页训练卡片](../../client/web/src/TrainingHomeCard.tsx)在训练日显示动作数，在休息日自动预告最近一次排定计划与天数。                             |
 
 ## 从持有、使用到维护
 
@@ -106,11 +106,11 @@
 
 参考 Wallos 与 Actual Budget，[周期计划](../../client/web/src/MoneyPlanningPanel.tsx)区分三种用途。
 
-| 查看内容 | 计算范围 |
-| --- | --- |
+| 查看内容         | 计算范围                                                                                                  |
+| ---------------- | --------------------------------------------------------------------------------------------------------- |
 | 当前固定支出估算 | 所有启用计划，独立于所选月份与明细分页。按币种分组，年计为月付合计乘 12 再加年付合计。月均为年计除以 12。 |
-| 当月安排 | 下次日期或原定期次落在所选月份的计划。延后日期、跳过或已处理状态单列。 |
-| 实际支出 | 以账本确认的付款为准。新建、暂停、恢复计划和处理期次都不会记账。 |
+| 当月安排         | 下次日期或原定期次落在所选月份的计划。延后日期、跳过或已处理状态单列。                                    |
+| 实际支出         | 以账本确认的付款为准。新建、暂停、恢复计划和处理期次都不会记账。                                          |
 
 [服务端汇总](../../server/kernel/src/recurrence.ts)复用排期规则解析，以百万分之一为单位合计，最后再舍入。未知金额单列，已知金额的季付、隔年、周付等归入其他频率。估算不预测跳期或缺失日期。旧服务未提供汇总时，Web 明示仅覆盖当月已加载计划。
 

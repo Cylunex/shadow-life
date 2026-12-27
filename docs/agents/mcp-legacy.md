@@ -32,16 +32,16 @@ Pass these as environment settings in the MCP client's process configuration, us
 to `server/mcp/src/main.ts` and the repository's `tsx` loader if the client uses a different working directory.
 Stdout is JSON-RPC only. No development auth, production URL or credential is embedded in the adapter.
 
-| Setting | Behavior |
-|---|---|
-| `SHADOW_API_URL` | Life API base URL; development default is loopback |
-| `SHADOW_ACCESS_TOKEN` | Existing Life access token; API owns subject/effect checks |
-| `SHADOW_PROXY_AUTH_SECRET` | Alternative for an already configured trusted local proxy deployment; never distribute to ordinary clients |
-| `SHADOW_PROXY_CLIENT_ID` | Optional server-allowlisted runtime identity for existing trusted proxy authentication; Bearer identity remains token-owned |
-| `SHADOW_MCP_PROFILE` | `personal` by default; `personal-money-void` adds only `money.void_entry` for a specifically configured personal client; `authorized` exposes the server-visible full catalog for explicitly configured operator clients |
-| `SHADOW_MCP_TOOLSET` | `full` by default; `compact` exposes discovery, one read dispatcher, one write dispatcher and receipt recovery, plus the optional image tool. Profile/scenario and API permissions still apply |
-| `SHADOW_MEDIA_ROOTS` | Optional absolute media-cache roots, separated by the platform path delimiter; omitted means no local image tool |
-| `SHADOW_MCP_TIMEOUT_MS` | Per-request deadline, default 30000 ms, maximum 120000 ms |
+| Setting                    | Behavior                                                                                                                                                                                                                 |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `SHADOW_API_URL`           | Life API base URL; development default is loopback                                                                                                                                                                       |
+| `SHADOW_ACCESS_TOKEN`      | Existing Life access token; API owns subject/effect checks                                                                                                                                                               |
+| `SHADOW_PROXY_AUTH_SECRET` | Alternative for an already configured trusted local proxy deployment; never distribute to ordinary clients                                                                                                               |
+| `SHADOW_PROXY_CLIENT_ID`   | Optional server-allowlisted runtime identity for existing trusted proxy authentication; Bearer identity remains token-owned                                                                                              |
+| `SHADOW_MCP_PROFILE`       | `personal` by default; `personal-money-void` adds only `money.void_entry` for a specifically configured personal client; `authorized` exposes the server-visible full catalog for explicitly configured operator clients |
+| `SHADOW_MCP_TOOLSET`       | `full` by default; `compact` exposes discovery, one read dispatcher, one write dispatcher and receipt recovery, plus the optional image tool. Profile/scenario and API permissions still apply                           |
+| `SHADOW_MEDIA_ROOTS`       | Optional absolute media-cache roots, separated by the platform path delimiter; omitted means no local image tool                                                                                                         |
+| `SHADOW_MCP_TIMEOUT_MS`    | Per-request deadline, default 30000 ms, maximum 120000 ms                                                                                                                                                                |
 
 If both authentication variables are present, Bearer takes precedence. Requests never follow redirects
 with credentials. The personal profile permits ordinary personal writes/reads, including plans, shopping,
@@ -63,12 +63,12 @@ MIME. Assets use the existing content-addressed API; upload is separate from lin
 
 精简模式在完整个人权限下返回四个工具（权限不足时更少）：
 
-| 工具 | 使用方式 |
-| --- | --- |
-| `agent.discover` | 先按任务/术语或 `names` 精确发现；`include_schemas: true` 读取本次需要的参数合同 |
-| `life.query` | `{capability, input}`，只允许只读能力；包括只读 POST 和查询已有回执 |
-| `life.command` | `{capability, command_id, input}`，只允许写能力，保留稳定命令键、版本和原始执行回执 |
-| `operations.find` | `{command_id}`，直接恢复结果未知的原命令 |
+| 工具              | 使用方式                                                                            |
+| ----------------- | ----------------------------------------------------------------------------------- |
+| `agent.discover`  | 先按任务/术语或 `names` 精确发现；`include_schemas: true` 读取本次需要的参数合同    |
+| `life.query`      | `{capability, input}`，只允许只读能力；包括只读 POST 和查询已有回执                 |
+| `life.command`    | `{capability, command_id, input}`，只允许写能力，保留稳定命令键、版本和原始执行回执 |
+| `operations.find` | `{command_id}`，直接恢复结果未知的原命令                                            |
 
 例如先调用 `agent.discover`，参数为
 `{"names":["health.workout_progression"],"include_schemas":true}`；
@@ -108,7 +108,15 @@ Schema、命令键和当前修订。`read_only: true` 是需要严格只读目�
 已识别能力的参数错误可能包含：
 
 ```json
-{"recovery":{"action":"correct_input","schema_lookup":{"tool":"agent.discover","arguments":{"names":["money.set_budget"],"include_schemas":true}}}}
+{
+  "recovery": {
+    "action": "correct_input",
+    "schema_lookup": {
+      "tool": "agent.discover",
+      "arguments": { "names": ["money.set_budget"], "include_schemas": true }
+    }
+  }
+}
 ```
 
 按 `schema_lookup` 读取当前合同，再只改错误字段。它是帮助恢复的提示，不是已经重试或保存成功；

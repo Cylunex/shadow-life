@@ -33,14 +33,14 @@ using the authorized summary/read tools, with the same scope for the final compa
 Read `raw`, immutable `source_proposed`, current `proposed`, issues, warnings and duplicate links together.
 An unmapped payment-method warning does not by itself require the user to re-enter the bill.
 
-| Evidence | Action |
-| --- | --- |
-| Same platform/account, exact event ID, matching source facts and an existing record | Reuse the record; end the duplicate candidate with its evidence. Changed amount, date or direction is a conflict to resolve, not an update to the old payment. |
-| Same order with payment plus one or more refunds | Treat each as its own event. Prefer explicit refund IDs; the shared order ID alone cannot distinguish multiple refunds. Do not invent IDs by stripping or appending a suffix. |
-| `36.50元` or `36.50(已退款6.50)` in a supported source | Preserve the raw text and original payment of 36.50. A separate evidenced refund of 6.50 may be linked; do not silently record a net payment of 30.00. Unsupported annotation formats remain exceptions. |
-| Payment status changed to 已退款 / 已部分退款 | Status alone is not a new refund event. Inspect direction, type, event ID and actual refund evidence. |
-| Explicit zero self-payment, closed/unsettled transaction, 不计收支 or non-cash reward | Do not manufacture a cash expense. Record the exclusion reason and retain the source; an unresolved status cannot be overridden by correcting ordinary amount fields. |
-| Same amount/date, different merchant, or uncertain cross-channel link | Search and inspect sources; never auto-merge or void based on similarity alone. Ask only for the fact that changes the decision if evidence cannot resolve it. |
+| Evidence                                                                              | Action                                                                                                                                                                                                   |
+| ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Same platform/account, exact event ID, matching source facts and an existing record   | Reuse the record; end the duplicate candidate with its evidence. Changed amount, date or direction is a conflict to resolve, not an update to the old payment.                                           |
+| Same order with payment plus one or more refunds                                      | Treat each as its own event. Prefer explicit refund IDs; the shared order ID alone cannot distinguish multiple refunds. Do not invent IDs by stripping or appending a suffix.                            |
+| `36.50元` or `36.50(已退款6.50)` in a supported source                                | Preserve the raw text and original payment of 36.50. A separate evidenced refund of 6.50 may be linked; do not silently record a net payment of 30.00. Unsupported annotation formats remain exceptions. |
+| Payment status changed to 已退款 / 已部分退款                                         | Status alone is not a new refund event. Inspect direction, type, event ID and actual refund evidence.                                                                                                    |
+| Explicit zero self-payment, closed/unsettled transaction, 不计收支 or non-cash reward | Do not manufacture a cash expense. Record the exclusion reason and retain the source; an unresolved status cannot be overridden by correcting ordinary amount fields.                                    |
+| Same amount/date, different merchant, or uncertain cross-channel link                 | Search and inspect sources; never auto-merge or void based on similarity alone. Ask only for the fact that changes the decision if evidence cannot resolve it.                                           |
 
 Merchant aliases confirmed for one transaction apply to that transaction. Do not set `remember_rule`
 unless the user actually wants a reusable merchant rule. A user's exclusion of one tiny refund is

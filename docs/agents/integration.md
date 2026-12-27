@@ -67,7 +67,7 @@ Losna 的 Life 接入默认 `transport: "skill"`，`command` 指向本 skill 的
 `assets.upload_local_attachment` 供用户主动选择的图片和普通文件使用：
 
 ```json
-{"path":"/REPLACE_MEDIA_CACHE/document.pdf","media_type":"application/pdf"}
+{ "path": "/REPLACE_MEDIA_CACHE/document.pdf", "media_type": "application/pdf" }
 ```
 
 它沿用配置中的身份和 `mediaRoots`，直接调用现有 `POST /api/assets`，每个文件最多 20 MiB；
@@ -75,7 +75,6 @@ Losna 的 Life 接入默认 `transport: "skill"`，`command` 指向本 skill 的
 上传仅保存原件，不导入账单、不解析文件、不创建资料记录，也不自动发送 Bot 消息。
 相同原件重试使用 Life 已有的内容身份去重。Bot 负责把回执绑定到明确的聊天入口；
 失败回执不能当成“已上传”。该入口只注册到 skill CLI，不新增 MCP 工具或数据库合同。
-
 
 ## 在对话中引用原生活记录
 

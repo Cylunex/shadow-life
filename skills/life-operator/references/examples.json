@@ -126,9 +126,7 @@
     "scenario": "Historical meal window",
     "capability": "life.search",
     "arguments": {
-      "types": [
-        "meals"
-      ],
+      "types": ["meals"],
       "from_on": "2026-09-15",
       "to_on_exclusive": "2026-09-22",
       "limit": 30

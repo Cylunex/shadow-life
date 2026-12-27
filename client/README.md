@@ -3,11 +3,11 @@
 Web、Android 和 CLI 都通过 Life HTTP API 读取数据、提交命令和恢复回执。客户端可以管理显示状态、
 本地队列与传输重试，业务成功以共同 Executor 的结果为准。目录边界见[架构说明](../ARCHITECTURE.md)。
 
-| 目录 | 职责 |
-| --- | --- |
-| `web/` | React / Vite 浏览器应用，使用服务端浏览器会话 |
-| `features/` | 个人记录功能清单 |
-| `cli/` | 面向 HTTP API 的命令行客户端 |
+| 目录        | 职责                                          |
+| ----------- | --------------------------------------------- |
+| `web/`      | React / Vite 浏览器应用，使用服务端浏览器会话 |
+| `features/` | 个人记录功能清单                              |
+| `cli/`      | 面向 HTTP API 的命令行客户端                  |
 
 TypeScript 客户端依赖 [`@shadow/contracts`](../shared/README.md)，Shadow App 消费 Life 发布的 JSON 合同。
 客户端不直接导入 `server/kernel`、`server/database` 或数据库驱动，不复制授权、金额处理或写入成功规则。

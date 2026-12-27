@@ -3,15 +3,15 @@
 服务端负责 Life 的共同业务规则、数据持久化、HTTP 接口和后台处理。先读根目录的
 [架构约束](../ARCHITECTURE.md)与[目录设计](../docs/architecture/server-client-layout.md)。
 
-| 目录 | 职责 |
-| --- | --- |
-| `api/` | HTTP、认证和可信请求上下文，连接共同查询服务与 Executor |
-| `worker/` | Outbox 与后台任务处理 |
-| `mcp/` | 服务端 MCP 工具入口，经 HTTP 调用 Life API |
-| `kernel/` | 领域规则、端口、授权效果、幂等与共同 Executor |
-| `database/` | PostgreSQL / Drizzle 实现、迁移与持久化回归 |
-| `agent-adapter/` | 已有 Agent Runtime 协议适配与兼容 |
-| `importers/legacy/` | 旧项目数据盘点、映射、试导入与显式迁移工具 |
+| 目录                | 职责                                                    |
+| ------------------- | ------------------------------------------------------- |
+| `api/`              | HTTP、认证和可信请求上下文，连接共同查询服务与 Executor |
+| `worker/`           | Outbox 与后台任务处理                                   |
+| `mcp/`              | 服务端 MCP 工具入口，经 HTTP 调用 Life API              |
+| `kernel/`           | 领域规则、端口、授权效果、幂等与共同 Executor           |
+| `database/`         | PostgreSQL / Drizzle 实现、迁移与持久化回归             |
+| `agent-adapter/`    | 已有 Agent Runtime 协议适配与兼容                       |
+| `importers/legacy/` | 旧项目数据盘点、映射、试导入与显式迁移工具              |
 
 公开输入和结果结构来自 [`shared/contracts`](../shared/README.md)。客户端通过 API 执行业务；
 数据库、Worker 或 Runtime 适配不能提供绕过共同执行规则的业务成功路径。旧数据迁移工具的操作边界见

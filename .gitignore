@@ -4,6 +4,8 @@ dist/
 .env.*
 !.env.example
 coverage/
+.ruff_cache/
+__pycache__/
 *.log
 .DS_Store
 client/web/src/generated/

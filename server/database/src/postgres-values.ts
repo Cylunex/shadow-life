@@ -1,6 +1,14 @@
-export function rowsBy<Key,Row>(rows:readonly Row[],keyFor:(row:Row)=>Key):ReadonlyMap<Key,readonly Row[]>{
-  const grouped=new Map<Key,Row[]>();
-  for(const row of rows){const key=keyFor(row),values=grouped.get(key)??[];values.push(row);grouped.set(key,values);}
+export function rowsBy<Key, Row>(
+  rows: readonly Row[],
+  keyFor: (row: Row) => Key,
+): ReadonlyMap<Key, readonly Row[]> {
+  const grouped = new Map<Key, Row[]>();
+  for (const row of rows) {
+    const key = keyFor(row),
+      values = grouped.get(key) ?? [];
+    values.push(row);
+    grouped.set(key, values);
+  }
   return grouped;
 }
 

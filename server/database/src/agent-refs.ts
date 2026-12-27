@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 
-export function agentRefsAvailable(subjectId:string,refs:ReturnType<typeof sql>){
+export function agentRefsAvailable(subjectId: string, refs: ReturnType<typeof sql>) {
   return sql`not exists (
     select 1 from jsonb_to_recordset(${refs}) ref(kind text,id text,revision integer)
     where not case ref.kind

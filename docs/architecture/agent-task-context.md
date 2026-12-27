@@ -16,13 +16,13 @@ SQL 通配符。Host 不解释“昨天”等自然语言，不做关键词领�
 
 查某几顿饭时，传入 `meal_types`，例如 `["breakfast", "lunch"]`。计数、字节预算内的记录和下一页偏移均基于符合条件的用餐记录。每页仍携带独立的记忆覆盖信息。
 
-| 场景 | 第一版检索的事实类型 |
-| --- | --- |
-| daily | meal、purchase、health_measurement |
-| spending | purchase、money_entry |
-| health | health_measurement、health_workout |
-| travel | trip |
-| library | library_item |
+| 场景     | 第一版检索的事实类型                                          |
+| -------- | ------------------------------------------------------------- |
+| daily    | meal、purchase、health_measurement                            |
+| spending | purchase、money_entry                                         |
+| health   | health_measurement、health_workout                            |
+| travel   | trip                                                          |
+| library  | library_item                                                  |
 | planning | meal、purchase、money_entry（已有实际记录，不能当作计划完成） |
 
 未指定场景时，选择当前可读的七类事实。物品、项目、餐单、预订、设备睡眠投影等完整领域

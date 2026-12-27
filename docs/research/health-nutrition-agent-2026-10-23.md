@@ -9,23 +9,23 @@
 
 元数据来自各仓库的 `https://api.github.com/repos/<owner>/<repo>`；功能核对使用默认分支 README。
 
-| 仓库 | 创建 / 最近推送 | GitHub 许可标识 |
-| --- | --- | --- |
-| [TraceApps/nutritrace](https://github.com/TraceApps/nutritrace) | 2026-04-09 / 2026-10-23 | AGPL-3.0 |
-| [CodeWithCJ/SparkyFitness](https://github.com/CodeWithCJ/SparkyFitness) | 2025-06-21 / 2026-10-23 | NOASSERTION |
-| [akutishevsky/nutrition-mcp](https://github.com/akutishevsky/nutrition-mcp) | 2026-03-08 / 2026-10-10 | MIT |
-| [andreyvgavrilov/food_database](https://github.com/andreyvgavrilov/food_database) | 2026-06-06 / 2026-06-07 | 未声明 |
-| [nbaradar/garmin-mcp](https://github.com/nbaradar/garmin-mcp) | 2026-08-03 / 2026-08-03 | 未声明 |
-| [jonathan249/health-mcp](https://github.com/jonathan249/health-mcp) | 2026-06-12 / 2026-06-12 | MIT |
-| [JuneYaooo/mediwise-health-suite](https://github.com/JuneYaooo/mediwise-health-suite) | 2026-03-08 / 2026-09-13 | MIT |
-| [coroslab/COROS-MCP](https://github.com/coroslab/COROS-MCP) | 2026-06-18 / 2026-10-19 | 未声明 |
-| [sattva2020/myhealth-mcp](https://github.com/sattva2020/myhealth-mcp) | 2026-05-12 / 2026-05-29 | Apache-2.0 |
-| [the-momentum/open-wearables](https://github.com/the-momentum/open-wearables) | 2025-10-30 / 2026-10-23 | MIT |
-| [timo-reymann/mealie-mcp-server](https://github.com/timo-reymann/mealie-mcp-server) | 2026-06-20 / 2026-10-22 | MIT |
-| [davidmosiah/delx-wellness](https://github.com/davidmosiah/delx-wellness) | 2026-05-03 / 2026-10-08 | MIT |
-| [actualbudget/actual](https://github.com/actualbudget/actual) | 2022-04-29 / 2026-10-21 | MIT |
-| [usememos/memos](https://github.com/usememos/memos) | 2021-12-08 / 2026-10-22 | MIT |
-| [go-vikunja/vikunja](https://github.com/go-vikunja/vikunja) | 2018-11-28 / 2026-10-23 | AGPL-3.0 |
+| 仓库                                                                                  | 创建 / 最近推送         | GitHub 许可标识 |
+| ------------------------------------------------------------------------------------- | ----------------------- | --------------- |
+| [TraceApps/nutritrace](https://github.com/TraceApps/nutritrace)                       | 2026-04-09 / 2026-10-23 | AGPL-3.0        |
+| [CodeWithCJ/SparkyFitness](https://github.com/CodeWithCJ/SparkyFitness)               | 2025-06-21 / 2026-10-23 | NOASSERTION     |
+| [akutishevsky/nutrition-mcp](https://github.com/akutishevsky/nutrition-mcp)           | 2026-03-08 / 2026-10-10 | MIT             |
+| [andreyvgavrilov/food_database](https://github.com/andreyvgavrilov/food_database)     | 2026-06-06 / 2026-06-07 | 未声明          |
+| [nbaradar/garmin-mcp](https://github.com/nbaradar/garmin-mcp)                         | 2026-08-03 / 2026-08-03 | 未声明          |
+| [jonathan249/health-mcp](https://github.com/jonathan249/health-mcp)                   | 2026-06-12 / 2026-06-12 | MIT             |
+| [JuneYaooo/mediwise-health-suite](https://github.com/JuneYaooo/mediwise-health-suite) | 2026-03-08 / 2026-09-13 | MIT             |
+| [coroslab/COROS-MCP](https://github.com/coroslab/COROS-MCP)                           | 2026-06-18 / 2026-10-19 | 未声明          |
+| [sattva2020/myhealth-mcp](https://github.com/sattva2020/myhealth-mcp)                 | 2026-05-12 / 2026-05-29 | Apache-2.0      |
+| [the-momentum/open-wearables](https://github.com/the-momentum/open-wearables)         | 2025-10-30 / 2026-10-23 | MIT             |
+| [timo-reymann/mealie-mcp-server](https://github.com/timo-reymann/mealie-mcp-server)   | 2026-06-20 / 2026-10-22 | MIT             |
+| [davidmosiah/delx-wellness](https://github.com/davidmosiah/delx-wellness)             | 2026-05-03 / 2026-10-08 | MIT             |
+| [actualbudget/actual](https://github.com/actualbudget/actual)                         | 2022-04-29 / 2026-10-21 | MIT             |
+| [usememos/memos](https://github.com/usememos/memos)                                   | 2021-12-08 / 2026-10-22 | MIT             |
+| [go-vikunja/vikunja](https://github.com/go-vikunja/vikunja)                           | 2018-11-28 / 2026-10-23 | AGPL-3.0        |
 
 许可补充：SparkyFitness README 明确为 **source-available、非商业许可，商用需许可**；
 GitHub 的 NOASSERTION 不代表没有限制。MyHealth 使用多许可结构，Apache-2.0 只是核心代码口径，
@@ -33,20 +33,20 @@ GitHub 的 NOASSERTION 不代表没有限制。MyHealth 使用多许可结构，
 
 ## 健康和饮食：值得借鉴什么
 
-| 项目 | 核对到的设计 | Life 的采用与边界 |
-| --- | --- | --- |
-| NutriTrace | 饮食、身体指标、设备同步、助手和 MCP 共用数据；近期 release 也记录 MCP 录入与界面保存重复的问题 | 本轮做统一复盘和浏览器/Agent 共同查询，沿用同一 Executor；不引入新同步存储 |
-| SparkyFitness | 营养、活动、睡眠、心情和身体测量在同一产品内 | 借鉴联合阅读体验；不复制受非商业许可限制的代码，也不引入泛化健康评分 |
-| akutishevsky/nutrition-mcp | 营养来源、常吃餐食、历史汇总、导入、糖/纤维/钠等扩展字段 | 先用 Life 已有纤维、钠字段，逐项覆盖和估算数量；外部食品查询作为后续独立适配 |
-| food_database | USDA 食材检索和确定性配方营养计算，Agent 与 MCP 共用工具 | 本轮在确定性服务端按食用比例汇总；后续食品数据库需注明来源版本、单位与适用地区 |
-| nbaradar/garmin-mcp | 一次日快照、精简默认结果、按指标保留错误、睡眠归醒来日 | 本轮一次查询返回有界周期摘要，保留未知和主睡眠来源；不依赖非官方 Garmin 登录接口 |
-| jonathan249/health-mcp | 有界日期区间、逐日成功/错误、缓存重叠历史读取 | 本轮限制为 7/30/90 天；不使用可能过期的跨请求健康缓存 |
-| MediWise | 未解析营养存 NULL、汇总排除不完整日期；记录、导入及就医材料流程 | 本轮按营养字段分别计算齐全日期均值，未知不写零；Life 不因资料不全增加审核流程 |
-| COROS-MCP | 官方运动/健康工具和 Agent 使用文档，可共同查看睡眠与训练 | 借鉴工具配工作流；本轮区分实际训练和计划，不向外部账号写训练日程 |
-| MyHealth MCP | FHIR、个人数据授权和来源审计的设计文档 | README 明确仍是 pre-implementation；仅列中长期交换格式参考，不称作可直接使用的服务 |
-| Open Wearables | 统一设备数据、来源优先级、覆盖矩阵、同步状态和 MCP | Life 已有来源与有效事实；本轮从有效事实读取，避免依赖异步日投影的新鲜度 |
-| mealie-mcp-server | 有界复合查询、餐单嵌入食谱、按需细节和修订保护 | 借鉴“先摘要，再查原记录”；未来把临期库存、营养与购物缺口串联，计划不变成已吃事实 |
-| delx-wellness | 连接器注册表、Hermes/OpenClaw 日常 operator、合成数据演示 | 本轮给 Life operator 增加复盘工作流；其示例 readiness 规则不作为医学或个人健康结论 |
+| 项目                       | 核对到的设计                                                                                    | Life 的采用与边界                                                                  |
+| -------------------------- | ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| NutriTrace                 | 饮食、身体指标、设备同步、助手和 MCP 共用数据；近期 release 也记录 MCP 录入与界面保存重复的问题 | 本轮做统一复盘和浏览器/Agent 共同查询，沿用同一 Executor；不引入新同步存储         |
+| SparkyFitness              | 营养、活动、睡眠、心情和身体测量在同一产品内                                                    | 借鉴联合阅读体验；不复制受非商业许可限制的代码，也不引入泛化健康评分               |
+| akutishevsky/nutrition-mcp | 营养来源、常吃餐食、历史汇总、导入、糖/纤维/钠等扩展字段                                        | 先用 Life 已有纤维、钠字段，逐项覆盖和估算数量；外部食品查询作为后续独立适配       |
+| food_database              | USDA 食材检索和确定性配方营养计算，Agent 与 MCP 共用工具                                        | 本轮在确定性服务端按食用比例汇总；后续食品数据库需注明来源版本、单位与适用地区     |
+| nbaradar/garmin-mcp        | 一次日快照、精简默认结果、按指标保留错误、睡眠归醒来日                                          | 本轮一次查询返回有界周期摘要，保留未知和主睡眠来源；不依赖非官方 Garmin 登录接口   |
+| jonathan249/health-mcp     | 有界日期区间、逐日成功/错误、缓存重叠历史读取                                                   | 本轮限制为 7/30/90 天；不使用可能过期的跨请求健康缓存                              |
+| MediWise                   | 未解析营养存 NULL、汇总排除不完整日期；记录、导入及就医材料流程                                 | 本轮按营养字段分别计算齐全日期均值，未知不写零；Life 不因资料不全增加审核流程      |
+| COROS-MCP                  | 官方运动/健康工具和 Agent 使用文档，可共同查看睡眠与训练                                        | 借鉴工具配工作流；本轮区分实际训练和计划，不向外部账号写训练日程                   |
+| MyHealth MCP               | FHIR、个人数据授权和来源审计的设计文档                                                          | README 明确仍是 pre-implementation；仅列中长期交换格式参考，不称作可直接使用的服务 |
+| Open Wearables             | 统一设备数据、来源优先级、覆盖矩阵、同步状态和 MCP                                              | Life 已有来源与有效事实；本轮从有效事实读取，避免依赖异步日投影的新鲜度            |
+| mealie-mcp-server          | 有界复合查询、餐单嵌入食谱、按需细节和修订保护                                                  | 借鉴“先摘要，再查原记录”；未来把临期库存、营养与购物缺口串联，计划不变成已吃事实   |
+| delx-wellness              | 连接器注册表、Hermes/OpenClaw 日常 operator、合成数据演示                                       | 本轮给 Life operator 增加复盘工作流；其示例 readiness 规则不作为医学或个人健康结论 |
 
 ## 其他方向
 

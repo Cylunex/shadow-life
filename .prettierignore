@@ -1,0 +1,10 @@
+# Generated artifacts and dependency metadata
+pnpm-lock.yaml
+shared/contracts/generated/
+client/web/src/generated/
+dist/
+coverage/
+
+# Migration checksums and recorded input/output samples must remain byte stable.
+server/database/migrations/
+**/fixtures/**/*.json

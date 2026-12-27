@@ -18,13 +18,13 @@
 
 ## 真实模型与恢复验收
 
-| 路径 | 证据 |
-| --- | --- |
-| Hermes 首个独立 CLI 会话，原配置 `ark-code-latest` | 通过真实 Life MCP 保存明确标记的临时验收意图和 waiting 任务，取得 committed 回执并读回 |
-| Hermes 第二个独立 CLI 会话 | 提示只给业务 key，没有给分钟数；从 Life 读出 23 分钟约束，并用当前修订领取检查点，保存 revision 2 |
-| OpenClaw 常驻 Gateway 的新会话，原配置 `volcengine-ark/deepseek-v4-flash` | 初始 messageCount=0；通过实际 MCP 读取同一约束及检查点，确认旧租约到期后领取 revision 3，完成为 revision 4，并归档验收意图 |
-| 实际两套启动配置的 MCP 协议 | 校验 `client_hermes` / `client_openclaw` 的可信来源、有效租约竞争拒绝、其他客户端 token 隐藏、原 command_id 回执恢复和幂等重放、释放后跨运行时接手 |
-| 最终权威读取 | 当前任务 completed、无租约；历史为 waiting/Hermes → running/Hermes → running/OpenClaw → completed/OpenClaw；六个真实模型写入回执均 committed；验收意图 archived，活动列表中无本批验收记录 |
+| 路径                                                                      | 证据                                                                                                                                                                                      |
+| ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Hermes 首个独立 CLI 会话，原配置 `ark-code-latest`                        | 通过真实 Life MCP 保存明确标记的临时验收意图和 waiting 任务，取得 committed 回执并读回                                                                                                    |
+| Hermes 第二个独立 CLI 会话                                                | 提示只给业务 key，没有给分钟数；从 Life 读出 23 分钟约束，并用当前修订领取检查点，保存 revision 2                                                                                         |
+| OpenClaw 常驻 Gateway 的新会话，原配置 `volcengine-ark/deepseek-v4-flash` | 初始 messageCount=0；通过实际 MCP 读取同一约束及检查点，确认旧租约到期后领取 revision 3，完成为 revision 4，并归档验收意图                                                                |
+| 实际两套启动配置的 MCP 协议                                               | 校验 `client_hermes` / `client_openclaw` 的可信来源、有效租约竞争拒绝、其他客户端 token 隐藏、原 command_id 回执恢复和幂等重放、释放后跨运行时接手                                        |
+| 最终权威读取                                                              | 当前任务 completed、无租约；历史为 waiting/Hermes → running/Hermes → running/OpenClaw → completed/OpenClaw；六个真实模型写入回执均 committed；验收意图 archived，活动列表中无本批验收记录 |
 
 原始会话、回执与运行配置保存在受限运维证据目录，未放入仓库。验收脚本初次误将回执查询当作幂等重放，修正断言后重新验证；留下的合成任务已取消，其他合成任务已完成，意图已归档。没有发送外部消息、改写餐次/购买/支付事实或运行定时任务。
 

@@ -11,8 +11,8 @@ describe("project directory configuration", () => {
       catalog.items.map((item) => [item.id, item.state]),
       [
         ["shadow-foliant", "not_configured"],
-        ["shadow-garden", "not_configured"]
-      ]
+        ["shadow-garden", "not_configured"],
+      ],
     );
     assert.ok(catalog.items.every((item) => item.auth_hint === "shadow_identity"));
   });
@@ -20,7 +20,7 @@ describe("project directory configuration", () => {
   it("connects Foliant and Garden from their concise deployment variables", () => {
     const catalog = loadProjectLinks(undefined, undefined, {
       foliantUrl: "https://stock.example.com/",
-      gardenUrl: "https://garden.example.com/admin/"
+      gardenUrl: "https://garden.example.com/admin/",
     });
 
     assert.equal(catalog.catalog_revision, "known-projects-env-1");
@@ -28,24 +28,22 @@ describe("project directory configuration", () => {
       catalog.items.map((item) => item.target),
       [
         { kind: "browser", url: "https://stock.example.com/" },
-        { kind: "browser", url: "https://garden.example.com/admin/" }
-      ]
+        { kind: "browser", url: "https://garden.example.com/admin/" },
+      ],
     );
   });
 
   it("rejects unsafe endpoints and ambiguous configuration", () => {
     assert.throws(
       () => loadProjectLinks(undefined, undefined, { foliantUrl: "http://stock.example.com/" }),
-      /project links must use HTTPS/
+      /project links must use HTTPS/,
     );
     assert.throws(
       () =>
-        loadProjectLinks(
-          '{"schema_version":1,"catalog_revision":"test","items":[]}',
-          undefined,
-          { gardenUrl: "https://garden.example.com/admin/" }
-        ),
-      /only one project directory source/
+        loadProjectLinks('{"schema_version":1,"catalog_revision":"test","items":[]}', undefined, {
+          gardenUrl: "https://garden.example.com/admin/",
+        }),
+      /only one project directory source/,
     );
   });
 });

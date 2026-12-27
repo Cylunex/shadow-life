@@ -49,22 +49,22 @@ Runtime 兼容，本次目录整理不扩展 Agent 编排或模型调用；Agent
 
 以下命令均从仓库根目录执行：
 
-| 任务 | 命令 | 范围 |
-| --- | --- | --- |
-| 安装 | `pnpm setup` | 根 workspace，使用已有 lockfile |
-| API 开发 | `pnpm dev:server` | API 进程，需要本地数据库与运行配置 |
-| Web 开发 | `pnpm dev:client` | Web 开发服务，与 API 分开启动 |
-| 后台处理 | `pnpm dev:worker` | Worker 进程，需要本地数据库与运行配置 |
-| MCP 工具入口 | `pnpm mcp` | 服务端 MCP 进程，需要 Life API 地址与既有鉴权配置 |
-| 共享检查 | `pnpm check:shared` | shared JSON 生成物、合同类型与测试 |
-| 服务端检查 | `pnpm check:server` | shared 生成物、边界、服务端及合同类型、服务端测试 |
-| 客户端检查 | `pnpm check:client` | 完整合同生成物、边界、客户端及合同类型、客户端范围测试 |
-| 服务端测试 | `pnpm test:server` | 包括 MCP 及其 API 组合测试；数据库测试需测试库 |
-| 客户端测试 | `pnpm test:client` | 客户端范围，排除显式列出的跨层组合测试 |
-| 服务端隔离回归 | `pnpm test:server:offline` | 临时本地 PostgreSQL 与合成数据 |
-| 全量检查 | `pnpm check` | 全 workspace 的生成物、边界、类型与包测试 |
-| 全量隔离回归 | `pnpm test:full:offline` | 全部发现的测试及跨端集成场景，使用临时 PostgreSQL |
-| Web 构建 | `pnpm build:client` | 只构建 Web |
+| 任务           | 命令                       | 范围                                                   |
+| -------------- | -------------------------- | ------------------------------------------------------ |
+| 安装           | `pnpm setup`               | 根 workspace，使用已有 lockfile                        |
+| API 开发       | `pnpm dev:server`          | API 进程，需要本地数据库与运行配置                     |
+| Web 开发       | `pnpm dev:client`          | Web 开发服务，与 API 分开启动                          |
+| 后台处理       | `pnpm dev:worker`          | Worker 进程，需要本地数据库与运行配置                  |
+| MCP 工具入口   | `pnpm mcp`                 | 服务端 MCP 进程，需要 Life API 地址与既有鉴权配置      |
+| 共享检查       | `pnpm check:shared`        | shared JSON 生成物、合同类型与测试                     |
+| 服务端检查     | `pnpm check:server`        | shared 生成物、边界、服务端及合同类型、服务端测试      |
+| 客户端检查     | `pnpm check:client`        | 完整合同生成物、边界、客户端及合同类型、客户端范围测试 |
+| 服务端测试     | `pnpm test:server`         | 包括 MCP 及其 API 组合测试；数据库测试需测试库         |
+| 客户端测试     | `pnpm test:client`         | 客户端范围，排除显式列出的跨层组合测试                 |
+| 服务端隔离回归 | `pnpm test:server:offline` | 临时本地 PostgreSQL 与合成数据                         |
+| 全量检查       | `pnpm check`               | 全 workspace 的生成物、边界、类型与包测试              |
+| 全量隔离回归   | `pnpm test:full:offline`   | 全部发现的测试及跨端集成场景，使用临时 PostgreSQL      |
+| Web 构建       | `pnpm build:client`        | 只构建 Web                                             |
 
 移动客户端的 Gradle 工程及 Kotlin 模型由 [Shadow App](https://github.com/Cylunex/shadow-app) 维护。旧设备交接见 [Shadow App 迁移说明](https://github.com/Cylunex/shadow-app/blob/main/docs/life-replacement.md)。
 

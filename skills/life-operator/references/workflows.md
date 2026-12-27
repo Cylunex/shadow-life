@@ -2,28 +2,28 @@
 
 ## Choose the smallest coherent operation
 
-| User intent | Preferred tools | Meaning |
-|---|---|---|
-| Record an actual meal | `life.record_meal` | Only confirmed intake; optional independent payment |
-| Eaten meal plus order/merchant/images | `life.record_dining` | `consumed_items`, `purchased_items`, `payment`, `sources` commit atomically |
-| Groceries or goods bought for later | `life.record_purchase` | Purchase/payment only; does not invent intake or owned inventory |
-| Same breakfast or usual drink | `life.food_catalog`, `life.record_meal_from_template` | Reuse an explicit saved template or verified recent composition |
-| Correct consumed quantity/time | `life.get_record`, `life.correct_intake` / `life.correct_meal` | Current exact item/meal revision, retaining history |
-| Add purchase details to an existing paid expense | `life.enrich_purchase` | Same payment; exact Library originals or explicit text source; no unrelated unpaid order |
-| Fill missing order line items | `life.update_purchase_items` | Repair the original purchase without a second charge/order |
-| Refund | `money.record_refund` | Link to the original money entry; the meal remains consumed |
-| Statement import / historical bill reconciliation | `money.import_file`, `money.import_file_status`, `money.import_history` / `money.import_review` | Follow [bill reconciliation](bill-reconciliation.md) for exceptions, evidence, resumable corrections and task closeout |
-| Spending / consumed-item rankings | `life.consumption_stats` | Explicit date window, counting unit, currency and coverage |
-| Backfill captured paid bills | `life.activities` / `life.search`, `life.activity_source`, `life.record_captured_expenses` | Use existing capture IDs; preserve originals and platform/account identity; read linked records after the receipt |
-| Historical record lookup | `life.search`, domain record tools | Date/type filters and `next_cursor` |
-| Owned goods / replenishment | `life.owned_items`, `life.save_owned_item`, `money.use_cycles`, `money.set_use_cycle` | Actual acquisition, package size and comparable units |
-| Budget / recurring expense | `money.set_budget`, `money.set_recurring_plan` | Plans do not automatically create paid transactions |
-| Life project or next action | `life.projects`, `life.save_project`, `life.save_action_item`, `life.planning_agenda` | Read current references before editing the complete structure |
-| Food stock | `life.meal_planning` | Use `stock_q` for a name and `stock_state` for `soon`, `past`, `urgent` (both), `unknown` or `empty`. Keep `on` and `time_zone` fixed across pages. Advance `stock_offset` by the number of lots while `stock_truncated` is true. |
-| Meal plan / shopping list | `life.meal_planning`, `life.save_meal_plan`, `life.build_shopping_list` | Planning, buying and eating are distinct states |
-| Health fact / goal | `health.record_measurement`, `health.set_plan` | Manual fact/explicit goal, not synthetic device readings |
-| Travel map / day plan | `travel.workspace`, `travel.save_place`, `travel.save_map`, `travel.set_day_plan` | Actual visits require a separate explicit fact |
-| Save a note / attachment | `library.capture`, `library.revise`, `library.get_item` | Original and revision remain traceable |
+| User intent                                       | Preferred tools                                                                                 | Meaning                                                                                                                                                                                                                           |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Record an actual meal                             | `life.record_meal`                                                                              | Only confirmed intake; optional independent payment                                                                                                                                                                               |
+| Eaten meal plus order/merchant/images             | `life.record_dining`                                                                            | `consumed_items`, `purchased_items`, `payment`, `sources` commit atomically                                                                                                                                                       |
+| Groceries or goods bought for later               | `life.record_purchase`                                                                          | Purchase/payment only; does not invent intake or owned inventory                                                                                                                                                                  |
+| Same breakfast or usual drink                     | `life.food_catalog`, `life.record_meal_from_template`                                           | Reuse an explicit saved template or verified recent composition                                                                                                                                                                   |
+| Correct consumed quantity/time                    | `life.get_record`, `life.correct_intake` / `life.correct_meal`                                  | Current exact item/meal revision, retaining history                                                                                                                                                                               |
+| Add purchase details to an existing paid expense  | `life.enrich_purchase`                                                                          | Same payment; exact Library originals or explicit text source; no unrelated unpaid order                                                                                                                                          |
+| Fill missing order line items                     | `life.update_purchase_items`                                                                    | Repair the original purchase without a second charge/order                                                                                                                                                                        |
+| Refund                                            | `money.record_refund`                                                                           | Link to the original money entry; the meal remains consumed                                                                                                                                                                       |
+| Statement import / historical bill reconciliation | `money.import_file`, `money.import_file_status`, `money.import_history` / `money.import_review` | Follow [bill reconciliation](bill-reconciliation.md) for exceptions, evidence, resumable corrections and task closeout                                                                                                            |
+| Spending / consumed-item rankings                 | `life.consumption_stats`                                                                        | Explicit date window, counting unit, currency and coverage                                                                                                                                                                        |
+| Backfill captured paid bills                      | `life.activities` / `life.search`, `life.activity_source`, `life.record_captured_expenses`      | Use existing capture IDs; preserve originals and platform/account identity; read linked records after the receipt                                                                                                                 |
+| Historical record lookup                          | `life.search`, domain record tools                                                              | Date/type filters and `next_cursor`                                                                                                                                                                                               |
+| Owned goods / replenishment                       | `life.owned_items`, `life.save_owned_item`, `money.use_cycles`, `money.set_use_cycle`           | Actual acquisition, package size and comparable units                                                                                                                                                                             |
+| Budget / recurring expense                        | `money.set_budget`, `money.set_recurring_plan`                                                  | Plans do not automatically create paid transactions                                                                                                                                                                               |
+| Life project or next action                       | `life.projects`, `life.save_project`, `life.save_action_item`, `life.planning_agenda`           | Read current references before editing the complete structure                                                                                                                                                                     |
+| Food stock                                        | `life.meal_planning`                                                                            | Use `stock_q` for a name and `stock_state` for `soon`, `past`, `urgent` (both), `unknown` or `empty`. Keep `on` and `time_zone` fixed across pages. Advance `stock_offset` by the number of lots while `stock_truncated` is true. |
+| Meal plan / shopping list                         | `life.meal_planning`, `life.save_meal_plan`, `life.build_shopping_list`                         | Planning, buying and eating are distinct states                                                                                                                                                                                   |
+| Health fact / goal                                | `health.record_measurement`, `health.set_plan`                                                  | Manual fact/explicit goal, not synthetic device readings                                                                                                                                                                          |
+| Travel map / day plan                             | `travel.workspace`, `travel.save_place`, `travel.save_map`, `travel.set_day_plan`               | Actual visits require a separate explicit fact                                                                                                                                                                                    |
+| Save a note / attachment                          | `library.capture`, `library.revise`, `library.get_item`                                         | Original and revision remain traceable                                                                                                                                                                                            |
 
 Availability is the intersection of the CLI profile and the server's current permissions. Use the
 schema actually exposed by the tool; do not infer optional features from this table alone.
@@ -115,15 +115,15 @@ receipt's resource IDs and revisions rather than guessing an ID type. Meal revis
 revision are different: use the field required by the correction tool. After one correction or image
 attachment, use the newly returned revision for the next change.
 
-| Result | Next step |
-|---|---|
-| `committed`, including `replayed=true` | Already saved; do not create another record |
-| `validation` / `missing_fact` | Fix listed fields; ask only for necessary unknown business facts |
-| `outcome_unknown` | `operations.find` with the original `command_id`; if unresolved, only identical input/key may be retried |
-| Receipt lookup `not_found` | Does not prove the original write failed; it may be in flight or no longer visible |
-| `conflict` | Read current facts and reconcile; never blindly bump revision or replace the command key |
-| `retryable_not_applied` | Retry the same key/input after the reported condition clears |
-| Authorization or contract mismatch | Report the actual connection/version issue; do not bypass the service |
+| Result                                 | Next step                                                                                                |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `committed`, including `replayed=true` | Already saved; do not create another record                                                              |
+| `validation` / `missing_fact`          | Fix listed fields; ask only for necessary unknown business facts                                         |
+| `outcome_unknown`                      | `operations.find` with the original `command_id`; if unresolved, only identical input/key may be retried |
+| Receipt lookup `not_found`             | Does not prove the original write failed; it may be in flight or no longer visible                       |
+| `conflict`                             | Read current facts and reconcile; never blindly bump revision or replace the command key                 |
+| `retryable_not_applied`                | Retry the same key/input after the reported condition clears                                             |
+| Authorization or contract mismatch     | Report the actual connection/version issue; do not bypass the service                                    |
 
 Do not automatically retry a write with modified facts under the old key. A consciously revised user
 intent after checking current facts is a new command. A successful query of an earlier receipt is not
@@ -275,13 +275,29 @@ provided by the user. The existing source-specific tools continue to supply evid
 先读 `life.wellness_review`。用户选定一件愿意做的事后，按当地自然周（周一开始），用已有 `agent.set_intention` 保存健康目标。例如为 2026-11-09 这一周保存以下输入。没有结果时省略 `goal_outcome`。
 
 ```json
-{"scope":"health","key":"wellness.week.2026-11-09","kind":"goal","category":"goal","statement":"周三晚饭后散步一次","assertion":"explicit","valid_from":"2026-11-09","valid_to_exclusive":"2026-11-16","state":"active"}
+{
+  "scope": "health",
+  "key": "wellness.week.2026-11-09",
+  "kind": "goal",
+  "category": "goal",
+  "statement": "周三晚饭后散步一次",
+  "assertion": "explicit",
+  "valid_from": "2026-11-09",
+  "valid_to_exclusive": "2026-11-16",
+  "state": "active"
+}
 ```
 
 下次用 `agent.intentions` 精确查上周、本周和下周。已过期目标也要取回，才能回答“上周说的事做了吗”。
 
 ```json
-{"on":"2026-11-15","scenario":"health","keys":["wellness.week.2026-11-02","wellness.week.2026-11-09","wellness.week.2026-11-16"],"include_inactive":true,"limit":10}
+{
+  "on": "2026-11-15",
+  "scenario": "health",
+  "keys": ["wellness.week.2026-11-02", "wellness.week.2026-11-09", "wellness.week.2026-11-16"],
+  "include_inactive": true,
+  "limit": 10
+}
 ```
 
 只使用 `scope=health`、`kind=goal` 的匹配行。本人明确回报结果时，用原字段、原 ID 和当前 `expected_revision` 再调用 `agent.set_intention`，附更正原因。已完成写 `goal_outcome="completed"`，本人明确没做写 `"not_done"`，撤回结果写 `null`。缺记录时保持未知。同周改约定要更新原目标，与复盘有关的建议本身不产生目标或提醒。

@@ -16,13 +16,13 @@
 
 ## 验证
 
-| 检查 | 结果 |
-| --- | --- |
-| `pnpm check` | 合同生成、依赖边界、类型与包测试通过 |
-| `pnpm test:full:offline` | 最终 **495/495**，无跳过 |
-| `pnpm --filter @shadow/web build` | 通过；沿用既有大 bundle 提示 |
-| `pnpm test:consumption:web:offline` | 真实本地 API 和隔离 PostgreSQL，1440px／390px 浏览器通过 |
-| Android `:app:compileDebugKotlin :app:testDebugUnitTest :app:lintDebug` | 编译、**88** 项单测与 lint 通过 |
+| 检查                                                                    | 结果                                                     |
+| ----------------------------------------------------------------------- | -------------------------------------------------------- |
+| `pnpm check`                                                            | 合同生成、依赖边界、类型与包测试通过                     |
+| `pnpm test:full:offline`                                                | 最终 **495/495**，无跳过                                 |
+| `pnpm --filter @shadow/web build`                                       | 通过；沿用既有大 bundle 提示                             |
+| `pnpm test:consumption:web:offline`                                     | 真实本地 API 和隔离 PostgreSQL，1440px／390px 浏览器通过 |
+| Android `:app:compileDebugKotlin :app:testDebugUnitTest :app:lintDebug` | 编译、**88** 项单测与 lint 通过                          |
 
 浏览器覆盖：首页消费入口、付款与无付款购买、来源正文、关联已有餐次后的实际回读、付款数量不增加、详情不重复渲染、账单候选确认后直达消费详情、搜索和窄屏无横向溢出。桌面与窄屏截图已检查。
 

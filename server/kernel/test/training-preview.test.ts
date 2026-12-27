@@ -11,7 +11,7 @@ test("preview wraps Sunday to Monday, preserving all next plans without carrying
   assert.equal(preview.days_ahead, 1);
   assert.deepEqual(preview.plans, [
     { id: "a", title: "下肢", theme: "腿", recorded: false },
-    { id: "b", title: "伸展", theme: null, recorded: false }
+    { id: "b", title: "伸展", theme: null, recorded: false },
   ]);
   const thursday = trainingPreview([plan], "2026-12-24", 1);
   assert.equal(thursday.days_ahead, 0);

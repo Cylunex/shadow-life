@@ -50,6 +50,12 @@ Use Node 24 and pnpm 11. Install once from the repository root:
 pnpm setup
 ```
 
+Run `pnpm format` before submitting changes. The pinned Prettier version formats TypeScript, JavaScript,
+CSS, HTML, JSON, YAML and Markdown with two spaces, LF and a target width of 110 columns.
+`pnpm check` includes the read-only `pnpm format:check` gate. For Python changes, install uv and run
+`pnpm format:python` and `pnpm format:python:check` (Ruff, four spaces). Keep the lockfile, generated contracts,
+recorded JSON fixtures and checksummed SQL migrations out of automatic formatting.
+
 Run the API and Web development servers in separate terminals; start the worker when background jobs are needed:
 
 ```bash
@@ -62,12 +68,12 @@ The API and worker require local PostgreSQL and runtime configuration; the accep
 [the configuration example](.env.example). Keep actual configuration and secrets outside tracked files. The API
 does not embed or serve the Web application. Mobile development and release belong to [Shadow App](https://github.com/Cylunex/shadow-app).
 
-| Work | Root commands |
-| --- | --- |
-| Server | `pnpm check:server`, `pnpm test:server:offline` |
-| Web and CLI | `pnpm check:client`, `pnpm test:client`, `pnpm build:client` |
-| Shared contracts | `pnpm check:shared` |
-| Cross-side changes | `pnpm check`, `pnpm test:full:offline` |
+| Work               | Root commands                                                |
+| ------------------ | ------------------------------------------------------------ |
+| Server             | `pnpm check:server`, `pnpm test:server:offline`              |
+| Web and CLI        | `pnpm check:client`, `pnpm test:client`, `pnpm build:client` |
+| Shared contracts   | `pnpm check:shared`                                          |
+| Cross-side changes | `pnpm check`, `pnpm test:full:offline`                       |
 
 The offline database suites use a disposable local PostgreSQL instance and synthetic data. Scope checks help daily
 development; shared-contract or cross-client changes still require full validation. `build:client` builds Web;

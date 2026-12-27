@@ -4,12 +4,12 @@
 
 ## 借鉴点 → Life 既有能力 → 本次增量
 
-| 借鉴点 | Life 既有能力 | 本次增量 |
-| --- | --- | --- |
-| [Memos 的日历与时间线](https://github.com/usememos/memos/blob/main/CHANGELOG.md)、[Immich 的同日回忆](https://github.com/immich-app/immich/discussions/16624) | 统一记录时间线、领域内事实和来源详情 | `life.day` 按指定本地日汇集已授权领域，并返回总数、游标和来源；`life.memories` 从前五年的同月同日确定性回取真实记录。Web Records 与 Android Records 可直接打开来源。 |
-| [Actual Budget 的导入与对账](https://actualbudget.org/docs/transactions/importing/) | Money 候选导入和确认入账 | 月度核对继续只计算候选状态；日视图只读取已确认账目，不把待核对候选算作支出。 |
-| [Tandoor 的食谱、计划与购物](https://docs.tandoor.dev/features/shopping/) | Meals 食谱、计划、手动库存与已记录餐次 | 日视图保留餐次事实，并仅展示餐次与付款间真实存在的关联；计划和库存不被推断为已食用。 |
-| [Super Productivity 的项目与行动](https://github.com/super-productivity/super-productivity)、[AdventureLog 的旅行记录](https://github.com/seanmorley15/AdventureLog) | 生活项目行动、旅行计划与实际记录 | 行动完成时刻独立保存，完成事件按所选时区入日；旅程只展示可见内容。已有旅程与账目明确关系时提供相互来源链接。 |
+| 借鉴点                                                                                                                                                               | Life 既有能力                          | 本次增量                                                                                                                                                             |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Memos 的日历与时间线](https://github.com/usememos/memos/blob/main/CHANGELOG.md)、[Immich 的同日回忆](https://github.com/immich-app/immich/discussions/16624)        | 统一记录时间线、领域内事实和来源详情   | `life.day` 按指定本地日汇集已授权领域，并返回总数、游标和来源；`life.memories` 从前五年的同月同日确定性回取真实记录。Web Records 与 Android Records 可直接打开来源。 |
+| [Actual Budget 的导入与对账](https://actualbudget.org/docs/transactions/importing/)                                                                                  | Money 候选导入和确认入账               | 月度核对继续只计算候选状态；日视图只读取已确认账目，不把待核对候选算作支出。                                                                                         |
+| [Tandoor 的食谱、计划与购物](https://docs.tandoor.dev/features/shopping/)                                                                                            | Meals 食谱、计划、手动库存与已记录餐次 | 日视图保留餐次事实，并仅展示餐次与付款间真实存在的关联；计划和库存不被推断为已食用。                                                                                 |
+| [Super Productivity 的项目与行动](https://github.com/super-productivity/super-productivity)、[AdventureLog 的旅行记录](https://github.com/seanmorley15/AdventureLog) | 生活项目行动、旅行计划与实际记录       | 行动完成时刻独立保存，完成事件按所选时区入日；旅程只展示可见内容。已有旅程与账目明确关系时提供相互来源链接。                                                         |
 
 ## 数据与交互约束
 

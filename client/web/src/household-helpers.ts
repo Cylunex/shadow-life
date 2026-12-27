@@ -10,7 +10,8 @@ function parseYmdUtc(value: string): number | null {
   const day = Number(match[3]);
   const ms = Date.UTC(year, month - 1, day);
   const check = new Date(ms);
-  if (check.getUTCFullYear() !== year || check.getUTCMonth() + 1 !== month || check.getUTCDate() !== day) return null;
+  if (check.getUTCFullYear() !== year || check.getUTCMonth() + 1 !== month || check.getUTCDate() !== day)
+    return null;
   return ms;
 }
 
@@ -30,22 +31,26 @@ export function dueStatusLabel(dueOn: string, asOf: string): string {
   return `还有 ${diff} 天`;
 }
 
-export function cardExpiryNotice(expiresOn: string | null | undefined, today: string, windowDays = 30): string | null {
+export function cardExpiryNotice(
+  expiresOn: string | null | undefined,
+  today: string,
+  windowDays = 30,
+): string | null {
   if (!expiresOn) return null;
   const diff = calendarDayDiff(today, expiresOn);
   if (diff === null || diff < 0 || diff > windowDays) return null;
   return diff === 0 ? "今天到期" : `剩 ${diff} 天到期`;
 }
 
-export function cadenceText(cadence:RecurringPlanLike["cadence"],rule:string,days?:number|null){
-  const every=Number(rule.match(/;INTERVAL=(\d+)/u)?.[1]??1);
-  if(cadence==="interval")return `每 ${days??every} 天`;
-  const unit={daily:"天",weekly:"周",monthly:"月",yearly:"年"}[cadence];
-  return every===1?"每"+unit:`每 ${every} ${cadence==="monthly"?"个月":unit}`;
+export function cadenceText(cadence: RecurringPlanLike["cadence"], rule: string, days?: number | null) {
+  const every = Number(rule.match(/;INTERVAL=(\d+)/u)?.[1] ?? 1);
+  if (cadence === "interval") return `每 ${days ?? every} 天`;
+  const unit = { daily: "天", weekly: "周", monthly: "月", yearly: "年" }[cadence];
+  return every === 1 ? "每" + unit : `每 ${every} ${cadence === "monthly" ? "个月" : unit}`;
 }
 
 export type RecurringPlanLike = {
-  recurrence_rule?:string;
+  recurrence_rule?: string;
   amount: string | null;
   currency: string;
   cadence: "daily" | "weekly" | "monthly" | "yearly" | "interval";
@@ -69,15 +74,18 @@ export type RecurringCurrencySummary = {
  * unknown amounts are never treated as zero, and daily/weekly/interval plans are counted separately.
  */
 export function summarizeRecurringPlans(plans: ReadonlyArray<RecurringPlanLike>): RecurringCurrencySummary[] {
-  const buckets = new Map<string, {
-    activeCount: number;
-    monthlyCount: number;
-    yearlyCount: number;
-    otherCadenceCount: number;
-    unknownAmountCount: number;
-    monthlyMicros: bigint;
-    yearlyMicros: bigint;
-  }>();
+  const buckets = new Map<
+    string,
+    {
+      activeCount: number;
+      monthlyCount: number;
+      yearlyCount: number;
+      otherCadenceCount: number;
+      unknownAmountCount: number;
+      monthlyMicros: bigint;
+      yearlyMicros: bigint;
+    }
+  >();
 
   for (const plan of plans) {
     if (plan.state !== "active") continue;
@@ -88,12 +96,12 @@ export function summarizeRecurringPlans(plans: ReadonlyArray<RecurringPlanLike>)
       otherCadenceCount: 0,
       unknownAmountCount: 0,
       monthlyMicros: 0n,
-      yearlyMicros: 0n
+      yearlyMicros: 0n,
     };
     bucket.activeCount += 1;
     if (plan.amount === null) {
       bucket.unknownAmountCount += 1;
-    } else if (Number(plan.recurrence_rule?.match(/;INTERVAL=(\d+)/u)?.[1]??1)>1) {
+    } else if (Number(plan.recurrence_rule?.match(/;INTERVAL=(\d+)/u)?.[1] ?? 1) > 1) {
       bucket.otherCadenceCount += 1;
     } else if (plan.cadence === "monthly") {
       bucket.monthlyCount += 1;
@@ -121,30 +129,45 @@ export function summarizeRecurringPlans(plans: ReadonlyArray<RecurringPlanLike>)
         otherCadenceCount: bucket.otherCadenceCount,
         unknownAmountCount: bucket.unknownAmountCount,
         monthlyEquivalent: hasFixed ? formatMicros(monthlyEq) : null,
-        yearlyEquivalent: hasFixed ? formatMicros(yearlyEq) : null
+        yearlyEquivalent: hasFixed ? formatMicros(yearlyEq) : null,
       };
     });
 }
 
-type ItemCost={event_kind:string;cost_entry_id?:string|null|undefined;cost_currency?:string|null|undefined;cost_amount?:string|null|undefined};
-export function maintenanceCosts(events:ReadonlyArray<ItemCost>){
-  const seen=new Set<string>(),totals=new Map<string,bigint>();
-  for(const event of events){
-    const {event_kind,cost_entry_id:id,cost_currency:currency,cost_amount:amount}=event;
-    if((event_kind!=="maintenance"&&event_kind!=="repair")||!id||!currency||!amount||seen.has(id))continue;
+type ItemCost = {
+  event_kind: string;
+  cost_entry_id?: string | null | undefined;
+  cost_currency?: string | null | undefined;
+  cost_amount?: string | null | undefined;
+};
+export function maintenanceCosts(events: ReadonlyArray<ItemCost>) {
+  const seen = new Set<string>(),
+    totals = new Map<string, bigint>();
+  for (const event of events) {
+    const { event_kind, cost_entry_id: id, cost_currency: currency, cost_amount: amount } = event;
+    if (
+      (event_kind !== "maintenance" && event_kind !== "repair") ||
+      !id ||
+      !currency ||
+      !amount ||
+      seen.has(id)
+    )
+      continue;
     seen.add(id);
-    totals.set(currency,(totals.get(currency)??0n)+micros(amount));
+    totals.set(currency, (totals.get(currency) ?? 0n) + micros(amount));
   }
-  return [...totals.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([currency,amount])=>({currency,amount:formatMicros(amount)}));
+  return [...totals.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([currency, amount]) => ({ currency, amount: formatMicros(amount) }));
 }
 
-export function formatSleepDuration(minutes: number, showTotal=true): string {
+export function formatSleepDuration(minutes: number, showTotal = true): string {
   const safe = Math.max(0, Math.round(minutes));
   if (safe < 60) return `${safe} 分钟`;
   const hours = Math.floor(safe / 60);
   const rem = safe % 60;
-  const label=rem===0?`${hours} 小时`:`${hours} 小时 ${rem} 分钟`;
-  return showTotal?`${label}（${safe} 分钟）`:label;
+  const label = rem === 0 ? `${hours} 小时` : `${hours} 小时 ${rem} 分钟`;
+  return showTotal ? `${label}（${safe} 分钟）` : label;
 }
 
 export type MorningDayLike = {
@@ -164,9 +187,12 @@ export type MorningWindowSummary = {
 
 /** Summarizes a morning window over recorded days only; missing days are never treated as zero. */
 export function summarizeMorningWindow(days: ReadonlyArray<MorningDayLike>): MorningWindowSummary {
-  let sleepDays = 0, sleepSum = 0;
-  let energyDays = 0, energySum = 0;
-  let qualityDays = 0, qualitySum = 0;
+  let sleepDays = 0,
+    sleepSum = 0;
+  let energyDays = 0,
+    energySum = 0;
+  let qualityDays = 0,
+    qualitySum = 0;
   for (const row of days) {
     if (row.sleep && Number.isFinite(row.sleep.minutes)) {
       sleepDays += 1;
@@ -188,7 +214,7 @@ export function summarizeMorningWindow(days: ReadonlyArray<MorningDayLike>): Mor
     energyDays,
     avgEnergy: energyDays > 0 ? (energySum / energyDays).toFixed(1) : null,
     qualityDays,
-    avgQuality: qualityDays > 0 ? (qualitySum / qualityDays).toFixed(1) : null
+    avgQuality: qualityDays > 0 ? (qualitySum / qualityDays).toFixed(1) : null,
   };
 }
 
@@ -199,38 +225,51 @@ const word = /[\p{L}\p{N}][\p{L}\p{N}\p{M}]*(?:['’_-][\p{L}\p{N}][\p{L}\p{N}\p
 export function estimateReadingSummary(text: string | null | undefined) {
   if (!text) return null;
   let cjk = 0;
-  const rest = text.replace(ideograph, () => { cjk++; return " "; });
+  const rest = text.replace(ideograph, () => {
+    cjk++;
+    return " ";
+  });
   const units = cjk + (rest.match(word)?.length ?? 0);
   if (!units) return null;
   // Keep the unrounded duration for the remaining-time calculation.
   const duration = (cjk * 4 + (units - cjk) * 7) / 1400;
   const minutes = Math.ceil(duration);
-  return { units, minutes, duration, label: `约 ${units.toLocaleString("zh-CN")} 字词 · 预计 ${minutes} 分钟` };
+  return {
+    units,
+    minutes,
+    duration,
+    label: `约 ${units.toLocaleString("zh-CN")} 字词 · 预计 ${minutes} 分钟`,
+  };
 }
 
 export function readingTimeLeft(duration: number, progress: number) {
   if (progress <= 0 || progress >= 1) return "";
-  return ` · 还需约 ${Math.max(1,Math.ceil(duration * (1 - progress) - 1e-9))} 分钟`;
+  return ` · 还需约 ${Math.max(1, Math.ceil(duration * (1 - progress) - 1e-9))} 分钟`;
 }
 
-export function morningWeeks(days: ReadonlyArray<MorningDayLike & {wake_date:string}>, end:string) {
-  function week(first:number) {
-    return summarizeMorningWindow(days.filter(row=>{
-      const age=calendarDayDiff(row.wake_date,end);
-      return age!==null&&age>=first&&age<first+7;
-    }));
+export function morningWeeks(days: ReadonlyArray<MorningDayLike & { wake_date: string }>, end: string) {
+  function week(first: number) {
+    return summarizeMorningWindow(
+      days.filter((row) => {
+        const age = calendarDayDiff(row.wake_date, end);
+        return age !== null && age >= first && age < first + 7;
+      }),
+    );
   }
-  return [week(0),week(7)] as const;
+  return [week(0), week(7)] as const;
 }
 
-export function consumableRemainingPercent(initial: string | null | undefined, remaining: string | null | undefined): number | null {
+export function consumableRemainingPercent(
+  initial: string | null | undefined,
+  remaining: string | null | undefined,
+): number | null {
   if (!initial || remaining === null || remaining === undefined) return null;
   try {
     const total = micros(initial);
     const left = micros(remaining);
     if (total <= 0n) return null;
     if (left <= 0n) return 0;
-    if(left*100n<total)return Number(left*100n)/Number(total);
+    if (left * 100n < total) return Number(left * 100n) / Number(total);
     const pct = Number((left * 100n) / total);
     return Math.min(100, Math.max(0, pct));
   } catch {
@@ -248,7 +287,9 @@ export function depletionStatusLabel(projectedOn: string | null | undefined, asO
 }
 
 export function summarizeStatsCurrencies(
-  monthly: ReadonlyArray<{ spend: ReadonlyArray<{ currency: string; gross: string; refund: string; net: string }> }>
+  monthly: ReadonlyArray<{
+    spend: ReadonlyArray<{ currency: string; gross: string; refund: string; net: string }>;
+  }>,
 ): Array<{ currency: string; gross: string; refund: string; net: string }> {
   const buckets = new Map<string, { gross: bigint; refund: bigint; net: bigint }>();
   for (const month of monthly) {
@@ -267,6 +308,6 @@ export function summarizeStatsCurrencies(
       currency,
       gross: formatMicros(value.gross),
       refund: formatMicros(value.refund),
-      net: formatMicros(value.net)
+      net: formatMicros(value.net),
     }));
 }

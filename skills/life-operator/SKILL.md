@@ -19,10 +19,10 @@ belongs in a launcher. No MCP process or registration is needed.
 - Reads use the capability input object. Writes use `{ "command_id": "cmd_...", "input": {...} }`.
 - Image and statement upload helpers accept `{ "path": "/absolute/media/file" }`.
 - Output is one JSON result or error; inspect `isError` and the receipt before claiming success.
- Read
-[workflows](references/workflows.md) for the relevant task and
-[validated examples](references/examples.json) when constructing a new input shape.
-The examples contain fictional records and illustrative IDs; replace them with real tool results.
+  Read
+  [workflows](references/workflows.md) for the relevant task and
+  [validated examples](references/examples.json) when constructing a new input shape.
+  The examples contain fictional records and illustrative IDs; replace them with real tool results.
 
 - Execute ordinary requested recording and corrections directly; ask only for a necessary missing fact.
 - Use `agent.discover` to find tools by business term or scenario before guessing input shapes;

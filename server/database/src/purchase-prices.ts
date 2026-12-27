@@ -1,28 +1,40 @@
-import {sql} from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
-import {purchasePriceSpecSchema,type PriceQuery,type PurchasePrices} from "@shadow/contracts";
-import {conflict,type TransactionStore} from "@shadow/kernel";
+import { purchasePriceSpecSchema, type PriceQuery, type PurchasePrices } from "@shadow/contracts";
+import { conflict, type TransactionStore } from "@shadow/kernel";
 
-type Database=Pick<NodePgDatabase,"execute">;
-type Write=Parameters<TransactionStore["executeDomainWrite"]>[0];
-export async function savePriceSpec(database:Database,{subjectId,command,nextId}:Write):ReturnType<TransactionStore["executeDomainWrite"]>{
-  const v=purchasePriceSpecSchema.parse(command.input);
-  const source=await database.execute(sql`select i.id from purchase_items i join purchases p on p.id=i.purchase_id
+type Database = Pick<NodePgDatabase, "execute">;
+type Write = Parameters<TransactionStore["executeDomainWrite"]>[0];
+export async function savePriceSpec(
+  database: Database,
+  { subjectId, command, nextId }: Write,
+): ReturnType<TransactionStore["executeDomainWrite"]> {
+  const v = purchasePriceSpecSchema.parse(command.input);
+  const source =
+    await database.execute(sql`select i.id from purchase_items i join purchases p on p.id=i.purchase_id
     join consumption_records r on r.id=p.record_id where p.subject_id=${subjectId} and i.id=${v.purchase_item_id} and r.state='confirmed'
     and i.detail_role<>'folded_summary' and (${v.discount}::numeric=0 or i.line_amount>=${v.discount}::numeric) for update of i`);
-  if(!source.rowCount)throw conflict("购买明细不可用或优惠超过行金额");
-  const prior=(await database.execute<{id:string;revision:number}>(sql`select id,revision from purchase_price_specs where purchase_item_id=${v.purchase_item_id}`)).rows[0];
-  if(prior?.revision!==v.expected_revision)throw conflict("规格已更新，请重新读取");
-  const id=prior?.id??nextId("pricespec"),revision=(prior?.revision??0)+1;
+  if (!source.rowCount) throw conflict("购买明细不可用或优惠超过行金额");
+  const prior = (
+    await database.execute<{ id: string; revision: number }>(
+      sql`select id,revision from purchase_price_specs where purchase_item_id=${v.purchase_item_id}`,
+    )
+  ).rows[0];
+  if (prior?.revision !== v.expected_revision) throw conflict("规格已更新，请重新读取");
+  const id = prior?.id ?? nextId("pricespec"),
+    revision = (prior?.revision ?? 0) + 1;
   await database.execute(sql`insert into purchase_price_specs(id,subject_id,purchase_item_id,product,pack_count,pack_size,unit,price_basis,discount,revision)
     values(${id},${subjectId},${v.purchase_item_id},${v.product},${v.pack_count},${v.pack_size},${v.unit},${v.price_basis},${v.discount},${revision})
     on conflict(purchase_item_id) do update set product=excluded.product,pack_count=excluded.pack_count,pack_size=excluded.pack_size,
     unit=excluded.unit,price_basis=excluded.price_basis,discount=excluded.discount,revision=excluded.revision`);
-  return {resources:[{type:"purchase_price_spec",id,revision}],actualValues:{purchase_item_id:v.purchase_item_id,revision}};
+  return {
+    resources: [{ type: "purchase_price_spec", id, revision }],
+    actualValues: { purchase_item_id: v.purchase_item_id, revision },
+  };
 }
 
 // Shared by price history and owned items. p and i are the purchase and line aliases.
-export function lineRefunds(){
+export function lineRefunds() {
   return sql`    left join lateral(select sum(f.amount) total,bool_or(f.amount<>alloc.total) unassigned,sum(alloc.item_total) line_refund
       from active_purchase_refunds f cross join lateral(select coalesce(sum(a.amount),0) total,
         coalesce(sum(a.amount) filter(where c.purchase_item_id=i.id),0) item_total from return_allocations a join return_cases c on c.id=a.case_id
@@ -30,7 +42,7 @@ export function lineRefunds(){
 `;
 }
 
-export function priceSamples(subject:string){
+export function priceSamples(subject: string) {
   return sql`with base as (
     select i.id,p.record_id,p.occurred_on,p.merchant,p.currency,i.raw_name,i.line_amount,
       coalesce(s.product,a.target_value,i.raw_name) product,
@@ -54,12 +66,13 @@ export function priceSamples(subject:string){
     from priced
   )`;
 }
-export async function readPrices(database:Database,subject:string,v:PriceQuery){
-  const data=priceSamples(subject);
+export async function readPrices(database: Database, subject: string, v: PriceQuery) {
+  const data = priceSamples(subject);
   // One row per order, even if an item was split across lines. Compare only matching
   // currencies, units and price bases. A calendar day does not imply an order of purchases.
-  const compare=v.product&&!v.item_id&&!v.query;
-  const trends=compare?sql`, orders as (
+  const compare = v.product && !v.item_id && !v.query;
+  const trends = compare
+    ? sql`, orders as (
     select product,currency,base_unit,price_basis,record_id,occurred_on,merchant,
       round(sum(line_amount-discount-line_refund)/sum(quantity),6) price
     from samples where product=${v.product} and unit_price>0
@@ -86,9 +99,12 @@ export async function readPrices(database:Database,subject:string,v:PriceQuery){
   ), comparisons as (
     select g.*,coalesce(m.prior_purchases,0) prior_purchases,m.prior_median
     from groups_by_price g left join medians m using(currency,base_unit,price_basis)
-  )`:sql``;
-  const result=await database.execute<{
-    coverage:PurchasePrices["coverage"];items:PurchasePrices["items"];comparisons?:PurchasePrices["comparisons"];
+  )`
+    : sql``;
+  const result = await database.execute<{
+    coverage: PurchasePrices["coverage"];
+    items: PurchasePrices["items"];
+    comparisons?: PurchasePrices["comparisons"];
   }>(sql`${data}${trends}, stats as (
     select count(*)::int total,count(*) filter(where product is not null)::int identified,count(*) filter(where quantity>0)::int convertible,
       count(unit_price)::int comparable,(select count(distinct product)::int from (select product from samples where unit_price is not null
@@ -99,15 +115,21 @@ export async function readPrices(database:Database,subject:string,v:PriceQuery){
     case when unit_price is not null then null when line_amount=0 then 'free_item' when unassigned then 'unallocated_refund'
       when line_amount is null then 'missing_line_amount' when line_amount<discount+line_refund then 'deductions_exceed_amount'
       when quantity>0 then 'zero_net' else 'missing_spec' end unavailable_reason
-    from samples where true ${v.product?sql`and product=${v.product}`:sql` `}
-      ${v.query?sql`and (strpos(lower(product),lower(${v.query}))>0 or strpos(lower(raw_name),lower(${v.query}))>0)`:sql` `}
-      ${v.item_id?sql`and id=${v.item_id}`:sql` `} ${v.before_id?sql`and (occurred_on,id)<(${v.before_on}::date,${v.before_id})`:sql` `}
-    order by occurred_on desc,id desc limit ${v.limit+1}
+    from samples where true ${v.product ? sql`and product=${v.product}` : sql` `}
+      ${v.query ? sql`and (strpos(lower(product),lower(${v.query}))>0 or strpos(lower(raw_name),lower(${v.query}))>0)` : sql` `}
+      ${v.item_id ? sql`and id=${v.item_id}` : sql` `} ${v.before_id ? sql`and (occurred_on,id)<(${v.before_on}::date,${v.before_id})` : sql` `}
+    order by occurred_on desc,id desc limit ${v.limit + 1}
   ) select to_jsonb(stats) coverage,
     (select coalesce(jsonb_agg(page order by occurred_on desc,id desc),'[]'::jsonb) from page) items
-    ${compare?sql`,(select coalesce(jsonb_agg(comparisons order by currency,base_unit,price_basis),'[]'::jsonb) from comparisons) comparisons`:sql``}
+    ${compare ? sql`,(select coalesce(jsonb_agg(comparisons order by currency,base_unit,price_basis),'[]'::jsonb) from comparisons) comparisons` : sql``}
   from stats`);
-  const {items:rows,coverage,comparisons}=result.rows[0]!;
-  const items=rows.slice(0,v.limit),last=items.at(-1);
-  return {items,coverage,...(comparisons?{comparisons}:{}),next:rows.length>v.limit&&last?{before_on:last.occurred_on,before_id:last.id}:null};
+  const { items: rows, coverage, comparisons } = result.rows[0]!;
+  const items = rows.slice(0, v.limit),
+    last = items.at(-1);
+  return {
+    items,
+    coverage,
+    ...(comparisons ? { comparisons } : {}),
+    next: rows.length > v.limit && last ? { before_on: last.occurred_on, before_id: last.id } : null,
+  };
 }

@@ -4,13 +4,13 @@
 
 ## 对照项目和实际用法
 
-| 场景 | 参考项目 | Life 的取舍 |
-| --- | --- | --- |
-| 找回往年同日 | [ReminDiary](https://github.com/grantstephens/ReminDiary#readme)按年份呈现同日记录。 | 「今天 → 最近动态 → 记录月历」按年份显示过去五年的同日总数，每年预览最多三条。点「查看当天全部」可逐页打开当天的来源。2 月 29 日只匹配闰年。 |
-| 找出记录集中的日子 | [Journal](https://github.com/phoenixperry/journal#readme)在日历标出写过日记的日期，[Compendium](https://github.com/pentasir/compendium#readme)让用户从热力图进入某一天。 | 月历格子同时显示条数，颜色深浅取决于当月相对数量。可切换领域和测量合并方式。页面地址保存所选日期、领域和口径，刷新后可继续查看。 |
-| 找出尚未完成的行动 | [Kanboard 的组合搜索](https://docs.kanboard.org/v1/user/search/)支持按文字、状态和到期日筛选。 | 「计划 → 生活项目」搜索名称、目标、里程碑或行动，可再筛选进行中、逾期、今天到期或未定日期。命中后显示整个项目，进度排除已取消行动。 |
-| 处理收到的提醒 | [Novu Inbox](https://docs.novu.co/platform/inbox/overview)集中展示通知和偏好，[Inbox & Chill](https://github.com/brandonlucasgreen/inbox-and-chill#readme)提供已读切换和稍后处理。 | 可以组合阅读状态和提醒时间，每页 20 条。延后一小时或指定本地时间，默认填入明天 9 点。切换筛选或标记已读时保留未保存的静默设置。 |
-| 准备下一趟行李 | [Kit Check](https://github.com/rwrife/kit-check#readme)区分备好与本次省略，[Pack Buddy](https://github.com/Steellow/pack-buddy#readme)支持清单复用和进度跟踪。 | 从有权查看的其他旅程填入事项名称，略过无需准备项，原来的备注、标识和勾选状态留在原旅程。可先编辑草稿再加入，也可一次粘贴多行。新增时按规范化名称去重，每趟最多 200 项。 |
+| 场景               | 参考项目                                                                                                                                                                           | Life 的取舍                                                                                                                                                             |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 找回往年同日       | [ReminDiary](https://github.com/grantstephens/ReminDiary#readme)按年份呈现同日记录。                                                                                               | 「今天 → 最近动态 → 记录月历」按年份显示过去五年的同日总数，每年预览最多三条。点「查看当天全部」可逐页打开当天的来源。2 月 29 日只匹配闰年。                            |
+| 找出记录集中的日子 | [Journal](https://github.com/phoenixperry/journal#readme)在日历标出写过日记的日期，[Compendium](https://github.com/pentasir/compendium#readme)让用户从热力图进入某一天。           | 月历格子同时显示条数，颜色深浅取决于当月相对数量。可切换领域和测量合并方式。页面地址保存所选日期、领域和口径，刷新后可继续查看。                                        |
+| 找出尚未完成的行动 | [Kanboard 的组合搜索](https://docs.kanboard.org/v1/user/search/)支持按文字、状态和到期日筛选。                                                                                     | 「计划 → 生活项目」搜索名称、目标、里程碑或行动，可再筛选进行中、逾期、今天到期或未定日期。命中后显示整个项目，进度排除已取消行动。                                     |
+| 处理收到的提醒     | [Novu Inbox](https://docs.novu.co/platform/inbox/overview)集中展示通知和偏好，[Inbox & Chill](https://github.com/brandonlucasgreen/inbox-and-chill#readme)提供已读切换和稍后处理。 | 可以组合阅读状态和提醒时间，每页 20 条。延后一小时或指定本地时间，默认填入明天 9 点。切换筛选或标记已读时保留未保存的静默设置。                                         |
+| 准备下一趟行李     | [Kit Check](https://github.com/rwrife/kit-check#readme)区分备好与本次省略，[Pack Buddy](https://github.com/Steellow/pack-buddy#readme)支持清单复用和进度跟踪。                     | 从有权查看的其他旅程填入事项名称，略过无需准备项，原来的备注、标识和勾选状态留在原旅程。可先编辑草稿再加入，也可一次粘贴多行。新增时按规范化名称去重，每趟最多 200 项。 |
 
 ## 数据口径和接口
 

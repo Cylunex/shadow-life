@@ -17,18 +17,18 @@ Android、CLI 与 MCP；共享合同集中在 `shared/contracts`。包名与依�
 
 ## 验证结果
 
-| 验证 | 结果 |
-| --- | --- |
-| `pnpm install --frozen-lockfile --ignore-scripts` | 通过；依赖解析及完整性记录未变，仅 workspace 路径调整 |
-| `pnpm -r --if-present typecheck` | 全部通过 |
-| `pnpm check:shared` | 生成物、类型与 41 项合同测试通过 |
-| `pnpm check:server` | 生成物、边界与类型通过；普通测试 221 通过、86 项因未提供测试库跳过 |
-| `pnpm test:server:offline` | 307/307 通过，无跳过，使用临时 PostgreSQL |
-| `pnpm check:client` | 完整生成物、边界与类型通过；147/147 测试通过 |
-| `pnpm test:full:offline` | 433/433 通过，无跳过，包含跨端集成场景 |
-| `pnpm build:client` | Web 构建通过；仍有现有的大于 500 kB chunk 提示 |
-| Android `:app:compileDebugKotlin :app:testDebugUnitTest --offline` | 编译与 70 项单测通过，16 个测试套件，无失败或跳过 |
-| `git diff --check` | 通过 |
+| 验证                                                               | 结果                                                               |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| `pnpm install --frozen-lockfile --ignore-scripts`                  | 通过；依赖解析及完整性记录未变，仅 workspace 路径调整              |
+| `pnpm -r --if-present typecheck`                                   | 全部通过                                                           |
+| `pnpm check:shared`                                                | 生成物、类型与 41 项合同测试通过                                   |
+| `pnpm check:server`                                                | 生成物、边界与类型通过；普通测试 221 通过、86 项因未提供测试库跳过 |
+| `pnpm test:server:offline`                                         | 307/307 通过，无跳过，使用临时 PostgreSQL                          |
+| `pnpm check:client`                                                | 完整生成物、边界与类型通过；147/147 测试通过                       |
+| `pnpm test:full:offline`                                           | 433/433 通过，无跳过，包含跨端集成场景                             |
+| `pnpm build:client`                                                | Web 构建通过；仍有现有的大于 500 kB chunk 提示                     |
+| Android `:app:compileDebugKotlin :app:testDebugUnitTest --offline` | 编译与 70 项单测通过，16 个测试套件，无失败或跳过                  |
+| `git diff --check`                                                 | 通过                                                               |
 
 分侧套件都包含共享合同与工具测试，因此测试数不能相加作为完整套件总数。Android 验证使用本机 JDK 17
 与 Gradle 8.13，没有执行 assemble 或 APK 打包，也没有新增设备 UI 验收。

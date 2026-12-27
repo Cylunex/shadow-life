@@ -3,15 +3,16 @@
 Reads one private JSON request from stdin; never accepts passwords on argv.
 Archives are read in memory, never extracted. Optional AES ZIP support uses pyzipper.
 """
-import csv
+
 import base64
+import csv
 import io
 import json
 import re
 import sys
 import zipfile
 from datetime import datetime, timedelta
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import PurePosixPath
 from xml.etree import ElementTree as ET
 
@@ -48,7 +49,9 @@ def xlsx_date_styles(z):
     if "xl/styles.xml" not in z.namelist():
         return {}
     root = xml(z.read("xl/styles.xml"))
-    formats = {fmt.get("numFmtId"): fmt.get("formatCode", "") for fmt in root.findall("s:numFmts/s:numFmt", NS)}
+    formats = {
+        fmt.get("numFmtId"): fmt.get("formatCode", "") for fmt in root.findall("s:numFmts/s:numFmt", NS)
+    }
     result = {}
     for index, xf in enumerate(root.findall("s:cellXfs/s:xf", NS)):
         fmt_id = xf.get("numFmtId", "0")
@@ -77,7 +80,11 @@ def xlsx_date_value(value, date1904, shows_clock):
         if not date1904 and days > 60:
             days -= 1
         result = epoch + timedelta(days=days, seconds=seconds)
-        return result.isoformat(sep=" ", timespec="seconds") if shows_clock or fraction else result.date().isoformat()
+        return (
+            result.isoformat(sep=" ", timespec="seconds")
+            if shows_clock or fraction
+            else result.date().isoformat()
+        )
     except (InvalidOperation, OverflowError):
         return value
 
@@ -159,7 +166,9 @@ def convert(data, name, password=None, member=None):
         raise ValueError("File exceeds size limit")
     if name.lower().endswith(".zip"):
         z = archive(data)
-        names = [n for n in z.namelist() if not n.endswith("/") and n.lower().endswith((".csv", ".xlsx", ".json"))]
+        names = [
+            n for n in z.namelist() if not n.endswith("/") and n.lower().endswith((".csv", ".xlsx", ".json"))
+        ]
         if member is None and len(names) != 1:
             return {"members": names, "selectionRequired": True}
         member = member or names[0]
@@ -168,6 +177,7 @@ def convert(data, name, password=None, member=None):
         pwd = password.encode("utf-8") if password else None
         if z.getinfo(member).compress_type == 99:
             import pyzipper
+
             z = pyzipper.AESZipFile(io.BytesIO(data))
         data = z.read(member, pwd=pwd)
         if len(data) > MAX_BYTES:
@@ -177,8 +187,22 @@ def convert(data, name, password=None, member=None):
     if not rows or isinstance(rows[0], dict):
         return {"name": name, "rows": rows}
     # Find the actual export header, leaving platform business rules to Life.
-    markers = {"交易时间", "交易日期", "交易创建时间", "交易成功时间", "订单提交时间", "date", "occurred_on", "occurred_at", "transaction_date", "transaction_time", "transaction_id"}
-    start = next((i for i, row in enumerate(rows) if len(row) >= 3 and any(c.strip() in markers for c in row)), None)
+    markers = {
+        "交易时间",
+        "交易日期",
+        "交易创建时间",
+        "交易成功时间",
+        "订单提交时间",
+        "date",
+        "occurred_on",
+        "occurred_at",
+        "transaction_date",
+        "transaction_time",
+        "transaction_id",
+    }
+    start = next(
+        (i for i, row in enumerate(rows) if len(row) >= 3 and any(c.strip() in markers for c in row)), None
+    )
     if start is None:
         raise ValueError("No supported statement header")
     headers = [c.strip() for c in rows[start]]
@@ -188,18 +212,23 @@ def convert(data, name, password=None, member=None):
         raise ValueError("Empty or duplicate statement header")
     result = []
     footer = False
-    for row in rows[start + 1:]:
+    for row in rows[start + 1 :]:
         if not any(c.strip() for c in row):
             continue
         first = next(c.strip() for c in row if c.strip())
-        if re.match(r"^(?:[-=＊*]{3,}|共\s*\d+\s*笔|合计|统计|收入\s*[:：]|支出\s*[:：]|导出时间|账单导出时间|注[:：]|说明[:：])", first) and sum(bool(c.strip()) for c in row) <= 2:
+        if (
+            re.match(
+                r"^(?:[-=＊*]{3,}|共\s*\d+\s*笔|合计|统计|收入\s*[:：]|支出\s*[:：]|导出时间|账单导出时间|注[:：]|说明[:：])",
+                first,
+            )
+            and sum(bool(c.strip()) for c in row) <= 2
+        ):
             footer = True
             continue
         if footer:
             raise ValueError("Unexpected row after export footer")
-        if len(row) < len(headers) or any(c.strip() for c in row[len(headers):]):
+        if len(row) < len(headers) or any(c.strip() for c in row[len(headers) :]):
             raise ValueError("Statement column count mismatch")
-        row = row[:len(headers)] + [""] * max(0, len(headers) - len(row))
         result.append(dict(zip(headers, (c.strip() for c in row))))
     return {"name": name, "rows": result}
 
@@ -212,6 +241,6 @@ if __name__ == "__main__":
         if len(result.get("rows", [])) > 50000:
             raise ValueError("Too many statement rows")
         print(json.dumps(result, ensure_ascii=False))
-    except Exception:
+    except Exception:  # noqa: BLE001 - Never expose parser details, passwords or statement data.
         print(json.dumps({"isError": True, "code": "invalid_file_or_password"}))
         sys.exit(1)

@@ -63,11 +63,11 @@ Content-Type: application/json
 
 ## 查询与统计
 
-| 能力 | HTTP | 主要参数与结果 |
-| --- | --- | --- |
-| `money.import_history` | `GET /api/money/imports` | 可选 `platform`、`source_account`、`status=review/completed`；`limit` 默认 30、最大 100，`cursor` 续页 |
-| `money.import_review` | `GET /api/money/imports/:batchId` | 完整有界候选、原件、规则、重复关联、修订和处理数量 |
-| `money.import_month` | `GET /api/money/import-month?period=2026-10` | 按交易发生月汇总未确认、重复、未分类和未关联退款数量 |
+| 能力                   | HTTP                                         | 主要参数与结果                                                                                         |
+| ---------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `money.import_history` | `GET /api/money/imports`                     | 可选 `platform`、`source_account`、`status=review/completed`；`limit` 默认 30、最大 100，`cursor` 续页 |
+| `money.import_review`  | `GET /api/money/imports/:batchId`            | 完整有界候选、原件、规则、重复关联、修订和处理数量                                                     |
+| `money.import_month`   | `GET /api/money/import-month?period=2026-10` | 按交易发生月汇总未确认、重复、未分类和未关联退款数量                                                   |
 
 历史以批次创建时间及 ID 倒序分页，保留 PostgreSQL 时间精度。游标绑定主体和筛选条件，换条件应从第一页开始。创建时间上界阻止后来上传的批次插入正在浏览的结果；处理状态与候选数量按读取时的当前事实返回，并非跨多次请求冻结状态。列表带候选数量、重复数和发生日期范围。
 
@@ -89,7 +89,6 @@ Content-Type: application/json
 
 邮件读取与附件接收由 Losna 完成，解密、XLSX/编码转换和自动处理由 Life 完成。文本分片入口继续兼容，
 所有账单沿用原 Executor、来源防重和回执。暂存只产生候选，不代表消费、收入或退款已经记入账本。
-
 
 ## 原始账单文件的程序处理
 
