@@ -9,7 +9,7 @@ import { libraryVisionCandidateSchema } from "@shadow/contracts";
 export const visionProcessorName="configured-vision-v1";
 export const llmVisionProcessorPrefix="llm-vision-v1:";
 export type VisionCandidate={title:string;document_date:string|null;category:string|null;summary:string;content:string;locators:Array<{page:number;quote:string|null}>};
-export interface VisionProcessor{readonly available:boolean;readonly reason:string|null;process(bytes:Buffer,mediaType:string,orderScreenshot?:boolean):Promise<{candidate:VisionCandidate;processorVersion:string}>;}
+export interface VisionProcessor{readonly available:boolean;readonly reason:string|null;readonly localOcr?:boolean;process(bytes:Buffer,mediaType:string,orderScreenshot?:boolean):Promise<{candidate:VisionCandidate;processorVersion:string}>;}
 type VisionPage={page:number;media_type:string;data_base64:string};
 const images=new Set(["image/png","image/jpeg","image/tiff","image/webp"]);
 
@@ -73,7 +73,7 @@ export function screenshotVisionProcessor(modelId:string,env:NodeJS.ProcessEnv=p
 export function configuredVisionProcessor(env:NodeJS.ProcessEnv=process.env,selectedModel?:string,requireRemote=false):VisionProcessor{
   const config=fileConfig(env),status=visionAvailability(env);let resolved=env;try{resolved=effectiveEnvironment(env);}catch{}if(selectedModel)resolved={...resolved,SHADOW_LIBRARY_VISION_MODEL:selectedModel};const url=endpoint(resolved);
   if(requireRemote&&config?.kind==='tesseract')return{available:false,reason:'截图只允许 LLM 识图',async process(){throw new Error('截图只允许 LLM 识图，不会回退到本地 OCR');}};
-  if(config?.kind==='tesseract')return{...status,async process(bytes,mediaType){
+  if(config?.kind==='tesseract')return{...status,localOcr:true,async process(bytes,mediaType){
     if(!status.available)throw new Error(status.reason??'OCR 不可用');const pages=await visionPages(bytes,mediaType,env);const deadline=Date.now()+90000;const texts=[];const locators=[];
     for(const page of pages){if(Date.now()>=deadline)throw new Error('本机 OCR 超时');const text=await new Promise<string>((resolve,reject)=>{const child=spawn(config.binary,['stdin','stdout','-l',config.languages,'--psm','3'],{stdio:['pipe','pipe','pipe'],env:{...process.env,OMP_THREAD_LIMIT:'2'}});let output='';let overflow=false;const timer=setTimeout(()=>child.kill('SIGKILL'),Math.min(config.timeout_ms,Math.max(1,deadline-Date.now())));child.stdout.setEncoding('utf8');child.stderr.resume();child.stdout.on('data',value=>{output+=String(value);if(output.length>30000){overflow=true;child.kill('SIGKILL');}});child.stdin.on('error',()=>{});child.on('error',()=>{clearTimeout(timer);reject(new Error('本机 OCR 启动失败'));});child.on('close',code=>{clearTimeout(timer);code===0&&!overflow?resolve(output.trim()):reject(new Error('本机 OCR 失败、超时或文字超限'));});child.stdin.end(Buffer.from(page.data_base64,'base64'));});if(text){texts.push(text);locators.push({page:page.page,quote:text.slice(0,300)});}}
     if(!texts.length)throw new Error('原件没有可识别文字');const content=texts.join('\n\n').slice(0,30000);const candidate=libraryVisionCandidateSchema.parse({title:content.split(/\r?\n/u)[0]!.slice(0,300),document_date:null,category:null,summary:content.slice(0,5000),content,locators});return{candidate,processorVersion:'builtin-tesseract-v1'};
