@@ -82,20 +82,99 @@ export async function readOrderScreenshotProgress(
   );
 }
 
+type Ledger = {
+  record_id: string;
+  occurred_on: string;
+  occurred_at: string | null;
+  state: "confirmed";
+  payment_method: string | null;
+};
+type OrderLink = { orderId: string; ledger: Ledger | null; conflict: boolean };
+
+// Resolve a whole page in one pass. A link on any active part belongs to that
+// order, even when the search hit is a different part or a different day.
+// Never infer a posting from merchant, amount, OCR text or capture time.
+export async function readOrderLedgerLinks(db: DB, subject: string, ids: string[], by: "order" | "item") {
+  const links = new Map<string, OrderLink>();
+  if (!ids.length) return links;
+  const keys = sql.join(
+    [...new Set(ids)].map((id) => sql`${id}`),
+    sql`,`,
+  );
+  const selected =
+    by === "order"
+      ? keys
+      : sql`
+    select order_key from order_screenshot_sources
+    where subject_id=${subject} and item_id in (${keys}) and deleted_at is null and item_state='active'`;
+  const { rows } = await db.execute<{
+    order_key: string;
+    item_ids: string[];
+    ledgers: Ledger[];
+  }>(sql`
+    with parts as (
+      select shot.order_key,shot.item_id,item.source_id
+      from order_screenshot_sources shot
+      join library_items item on item.subject_id=shot.subject_id and item.id=shot.item_id
+      where shot.subject_id=${subject} and shot.deleted_at is null and shot.item_state='active'
+        and shot.order_key in (${selected})
+    ), candidates as (
+      select part.order_key,p.record_id from parts part
+      join purchase_source_links l on l.source_id=part.source_id
+      join purchases p on p.id=l.purchase_id and p.subject_id=${subject}
+      union
+      select part.order_key,p.record_id from parts part
+      join purchases p on p.source_id=part.source_id and p.subject_id=${subject}
+      union
+      select part.order_key,m.record_id from parts part
+      join money_entries m on m.source_id=part.source_id and m.subject_id=${subject} and m.entry_type='expense'
+      union
+      select part.order_key,o.record_id from parts part
+      join activity_captures a on a.subject_id=${subject} and a.source_id=part.item_id
+        and a.device_id in ('screenshot_capture','screenshot_ocr') and a.deleted_at is null
+      join capture_order_sources s on s.capture_id=a.id
+      join capture_orders o on o.id=s.order_id and o.subject_id=a.subject_id and not o.conflict
+    ), confirmed as (
+      select c.order_key, jsonb_agg(jsonb_build_object('record_id',r.id,'occurred_on',r.occurred_on,
+        'occurred_at',r.occurred_at,'state',r.state,'payment_method',m.payment_method)) ledgers
+      from candidates c
+      join consumption_records r on r.id=c.record_id and r.subject_id=${subject} and r.state='confirmed'
+      join money_entries m on m.record_id=r.id and m.subject_id=r.subject_id and m.entry_type='expense'
+      group by c.order_key
+    )
+    select part.order_key,part.item_ids,coalesce(c.ledgers,'[]'::jsonb) ledgers
+    from (select order_key,array_agg(item_id) item_ids from parts group by order_key) part
+    left join confirmed c using(order_key)`);
+  for (const { order_key, item_ids, ledgers } of rows) {
+    const link = {
+      orderId: order_key,
+      ledger: ledgers.length === 1 ? ledgers[0]! : null,
+      conflict: ledgers.length > 1,
+    };
+    if (by === "order") links.set(order_key, link);
+    else for (const item of item_ids) links.set(item, link);
+  }
+  return links;
+}
+
+export async function readOrderLinkForItem(db: DB, subject: string, itemId: unknown) {
+  if (typeof itemId !== "string") return;
+  return (await readOrderLedgerLinks(db, subject, [itemId], "item")).get(itemId);
+}
+
 export async function readOrderScreenshots(db: DB, subject: string, filter: SQL) {
   const batches = await db.execute<{
     id: string;
     batch_id: string | null;
     platform: string;
     source_account: string;
-    parts: Array<OrderScreenshotPart & { capture_id: string | null; records: string[] }>;
+    parts: Array<OrderScreenshotPart & { capture_id: string | null }>;
   }>(sql`
     select shot.order_key id, shot.batch_id, coalesce(rule.platform,'generic') platform,
       coalesce(rule.source_account,'default') source_account,
       jsonb_agg(jsonb_build_object('item_id',shot.item_id,'index',shot.order_part,'count',shot.order_parts,'recognized',job.id is not null or capture.id is not null,
         'capture_id',capture.id,'content',coalesce(nullif(job.suggestion->>'content',${noOrderText}),capture.text),
-        'tags',revision.tags,
-        'records',coalesce(linked.records,'[]'::jsonb)) order by shot.captured_at,shot.item_id) parts
+        'tags',revision.tags) order by shot.captured_at,shot.item_id) parts
     from order_screenshot_sources shot
     join library_items item on item.id=shot.item_id and item.subject_id=shot.subject_id
     join library_revisions revision on revision.item_id=item.id and revision.revision=item.current_revision
@@ -110,22 +189,22 @@ export async function readOrderScreenshots(db: DB, subject: string, filter: SQL)
       where subject_id=shot.subject_id and source_id=shot.item_id and device_id in ('screenshot_capture','screenshot_ocr') and deleted_at is null
       order by device_id,id limit 1
     ) capture on true
-    left join lateral (
-      select jsonb_agg(distinct o.record_id) records from capture_order_sources source
-      join capture_orders o on o.id=source.order_id and o.subject_id=shot.subject_id and not o.conflict
-      join consumption_records record on record.id=o.record_id and record.subject_id=shot.subject_id and record.state='confirmed'
-      where source.capture_id=capture.id
-    ) linked on true
     where shot.subject_id=${subject} and shot.deleted_at is null and shot.item_state='active' and ${filter}
     group by shot.order_key,shot.batch_id,rule.platform,rule.source_account
     having bool_or(job.id is not null or capture.id is not null)
     order by min(shot.captured_at) desc,shot.order_key limit 101`);
+  const links = await readOrderLedgerLinks(
+    db,
+    subject,
+    batches.rows.map((row) => row.id),
+    "order",
+  );
   return batches.rows.map((row) => {
     const parts = row.parts;
     parts.sort((a, b) => (a.index ?? 0) - (b.index ?? 0) || a.item_id.localeCompare(b.item_id));
     const merged = projectOrderScreenshotBatch(parts);
     const sorted = parts.filter((p) => p.recognized);
-    const records = new Set(parts.flatMap((part) => part.records));
+    const link = links.get(row.id);
     return {
       id: row.id,
       platform: row.platform,
@@ -133,9 +212,9 @@ export async function readOrderScreenshots(db: DB, subject: string, filter: SQL)
       external_id: merged.fields.order_id ?? merged.fields.transaction_id ?? row.batch_id ?? row.id,
       status: merged.status,
       source_count: sorted.length,
-      record_id: records.size === 1 ? [...records][0]! : null,
+      record_id: link?.ledger?.record_id ?? null,
       related_record_id: null as string | null,
-      conflict: merged.conflict || records.size > 1,
+      conflict: merged.conflict || Boolean(link?.conflict),
       fields: JSON.stringify(merged.fields),
       source_ids: sorted.flatMap((part) => (part.capture_id ? [part.capture_id] : [])),
     };

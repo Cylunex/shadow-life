@@ -179,6 +179,11 @@ export function PaymentSummary({
           {record && <span>{result.category ? "分类 " + result.category : "未分类"}</span>}
         </div>
       )}
+      {record && fields.coverage && (
+        <small>
+          账本编号 <bdi style={{ overflowWrap: "anywhere" }}>{record}</bdi>
+        </small>
+      )}
       {fields.method && <small>页面扣款方式 · {fields.method}</small>}
       {result?.refund_observed && <p>页面累计已退 {result.refund_observed} · 实际到账请核对退款流水</p>}
       {state === "unrecorded" && !reason && <p>请在付款应用打开完整的单笔交易详情，再用手机补录。</p>}

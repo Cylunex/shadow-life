@@ -1,3 +1,4 @@
+import { captureSearchResultSchema } from "@shadow/contracts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
@@ -526,5 +527,141 @@ test(
     assert.equal(ambiguous.conflict, true);
     assert.equal(JSON.parse(ambiguous.fields).complete, false);
     assert.deepEqual(JSON.parse(ambiguous.fields).coverage.duplicate_parts, [3]);
+  },
+);
+
+test(
+  "order screenshots follow explicit purchases across every read without creating payment facts",
+  pgOnly,
+  async (t) => {
+    const { pool, context, run, queries } = await reviewFixture(t);
+    const restricted = { ...context, effects: new Set(["library.item.read"]) };
+    const date = "2026-12-27",
+      time_zone = "Asia/Shanghai";
+    const parts = [];
+    for (const n of [1, 2, 3]) {
+      const asset = await new AssetService(pool).store(
+        context.subjectId,
+        "image/png",
+        Buffer.from("receipt part " + n),
+      );
+      const result = await run("life.capture_screenshot", {
+        title: "订单长截图 · 第 " + n + "/3 段",
+        asset_version_id: asset.asset_version_id,
+        app_package: "com.sankuai.meituan",
+        batch_id: "order_ledger_lookup",
+        recognition: "save",
+        captured_at: "2026-12-27T08:21:00Z",
+        time_zone,
+        text:
+          "### 商品明细\n商品名称：合成商品" +
+          n +
+          "\n数量：1" +
+          (n === 3 ? "\n### 价格明细与合计\n整单实付：101.97元" : "") +
+          (n === 1 ? "\n商户名称：合成小店" : ""),
+      });
+      parts.push({ id: String(result.actual_values.library_item_id), revision: 1 });
+    }
+    const workspace = async (ctx = context) =>
+      (await queries.captureWorkspace(ctx, { date, time_zone })).orders[0]!;
+    const initial = await workspace();
+    assert.equal(initial.conflict, false, initial.fields);
+    const detail = async (ctx = context) => {
+      const result = await queries.captureRecord(ctx, { kind: "capture_order", id: initial.id });
+      assert.ok(result.kind === "capture_order");
+      return result.record;
+    };
+    const { source_ids } = await detail();
+    assert.equal(source_ids.length, 3);
+    const create = async () => {
+      const payment = await run("money.record_entry", {
+        occurred_on: date,
+        time_zone,
+        entry_type: "expense",
+        amount: "101.97",
+        currency: "CNY",
+        counterparty: "合成小店",
+      });
+      return String(payment.actual_values.record_id);
+    };
+    const attach = async (record_id: string, library_items: { id: string; revision: number }[]) =>
+      run("life.enrich_purchase", {
+        record_id,
+        expected_revision: 1,
+        scene: "delivery",
+        merchant_name_raw: "合成小店",
+        items: [{ raw_name: "合成商品" }],
+        library_items,
+        reason: "核对原图",
+      });
+    const rid = await create();
+    assert.equal((await workspace()).record_id, null, "same date, merchant and amount are insufficient");
+    const linked = await attach(rid, parts.slice(1));
+    assert.equal((await workspace()).record_id, rid);
+    assert.equal((await detail()).record_id, rid);
+    const first = parts[0]!.id;
+    const id = source_ids[0]!;
+    const check = async (ctx: typeof context, expected: string | null) => {
+      const source = await queries.activitySource(ctx, { id });
+      assert.equal(source.capture_order_id, initial.id);
+      assert.equal(source.consumption_record_id, expected);
+      assert.equal(source.linked_ledger?.record_id, expected ?? undefined);
+      assert.equal((await queries.activityOrder(ctx, { id })).consumption_record_id ?? null, expected);
+      assert.equal(
+        (await queries.libraryItem(ctx, first)).payment_observation?.consumption_record_id ?? null,
+        expected,
+      );
+      const search = await queries.lifeSearch(ctx, { q: "合成商品1", types: ["library"], view: "events" });
+      assert.equal(search.items.length, 1);
+      assert.equal(search.items[0]!.record_id ?? null, expected);
+      const hits = captureSearchResultSchema.parse(
+        await queries.captureCompletion(ctx, "life.capture_search", {
+          q: "合成商品",
+          from_on: date,
+          to_on_exclusive: "2026-12-28",
+          time_zone,
+          kind: "screen_text",
+        }),
+      );
+      assert.equal(hits.items.length, 3);
+      for (const hit of hits.items) assert.equal(hit.linked_ledger?.record_id ?? null, expected);
+    };
+    await check(context, rid);
+    await check(restricted, null);
+    assert.equal((await workspace(restricted)).record_id, null);
+    assert.equal((await detail(restricted)).record_id, null);
+    const other = await create();
+    await attach(other, [parts[0]!]);
+    assert.equal((await workspace()).conflict, true);
+    assert.equal((await detail()).record_id, null);
+    await check(context, null);
+    await run("life.void_purchase", { record_id: other, expected_revision: 2, reason: "撤销重复合成记录" });
+    assert.equal((await workspace()).record_id, rid);
+    assert.equal((await detail()).conflict, false);
+    // The secondary source alone must still link the whole batch. A removed
+    // screenshot cannot supply evidence, even while its Library original exists.
+    await pool.query("update capture_screenshot_sources set deleted_at=now() where item_id=$1", [
+      parts[1]!.id,
+    ]);
+    assert.equal((await detail()).record_id, rid);
+    await pool.query("update capture_screenshot_sources set deleted_at=now() where item_id=$1", [
+      parts[2]!.id,
+    ]);
+    assert.equal((await detail()).record_id, null);
+    await pool.query("update capture_screenshot_sources set deleted_at=null where item_id=$1", [
+      parts[1]!.id,
+    ]);
+    // Legacy single-source purchases have no junction rows.
+    await pool.query("delete from purchase_source_links where purchase_id=$1", [
+      linked.actual_values.purchase_id,
+    ]);
+    assert.equal((await detail()).record_id, rid);
+    await pool.query("update capture_screenshot_sources set deleted_at=null where item_id=$1", [
+      parts[2]!.id,
+    ]);
+    await run("life.void_purchase", { record_id: rid, expected_revision: 2, reason: "撤销合成记录" });
+    assert.equal((await workspace()).record_id, null);
+    await check(context, null);
+    assert.equal((await pool.query("select count(*)::int n from money_entries")).rows[0].n, 2);
   },
 );

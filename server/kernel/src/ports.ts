@@ -355,6 +355,7 @@ export interface TransactionStore {
     options: {
       view?: "events" | "facts";
       includePurchase?: boolean;
+      includeLedger?: boolean;
       query: string;
       fromOn?: string;
       toOnExclusive?: string;
@@ -456,7 +457,8 @@ export interface TransactionStore {
   screenshotSource?(
     subjectId: string,
     itemId: string,
-  ): Promise<{ app_package: string | null; text: string | null } | undefined>;
+    includeLedger?: boolean,
+  ): Promise<{ app_package: string | null; text: string | null; orderRecordId?: string | null } | undefined>;
   screenshotRecord?(
     subjectId: string,
     itemId: string,

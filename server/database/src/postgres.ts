@@ -6,6 +6,8 @@ import {
   orderSuggestionText,
   safeOrderSuggestion,
   readOrderScreenshotProgress,
+  readOrderLedgerLinks,
+  readOrderLinkForItem,
 } from "./order-screenshots.js";
 import { createHash } from "node:crypto";
 import { readCaptureRecord, writeCaptureSuite, readCaptureWorkspace } from "./capture-suite.js";
@@ -6732,60 +6734,77 @@ function storeFor(database: Database | Transaction): TransactionStore {
     },
     async activitySource(subjectId, id) {
       const result = await database.execute(
-        sql`select a.*,coalesce((select shot.order_key from order_screenshot_sources shot where shot.item_id=a.library_item_id and shot.subject_id=a.subject_id),(select o.id from capture_orders o join capture_order_sources s on s.order_id=o.id where o.subject_id=a.subject_id and s.capture_id=a.id order by o.id limit 1)) capture_order_id,(select o.record_id from capture_orders o join capture_order_sources s on s.order_id=o.id where o.subject_id=a.subject_id and s.capture_id=a.id and o.record_id is not null order by o.id limit 1) consumption_record_id,coalesce(c.behavior,'unknown') behavior,coalesce(c.life_domain,'unknown') life_domain,coalesce(c.origin,'unknown') classification_origin,coalesce(c.revision,0) classification_revision,c.project_id,p.title project_title,to_char(started_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') started,to_char(ended_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') ended from activity_captures a left join capture_classifications c on c.capture_id=a.id and c.subject_id=a.subject_id left join life_projects p on p.id=c.project_id and p.subject_id=a.subject_id where a.subject_id=${subjectId} and a.id=${id} and a.deleted_at is null`,
+        sql`select a.*,direct.id capture_order_id,direct.record_id consumption_record_id,
+        coalesce(c.behavior,'unknown') behavior,coalesce(c.life_domain,'unknown') life_domain,coalesce(c.origin,'unknown') classification_origin,coalesce(c.revision,0) classification_revision,c.project_id,p.title project_title,to_char(started_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') started,to_char(ended_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') ended from activity_captures a
+        left join lateral (select o.id,o.record_id from capture_orders o join capture_order_sources s on s.order_id=o.id
+          where o.subject_id=a.subject_id and s.capture_id=a.id order by (o.record_id is not null) desc,o.id limit 1) direct on true
+        left join capture_classifications c on c.capture_id=a.id and c.subject_id=a.subject_id left join life_projects p on p.id=c.project_id and p.subject_id=a.subject_id where a.subject_id=${subjectId} and a.id=${id} and a.deleted_at is null`,
       );
       const r = result.rows[0];
-      return r
-        ? {
-            payment_result: (await readPaymentResults(database, subjectId, [id])).get(id),
-            linked_ledger: r.consumption_record_id
-              ? ((
-                  await database.execute(
-                    sql`select cr.id record_id,cr.occurred_on::text,to_jsonb(cr.occurred_at) occurred_at,cr.state,m.payment_method from consumption_records cr left join money_entries m on m.record_id=cr.id where cr.subject_id=${subjectId} and cr.id=${String(r.consumption_record_id)}`,
-                  )
-                ).rows[0] ?? null)
-              : null,
-            capture_order_id: r.capture_order_id ?? null,
-            related_consumption_record_id: await readRelatedPaymentRecord(database, subjectId, r),
-            consumption_record_id: r.consumption_record_id ?? null,
-            id: r.id,
-            device_id: r.device_id,
-            source_id: r.source_id,
-            kind: r.kind,
-            started_at: r.started,
-            ended_at: r.ended,
-            time_zone: r.time_zone,
-            title: r.title,
-            library_item_id: r.library_item_id,
-            app_package: r.app_package,
-            text: r.text,
-            latitude: r.latitude,
-            longitude: r.longitude,
-            accuracy_m: r.accuracy_m,
-            behavior: r.behavior,
-            life_domain: r.life_domain,
-            classification_origin: r.classification_origin,
-            classification_revision: Number(r.classification_revision),
-            revision: Number(r.revision),
-            project_id: r.project_id,
-            project_title: r.project_title,
-            protected: r.protected,
-          }
-        : undefined;
+      if (!r) return;
+      const order = await readOrderLinkForItem(database, subjectId, r.library_item_id);
+      const payment = order ? undefined : (await readPaymentResults(database, subjectId, [id])).get(id);
+      const recordId = order
+        ? order.ledger?.record_id
+        : payment
+          ? payment.record_id
+          : r.consumption_record_id;
+      return {
+        payment_result: payment,
+        linked_ledger: order
+          ? order.ledger
+          : recordId
+            ? ((
+                await database.execute(
+                  sql`select cr.id record_id,cr.occurred_on::text,to_jsonb(cr.occurred_at) occurred_at,cr.state,m.payment_method from consumption_records cr left join money_entries m on m.record_id=cr.id and m.subject_id=cr.subject_id where cr.subject_id=${subjectId} and cr.id=${String(recordId)}`,
+                )
+              ).rows[0] ?? null)
+            : null,
+        capture_order_id: order?.orderId ?? r.capture_order_id ?? null,
+        related_consumption_record_id: order ? null : await readRelatedPaymentRecord(database, subjectId, r),
+        consumption_record_id: recordId ?? null,
+        id: r.id,
+        device_id: r.device_id,
+        source_id: r.source_id,
+        kind: r.kind,
+        started_at: r.started,
+        ended_at: r.ended,
+        time_zone: r.time_zone,
+        title: r.title,
+        library_item_id: r.library_item_id,
+        app_package: r.app_package,
+        text: r.text,
+        latitude: r.latitude,
+        longitude: r.longitude,
+        accuracy_m: r.accuracy_m,
+        behavior: r.behavior,
+        life_domain: r.life_domain,
+        classification_origin: r.classification_origin,
+        classification_revision: Number(r.classification_revision),
+        revision: Number(r.revision),
+        project_id: r.project_id,
+        project_title: r.project_title,
+        protected: r.protected,
+      };
     },
     async activityMaterial(subjectId, id) {
       const result =
-        await database.execute(sql`select a.id,a.text,a.app_package,a.payment_context,a.started_at,a.time_zone,
+        await database.execute(sql`select a.id,a.library_item_id,a.text,a.app_package,a.payment_context,a.started_at,a.time_zone,
       (select o.record_id from capture_orders o join capture_order_sources s on s.order_id=o.id where o.subject_id=a.subject_id and s.capture_id=a.id and o.record_id is not null and not o.conflict order by o.id limit 1) record_id
       from activity_captures a where a.subject_id=${subjectId} and a.id=${id} and a.deleted_at is null`);
       const row = result.rows[0];
+      const order = await readOrderLinkForItem(database, subjectId, row?.library_item_id);
       return row
         ? {
-            payment_result: (await readPaymentResults(database, subjectId, [id])).get(id),
+            payment_result: order ? undefined : (await readPaymentResults(database, subjectId, [id])).get(id),
             id: String(row.id),
             captured_at: new Date(String(row.started_at)).toISOString(),
             time_zone: String(row.time_zone),
-            record_id: row.record_id ? String(row.record_id) : null,
+            record_id: order
+              ? (order.ledger?.record_id ?? null)
+              : row.record_id
+                ? String(row.record_id)
+                : null,
             text: row.text === null ? null : String(row.text),
             app_package: row.app_package === null ? null : String(row.app_package),
             automaticPayment: row.payment_context !== null,
@@ -7466,19 +7485,33 @@ function storeFor(database: Database | Transaction): TransactionStore {
       )
       select domain,kind,id,title,supporting,happened_on::text,amount,currency,record_id,capture_order_id from hits
       where true ${before} order by happened_on desc,domain desc,kind desc,id desc limit ${options.limit + 1}`);
+      const page = result.rows.slice(0, options.limit);
+      const links = await readOrderLedgerLinks(
+        database,
+        subjectId,
+        options.includeLedger
+          ? page.flatMap((row) => (row.capture_order_id ? [row.capture_order_id] : []))
+          : [],
+        "order",
+      );
       return {
-        items: result.rows.slice(0, options.limit).map((row) => ({
-          domain: row.domain,
-          kind: row.kind,
-          id: row.id,
-          title: row.title,
-          supporting: row.supporting,
-          happened_on: row.happened_on,
-          ...(row.capture_order_id ? { capture_order_id: row.capture_order_id } : {}),
-          ...(row.amount ? { amount: row.amount } : {}),
-          ...(row.currency ? { currency: row.currency } : {}),
-          ...(row.record_id ? { record_id: row.record_id } : {}),
-        })),
+        items: page.map((row) => {
+          const recordId = row.capture_order_id
+            ? links.get(row.capture_order_id)?.ledger?.record_id
+            : row.record_id;
+          return {
+            domain: row.domain,
+            kind: row.kind,
+            id: row.id,
+            title: row.title,
+            supporting: row.supporting,
+            happened_on: row.happened_on,
+            ...(row.capture_order_id ? { capture_order_id: row.capture_order_id } : {}),
+            ...(row.amount ? { amount: row.amount } : {}),
+            ...(row.currency ? { currency: row.currency } : {}),
+            ...(recordId ? { record_id: recordId } : {}),
+          };
+        }),
         hasMore: result.rows.length > options.limit,
         asOf,
       };
@@ -7731,7 +7764,7 @@ function storeFor(database: Database | Transaction): TransactionStore {
       return row;
     },
     ...travelStore(database),
-    async screenshotSource(subjectId, itemId) {
+    async screenshotSource(subjectId, itemId, includeLedger) {
       const r = await database.execute<{
         app_package: string | null;
         text: string | null;
@@ -7739,7 +7772,10 @@ function storeFor(database: Database | Transaction): TransactionStore {
         from capture_screenshot_sources c left join activity_captures a on a.subject_id=c.subject_id and a.library_item_id=c.item_id
           and a.device_id='screenshot_capture' and a.deleted_at is null
         where c.subject_id=${subjectId} and c.item_id=${itemId} and c.deleted_at is null limit 1`);
-      return r.rows[0];
+      const row = r.rows[0];
+      if (!row || !includeLedger) return row;
+      const order = await readOrderLinkForItem(database, subjectId, itemId);
+      return order ? { ...row, orderRecordId: order.ledger?.record_id ?? null } : row;
     },
     async screenshotRecord(subjectId, itemId, transactionId, amount) {
       // Only a captured activity explicitly attached to this original can supply the account binding.

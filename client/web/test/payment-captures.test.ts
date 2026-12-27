@@ -238,3 +238,25 @@ test("grocery screenshot cards show page coverage and product evidence without c
     assert.ok(html.includes(value));
   assert.doesNotMatch(html, /已新增支出|已关联原账/);
 });
+
+test("a linked screenshot batch shows the exact ledger number and opens the same record", () => {
+  const linked = {
+    ...order,
+    platform: "generic",
+    status: "unknown",
+    record_id: "record_order_123",
+    fields: JSON.stringify({ coverage: { expected_parts: 7, readable_parts: 7 } }),
+  };
+  const html = render({ orders: [linked] });
+  assert.match(html, /已关联原账/);
+  assert.match(html.replace(/<[^>]*>/gu, ""), /账本编号\s*record_order_123/u);
+  assert.match(html, /href="[^"]*record_order_123/u);
+  assert.doesNotMatch(
+    render({ orders: [linked] }, false, new Set(["life.capture_record"])),
+    /record_order_123/,
+  );
+  assert.doesNotMatch(
+    render({ orders: [{ ...linked, record_id: null, conflict: true }] }),
+    /账本编号|record_weak|已关联原账/,
+  );
+});

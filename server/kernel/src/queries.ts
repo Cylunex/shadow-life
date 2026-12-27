@@ -1028,6 +1028,7 @@ export class QueryService {
     const page = await this.unitOfWork.read((store) =>
       store.lifeSearch(context.subjectId, domains, {
         ...(view ? { view } : {}),
+        includeLedger: context.effects.has("money.entry.read"),
         includePurchase,
         query,
         ...(from_on ? { fromOn: from_on } : {}),
@@ -1679,7 +1680,8 @@ export class QueryService {
         !source?.asset_version_id
       )
         return detail;
-      const capture = await store.screenshotSource?.(context.subjectId, id);
+      const canReadLedger = context.effects.has("money.entry.read");
+      const capture = await store.screenshotSource?.(context.subjectId, id, canReadLedger);
       if (!capture) return detail;
       const job = detail.processing_jobs.find(
         (j) =>
@@ -1688,15 +1690,24 @@ export class QueryService {
       const text =
         job?.suggestion?.content ?? revision.text ?? (revision.revision === 1 ? capture.text : null) ?? "";
       const fields = inspectLibraryOrder(text, capturedPaymentPlatform(capture.app_package ?? ""));
-      const recordId =
-        context.effects.has("money.entry.read") &&
+      // A batch with no unique payment must not fall back to one segment's parsed transaction.
+      let recordId = canReadLedger ? capture.orderRecordId : undefined;
+      if (
+        canReadLedger &&
+        recordId === undefined &&
         fields.transaction_id &&
         fields.status === "paid" &&
         fields.direction === "expense" &&
         fields.payment_currency === "CNY" &&
         fields.paid_amount
-          ? await store.screenshotRecord?.(context.subjectId, id, fields.transaction_id, fields.paid_amount)
-          : undefined;
+      ) {
+        recordId = await store.screenshotRecord?.(
+          context.subjectId,
+          id,
+          fields.transaction_id,
+          fields.paid_amount,
+        );
+      }
       detail.payment_observation = {
         source_id: source.id,
         asset_version_id: source.asset_version_id,

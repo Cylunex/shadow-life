@@ -1,3 +1,4 @@
+import { readOrderLedgerLinks } from "./order-screenshots.js";
 import { sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import {
@@ -635,13 +636,24 @@ export async function readCaptureCompletion(
   const ledger = context.effects.has("money.entry.read")
     ? sql`,(select jsonb_build_object('record_id',r.id,'occurred_on',r.occurred_on,'occurred_at',r.occurred_at,'state',r.state,'payment_method',m.payment_method)
    from capture_order_sources os join capture_orders o on o.id=os.order_id and o.subject_id=a.subject_id join consumption_records r on r.id=o.record_id and r.subject_id=o.subject_id
-   left join money_entries m on m.record_id=r.id where os.capture_id=a.id order by o.id limit 1) linked_ledger`
+   left join money_entries m on m.record_id=r.id and m.subject_id=r.subject_id where os.capture_id=a.id order by o.id limit 1) linked_ledger`
     : sql` `;
   const rows = await db.execute(
     sql`select ${projection(canProject)} ${ledger} from activity_captures a left join capture_classifications c on c.capture_id=a.id and c.subject_id=a.subject_id left join life_projects p on p.id=c.project_id and p.subject_id=a.subject_id where a.subject_id=${subject} and a.deleted_at is null and a.started_at<${input.to_on_exclusive}::date::timestamp at time zone ${input.time_zone} and (a.ended_at>${input.from_on}::date::timestamp at time zone ${input.time_zone} or a.started_at=a.ended_at and a.started_at>=${input.from_on}::date::timestamp at time zone ${input.time_zone}) and (${input.q ?? ""}='' or a.title||' '||coalesce(a.text,'')||' '||coalesce(a.app_package,'') ilike ${pattern}) and (${input.kind ?? null}::text is null or a.kind=${input.kind ?? null}) and (${input.app_package ?? null}::text is null or a.app_package=${input.app_package ?? null}) and (${input.behavior ?? null}::text is null or c.behavior=${input.behavior ?? null}) and (${input.life_domain ?? null}::text is null or c.life_domain=${input.life_domain ?? null}) and (${input.project_id ?? null}::text is null or c.project_id=${input.project_id ?? null}) and (${input.before_id ?? null}::text is null or (a.started_at,a.id)<(select started_at,id from activity_captures where id=${input.before_id ?? null} and subject_id=${subject})) order by a.started_at desc,a.id desc limit ${limit + 1}`,
   );
+  const page = rows.rows.slice(0, limit);
+  const links = await readOrderLedgerLinks(
+    db,
+    subject,
+    context.effects.has("money.entry.read")
+      ? page.flatMap((row) => (row.library_item_id ? [String(row.library_item_id)] : []))
+      : [],
+    "item",
+  );
   const items = [];
-  for (const r of rows.rows.slice(0, limit)) {
+  for (const r of page) {
+    const link = r.library_item_id ? links.get(String(r.library_item_id)) : undefined;
+    if (link) r.linked_ledger = link.ledger;
     const item = mapRow(r);
     if (name === "life.capture_export") {
       const recording = (
