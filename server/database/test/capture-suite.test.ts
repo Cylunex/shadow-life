@@ -1144,3 +1144,39 @@ test(
     assert.equal((await f.pool.query("select count(*)::int n from money_entries")).rows[0].n, 1);
   },
 );
+
+test(
+  "Alipay partial refund shake books gross once, keeps unidentified sources pending and never invents a refund",
+  pgOnly,
+  async (t) => {
+    const f = await reviewFixture(t);
+    const bill =
+      "美团\n支出101.97元\n已退款(￥0.44)\n支付时间\n2026-12-27 12:02:10\n订单号\nALI-SYNTH-27\n商家订单号\nMERCHANT-27\n账单详情";
+    const save = async (id: string, text: string) => {
+      const receipt = await f.run("life.ingest_activity", shake(id, text));
+      const source = receipt.resources.find((r) => r.type === "activity_capture")!.id;
+      return (await f.queries.activitySource(f.context, { id: source })).payment_result;
+    };
+    const missing = await save("no_id", bill.replace("订单号\nALI-SYNTH-27\n", ""));
+    assert.equal(missing?.outcome, "unrecorded");
+    assert.equal(missing?.record_id, null);
+    const first = await save("partial_one", bill);
+    assert.ok(first?.record_id);
+    assert.equal(first?.amount, "101.97");
+    assert.equal(first?.refund_observed, "0.44");
+    assert.equal((await save("partial_two", bill))?.record_id, first.record_id);
+    assert.equal(
+      (
+        await save(
+          "refund_receipt",
+          "退款成功\n原交易号：ALI-SYNTH-27\n本次退款金额：0.44元\n退款单号：REFUND-27",
+        )
+      )?.record_id,
+      first.record_id,
+    );
+    const entries = await f.pool.query("select entry_type,amount::text from money_entries");
+    assert.equal(entries.rowCount, 1);
+    assert.equal(entries.rows[0].entry_type, "expense");
+    assert.equal(Number(entries.rows[0].amount), 101.97);
+  },
+);

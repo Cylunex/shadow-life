@@ -434,3 +434,64 @@ test("refund observations require the original identity, scope and currency, and
     assert.equal(merged.fields.refund_scope, "unknown");
   }
 });
+
+test("Alipay original bills with a partial refund preserve gross debit and a separate cumulative observation", () => {
+  const text =
+    "账单详情\n美团\n-￥101.97\n已退款(￥0.44)\n支付时间\n2026-12-27 12:02:10\n订单号\nALI-ORIGINAL-27\n商家订单号\nMERCHANT-27";
+  for (const badge of ["已退款(￥0.44)", "当前状态：已退款（¥0.44）", "部分退款(0.44元)"]) {
+    const observed = inspectActivityOrder(text.replace("已退款(￥0.44)", badge), "alipay");
+    assert.equal(observed.transaction_id, "ALI-ORIGINAL-27");
+    assert.equal(observed.paid_amount, "101.97");
+    assert.equal(observed.status, "paid");
+    const order = mergeOrderObservations([observed, observed]);
+    assert.equal(order.fields.direction, "expense");
+    assert.equal(order.fields.refund_amount, "0.44");
+    assert.equal(order.fields.refund_scope, "cumulative");
+    assert.equal(order.conflict, false);
+  }
+  for (const unsafe of [
+    text.replace("-￥", "＋￥"),
+    text.replace("-￥", ""),
+    text.replace("0.44", "101.97"),
+    text.replace("0.44", "102.00"),
+    text.replace("0.44", "0"),
+    text.replace("0.44", "0.444"),
+    text + "\n退款成功",
+    text + "\n交易关闭",
+    text + "\n退款单号：R27",
+    text + "\n已退款(￥0.45)",
+    text + "\n实付：100元",
+    text.replace("已退款", "商品说明\n已退款"),
+  ]) {
+    const merged = mergeOrderObservations([inspectActivityOrder(unsafe, "alipay")]);
+    assert.ok(merged.conflict || merged.status !== "paid", unsafe);
+  }
+  assert.notEqual(inspectActivityOrder(text, "wechat").status, "paid");
+});
+
+test("partial refund receipts must prove their original transaction and exact total", () => {
+  const bill =
+    "账单详情\n支出101.97元\n当前状态：已退款（￥0.44）\n支付时间：2026-12-27 12:02:10\n支付宝交易号：ORIGINAL-27";
+  const original = inspectActivityOrder(bill, "alipay");
+  assert.equal(original.paid_amount, "101.97");
+  assert.equal(original.transaction_id, "ORIGINAL-27");
+  const weak = inspectActivityOrder(bill.replace("支付宝交易号", "订单号"), "alipay");
+  assert.equal(weak.transaction_id, null);
+  assert.equal(mergeOrderObservations([inspectActivityOrder(bill + "\n-102.00", "alipay")]).conflict, true);
+  const receipt = (id: string, amount: string) =>
+    inspectActivityOrder(
+      "退款成功\n原交易号：ORIGINAL-27\n本次退款金额：" + amount + "元\n退款单号：" + id,
+      "alipay",
+    );
+  const first = receipt("R1", "0.40"),
+    second = receipt("R2", "0.04");
+  const order = mergeOrderObservations([second, original, first, first]);
+  assert.equal(order.conflict, false);
+  assert.equal(order.fields.refund_amount, "0.44");
+  assert.deepEqual(order.fields.refund_events, [
+    { refund_id: "R2", amount: "0.04" },
+    { refund_id: "R1", amount: "0.40" },
+  ]);
+  assert.equal(mergeOrderObservations([original, first]).conflict, true);
+  assert.equal(mergeOrderObservations([original, first, receipt("R1", "0.04")]).conflict, true);
+});

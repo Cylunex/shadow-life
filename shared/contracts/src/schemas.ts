@@ -1174,6 +1174,14 @@ export const setRecurringOccurrenceInputSchema = z
   });
 export const recordConsumableUseInputSchema = z
   .object({
+    intake_item_id: stableId
+      .optional()
+      .describe("已关联本采购的有效摄入行。按克消耗填写实际出库毛重，摄入行 amount_g 仍为可食净重。"),
+    stock: z
+      .object({ lot_id: stableId, expected_revision: z.number().int().positive() })
+      .strict()
+      .optional()
+      .describe("明确指定同一采购明细的库存批次及当前版本，随消耗扣减。更正或撤销须再次提供。"),
     cycle_id: stableId,
     expected_revision: z.number().int().positive(),
     use_id: stableId.optional(),
@@ -1184,10 +1192,14 @@ export const recordConsumableUseInputSchema = z
     reason: z.string().trim().min(1).max(500).optional(),
   })
   .strict()
+  .refine((v) => !v.stock || v.intake_item_id, { message: "stock deduction requires an intake item" })
   .refine((v) => !v.use_id || !!v.reason, { message: "corrections need a reason" })
   .refine((v) => v.state !== "voided" || !!v.use_id, { message: "voiding needs use_id" });
 export const consumableUseSchema = z
   .object({
+    intake_item_id: stableId.optional(),
+    stock_lot_id: stableId.optional(),
+    stock_revision: z.number().int().positive().optional(),
     id: stableId,
     occurred_on: localDate,
     quantity: storedAmount,
@@ -6744,6 +6756,7 @@ export const lifeSearchInputSchema = z
   });
 export const lifeSearchItemSchema = z
   .object({
+    capture_order_id: stableId.optional(),
     domain: lifeOverviewDomainSchema,
     kind: z.string(),
     id: stableId,

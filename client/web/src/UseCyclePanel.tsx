@@ -445,6 +445,7 @@ export function UseCyclePanel({
                     {c.uses.map((u) => (
                       <li key={u.id}>
                         {u.occurred_on} · {decimal(u.quantity)} {unitLabel(c)}
+                        {u.stock_lot_id ? " · 已关联摄入和库存" : u.intake_item_id ? " · 已关联摄入" : ""}
                         {u.state === "voided" ? " · 已撤销" : ""}
                         {u.note ? ` · ${u.note}` : ""}
                         {canUse && u.state === "active" && (
@@ -460,6 +461,15 @@ export function UseCyclePanel({
                                       cycle_id: c.id,
                                       expected_revision: c.revision,
                                       use_id: u.id,
+                                      ...(u.intake_item_id ? { intake_item_id: u.intake_item_id } : {}),
+                                      ...(u.stock_lot_id
+                                        ? {
+                                            stock: {
+                                              lot_id: u.stock_lot_id,
+                                              expected_revision: u.stock_revision,
+                                            },
+                                          }
+                                        : {}),
                                       occurred_on: u.occurred_on,
                                       quantity: u.quantity,
                                       state: "voided",

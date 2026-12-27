@@ -447,3 +447,84 @@ test(
     );
   },
 );
+
+test(
+  "seven out-of-order grocery screenshots resolve one searchable order and expose only missing evidence",
+  pgOnly,
+  async (t) => {
+    const { pool, context, run, queries } = await reviewFixture(t);
+    const assets = new AssetService(pool);
+    const batch_id = "order_grocery_dec27";
+    const item = (n: number) => "商品名称：合成食物" + n + "\n数量：1盒";
+    const save = async (n: number, text: string) => {
+      const asset = await assets.store(context.subjectId, "image/png", Buffer.from(batch_id + n + text));
+      const title = "订单长截图 · 第 " + n + "/7 段";
+      const receipt = await run("life.capture_screenshot", {
+        title,
+        asset_version_id: asset.asset_version_id,
+        app_package: "com.sankuai.meituan",
+        batch_id,
+        recognition: "save",
+        captured_at: "2026-12-27T08:21:00Z",
+        time_zone: "Asia/Shanghai",
+        text,
+      });
+      return { item_id: String(receipt.actual_values.library_item_id), title };
+    };
+    const first = await save(1, "商户：未知/不可见\n### 商品明细\n" + item(1) + "\n" + item(2));
+    await save(7, "商户名称：不可见\n下单时间：2026-12-27 12:01\n整单实付：101.97元");
+    for (const n of [6, 4, 5, 2]) {
+      const k = n * 2 - 2;
+      await save(n, "### 商品明细\n" + [k, k + 1, k + 2].map(item).join("\n"));
+    }
+    const read = async () =>
+      (await queries.captureWorkspace(context, { date: "2026-12-27", time_zone: "Asia/Shanghai" }))
+        .orders[0]!;
+    const partial = await read();
+    const fields = JSON.parse(partial.fields);
+    assert.equal(fields.complete, false);
+    assert.equal(fields.merchant, null);
+    assert.deepEqual(fields.coverage.missing_parts, [3]);
+    assert.ok(fields.missing_fields.includes("merchant"));
+    await run("library.revise", {
+      ...first,
+      expected_revision: 1,
+      tags: ["截图收录", "订单商户：小象超市"],
+      text: "核对订单商户",
+      reason: "逐段核对商户",
+    });
+    await save(3, "### 商品明细\n" + [4, 5, 6].map(item).join("\n"));
+    const order = await read();
+    assert.equal(order.id, partial.id);
+    const complete = JSON.parse(order.fields);
+    assert.equal(complete.complete, true);
+    assert.equal(complete.merchant, "小象超市");
+    assert.equal(complete.merchant_source, "annotation");
+    assert.equal(complete.paid_amount, "101.97");
+    assert.equal(complete.items.length, 12);
+    assert.equal(complete.coverage.segments.length, 7);
+    assert.deepEqual(complete.missing_fields, ["order_id"]);
+    for (const q of ["小象超市", "合成食物", "订单长截图"]) {
+      const page = await queries.lifeSearch(context, {
+        q,
+        view: "events",
+        types: ["library"],
+        from_on: "2026-12-27",
+        to_on_exclusive: "2026-12-28",
+      });
+      assert.equal(page.items.length, 1);
+      assert.equal(page.items[0]!.capture_order_id, order.id);
+    }
+    const detail = await queries.captureRecord(context, { kind: "capture_order", id: order.id });
+    assert.ok(detail.kind === "capture_order");
+    assert.equal(detail.record.source_ids.length, 7);
+    assert.equal(order.record_id, null);
+    assert.equal((await pool.query("select count(*)::int n from money_entries")).rows[0].n, 0);
+    const duplicate = await save(3, "店铺：其他合成商店\n订单状态：已完成");
+    assert.ok(duplicate.item_id);
+    const ambiguous = await read();
+    assert.equal(ambiguous.conflict, true);
+    assert.equal(JSON.parse(ambiguous.fields).complete, false);
+    assert.deepEqual(JSON.parse(ambiguous.fields).coverage.duplicate_parts, [3]);
+  },
+);

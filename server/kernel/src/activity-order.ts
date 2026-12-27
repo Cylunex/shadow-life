@@ -1,6 +1,6 @@
 import { walletCard } from "./cross-channel-payment.js";
 import { inspectTakeoutOrder } from "./takeout-order.js";
-export const screenOrderParserVersion = "screen-order-v6";
+export const screenOrderParserVersion = "screen-order-v7";
 
 const paidLabels = ["实付金额", "实付", "实付款", "实际支付", "实际付款", "支付金额", "付款金额"];
 const cumulativeLabels = [
@@ -168,6 +168,50 @@ function resultAmount(lines: string[]) {
   return main.value;
 }
 
+// A refund badge on the original Alipay bill is a cumulative observation.
+// Only a separate, unambiguous debit can establish the gross payment.
+function alipayRefundBadge(lines: string[]) {
+  const badges = lines.filter((line) =>
+    /^(?:(?:当前状态|交易状态)[:：]\s*)?(?:已退款|部分退款|已部分退款)\s*[(（]/u.test(line),
+  );
+  if (!badges.length) return null;
+  const badge = badges[0]!;
+  const match =
+    /^(?:(?:当前状态|交易状态):\s*)?(?:已退款|部分退款|已部分退款)\s*\(\s*(¥\s*\d{1,12}(?:\.\d{1,2})?\s*元?|\d{1,12}(?:\.\d{1,2})?\s*元)\s*\)$/u.exec(
+      badge.normalize("NFKC"),
+    );
+  const amount = match && amountToken(match[1]!);
+  const body = lines
+    .filter((line) => line !== badge)
+    .flatMap((line) => {
+      const field = /^(支付时间|商家订单号|订单号|支付宝交易号|交易号|交易单号)\s*[:：]\s*(.+)$/u.exec(line);
+      return field ? [field[1]!, field[2]!] : [line];
+    });
+  const previous = lines[lines.indexOf(badge) - 1] ?? "";
+  const debit =
+    amount &&
+    badges.length === 1 &&
+    lines.filter((line) => line === "账单详情").length === 1 &&
+    (!fieldBoundary.has(previous) || previous === "当前状态" || previous === "交易状态") &&
+    !body.some((line) => line !== refundHelp && /退款|已退|撤销|撤回|关闭|取消/u.test(line)) &&
+    !(
+      body.some((line) => line.startsWith("支出")) &&
+      body.some((line) => /^[-−]\s*[¥￥]?\s*\d+(?:\.\d+)?元?$/u.test(line))
+    )
+      ? alipayDetailDebit(body, false)
+      : null;
+  const partial =
+    debit &&
+    amount &&
+    amount.value !== "0.00" &&
+    BigInt(amount.value.replace(".", "")) < BigInt(debit.amount.replace(".", ""));
+  return {
+    amount: amount?.value ?? null,
+    debit: partial ? debit : null,
+    hasMerchantOrder: body.includes("商家订单号"),
+  };
+}
+
 /** Deterministic field observations only; page text is untrusted and never executes commands. */
 export function inspectActivityOrder(text: string, platform?: string, paymentResult = false) {
   const takeout = inspectTakeoutOrder(text);
@@ -212,7 +256,9 @@ export function inspectActivityOrder(text: string, platform?: string, paymentRes
   const payment = amount(paidLabels),
     refund = amount(refundLabels),
     order_amount = amount(["订单金额", "订单总额"]).value;
-  const refund_amount = refund.value,
+  const badge = platform === "alipay" ? alipayRefundBadge(lines) : null;
+  if (badge && (refund.labels.length || !badge.debit)) issues.push("退款标记与原单支出需核对");
+  const refund_amount = badge?.amount ?? refund.value,
     refund_id = identity(["退款单号", "退款交易号", "退款号"]);
   const scopes = new Set(
     refund.labels.map((label) =>
@@ -223,18 +269,22 @@ export function inspectActivityOrder(text: string, platform?: string, paymentRes
           : "unknown",
     ),
   );
+  if (badge) scopes.add("cumulative");
   const refund_scope = scopes.size > 1 ? "unknown" : ([...scopes][0] ?? null);
   if (refund_scope === "unknown" || (refund_scope && !refund_amount))
     issues.push("退款金额或口径不明确，需核对");
   if (refund_scope === "cumulative" && /更正|修正|修订|撤回|撤销/u.test(text))
     issues.push("累计退款存在更正，需核对");
   const currency = pageCurrency(lines);
-  const refund_currency = refund_amount ? (currency ?? (refund.currency ? "CNY" : null)) : null;
+  const refund_currency = refund_amount
+    ? (currency ?? (refund.currency || badge?.amount ? "CNY" : null))
+    : null;
   const statusLines = lines.map((line) => line.replace(/^(?:当前状态|交易状态)[:：]\s*/u, ""));
   const statuses = new Set(
     statusLines.map((line) => statusMap.get(line)).filter((status) => status !== undefined),
   );
-  const status = statuses.size === 1 ? [...statuses][0]! : "unknown";
+  const status =
+    badge?.debit && !statuses.size ? "paid" : statuses.size === 1 ? [...statuses][0]! : "unknown";
   const detail = lines.some((line) => line === "账单详情" || line === "交易详情");
   const credit =
     payment.positive ||
@@ -246,12 +296,20 @@ export function inspectActivityOrder(text: string, platform?: string, paymentRes
         (/^[+＋]$/u.test(line) && amountToken(lines[i + 1] ?? "") !== null) ||
         /^[+＋]\s*[¥￥]?\s*\d+(?:\.\d+)?\s*元?$/u.test(line),
     );
+  const partialPayment = Boolean(
+    badge?.debit && !credit && status === "paid" && !refund_id && !refund.labels.length,
+  );
+  if (badge?.debit && !partialPayment) issues.push("部分退款与交易状态需核对");
   const signed = detailDebit(lines);
   const expense =
     payment.labels.length > 0 ||
     signed !== null ||
+    partialPayment ||
     statusLines.some((line) => /^(?:支付成功|付款成功|支出(?:$|[:：\s¥￥\d]))/u.test(line));
-  const isRefund = status === "refunded" || status === "refund_pending" || Boolean(refund_scope || refund_id);
+  const isRefund =
+    status === "refunded" ||
+    status === "refund_pending" ||
+    (!partialPayment && Boolean(refund_scope || refund_id));
   const direction =
     credit && expense
       ? "conflict"
@@ -267,17 +325,19 @@ export function inspectActivityOrder(text: string, platform?: string, paymentRes
     paidCurrency = payment.currency;
   // Only a settled single transaction may use its prominent signed debit or transaction time.
   // A list, credit, refund or unsigned total is never a substitute for a paid amount.
-  const alipayDebit = platform === "alipay" && !credit ? alipayDetailDebit(lines) : null;
+  const alipayDebit =
+    platform === "alipay" && !credit ? (badge ? badge.debit : alipayDetailDebit(lines)) : null;
   // Alipay labels its payment identity as 订单号, separately from 商家订单号.
-  if (alipayDebit && status === "paid" && order_id) {
-    if (transaction_id && transaction_id !== order_id) issues.push("交易号与支付宝订单号存在不同值");
+  if (alipayDebit && status === "paid" && order_id && (!badge || badge.hasMerchantOrder)) {
+    if (issues.some((issue) => issue.startsWith("交易单号"))) issues.push("交易身份需核对");
+    else if (transaction_id && transaction_id !== order_id) issues.push("交易号与支付宝订单号存在不同值");
     else transaction_id = order_id;
     merchant = alipayDebit.merchant ?? merchant;
     if (reward && !product && !issues.some((issue) => issue.startsWith("商品名称")))
       product = alipayRewardProduct(lines);
   }
   const debit = credit ? null : (alipayDebit ?? signed);
-  if (detail && transaction_id && status === "paid" && debit) {
+  if (detail && (transaction_id || partialPayment) && status === "paid" && debit) {
     if (paid_amount && paid_amount !== debit.amount) issues.push("实付与支出金额存在不同值");
     else if (!payment.labels.length || paid_amount === debit.amount) {
       paid_amount = debit.amount;
@@ -365,6 +425,45 @@ type ScreenObservation = Exclude<ReturnType<typeof inspectActivityOrder>, { take
 function mergeRefunds(sources: ScreenObservation[], fields: Record<string, unknown>) {
   const refunds = sources.filter((o) => o.refund_scope || o.refund_amount);
   if (!refunds.length) return false;
+  // Only reconcile individual receipts against the original paid bill when
+  // their distinct event IDs account for its exact cumulative amount.
+  const bills = refunds.filter(
+    (o) =>
+      o.status === "paid" && o.direction === "expense" && o.refund_scope === "cumulative" && o.transaction_id,
+  );
+  const receipts = refunds.filter((o) => o.refund_scope === "single");
+  if (bills.length && receipts.length && bills.length + receipts.length === refunds.length) {
+    const bill = bills[0]!;
+    const events = new Map<string, string>();
+    for (const receipt of receipts) {
+      if (
+        receipt.status !== "refunded" ||
+        receipt.transaction_id !== bill.transaction_id ||
+        !receipt.refund_id ||
+        receipt.refund_id === bill.transaction_id ||
+        !receipt.refund_amount ||
+        receipt.refund_currency !== "CNY" ||
+        (receipt.order_id && receipt.order_id !== bill.order_id) ||
+        (events.has(receipt.refund_id) && events.get(receipt.refund_id) !== receipt.refund_amount)
+      )
+        return true;
+      events.set(receipt.refund_id, receipt.refund_amount);
+    }
+    if (
+      mergeRefunds(
+        sources.filter((o) => o.refund_scope !== "single"),
+        fields,
+      )
+    )
+      return true;
+    const sum = [...events.values()].reduce((total, amount) => total + BigInt(amount.replace(".", "")), 0n);
+    if (typeof fields.refund_amount !== "string" || sum !== BigInt(fields.refund_amount.replace(".", ""))) {
+      delete fields.refund_amount;
+      return true;
+    }
+    fields.refund_events = [...events].map(([refund_id, amount]) => ({ refund_id, amount }));
+    return false;
+  }
   const first = refunds[0]!;
   const original = sources.filter((o) => o.refund_scope || o.refund_amount || o.paid_amount);
   if (original.length === 1 && !first.transaction_id && !first.order_id) return false;
@@ -492,17 +591,18 @@ export function mergeOrderObservations(observations: Array<ReturnType<typeof ins
     conflict = true;
   }
   // Settlement may progress; paid is never rolled backwards by a later pending page.
-  const status = statuses.has("refunded")
-    ? "refunded"
-    : statuses.has("refund_pending")
-      ? "refund_pending"
-      : statuses.has("paid")
-        ? "paid"
-        : statuses.has("cancelled")
-          ? "cancelled"
-          : statuses.has("pending")
-            ? "pending"
-            : "unknown";
+  const status =
+    statuses.has("refunded") && !merged.refund_events
+      ? "refunded"
+      : statuses.has("refund_pending")
+        ? "refund_pending"
+        : statuses.has("paid")
+          ? "paid"
+          : statuses.has("cancelled")
+            ? "cancelled"
+            : statuses.has("pending")
+              ? "pending"
+              : "unknown";
   if (statuses.has("paid") && statuses.has("cancelled")) conflict = true;
   return { fields: merged, status, conflict };
 }
@@ -565,11 +665,10 @@ function alipayRewardProduct(lines: string[]) {
 
 /** Alipay accessibility traversal can place navigation/title before or after the debit.
  * Discounts and the order total are separate fields and never replace the settled debit. */
-function alipayDetailDebit(lines: string[]) {
+function alipayDetailDebit(lines: string[], requireIdentity = true) {
   if (
     !lines.includes("账单详情") ||
-    !lines.includes("商家订单号") ||
-    !lines.includes("订单号") ||
+    (requireIdentity && (!lines.includes("商家订单号") || !lines.includes("订单号"))) ||
     !lines.includes("支付时间")
   )
     return null;

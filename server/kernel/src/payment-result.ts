@@ -81,7 +81,10 @@ export function describePayment(
     );
   if (ledger)
     return intent.created
-      ? result("created", "已新增支出")
+      ? result(
+          "created",
+          refund ? "已按原支付金额新增支出，累计已退仅为页面观察，请核对独立到账记录" : "已新增支出",
+        )
       : result(
           "linked",
           refund ? "已关联原账，累计已退仅为页面观察，请核对独立到账记录" : "已关联原账，未新增支出",

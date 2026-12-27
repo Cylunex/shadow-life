@@ -33,17 +33,26 @@ export async function linkMealConsumption(
     throw conflict("原消费已变更，请重新读取当前版本");
   if (!record.expense && (requirePaidExpense || !record.unpaid_purchase))
     throw conflict(requirePaidExpense ? "原消费没有可复用的实付支出" : eligibilityError);
+  // Compare the intake itself, including repeated lines, independently of entry
+  // order and nutrition estimates. The record lock serializes competing claims.
+  const intake = (mealId: ReturnType<typeof sql>) => sql`(
+    select jsonb_agg(line order by line) from (
+      select jsonb_build_array(lower(btrim(name)), quantity, unit, amount_g, coalesce(consumed_fraction,1)) line
+      from intake_items where subject_id=${subjectId} and meal_id=${mealId} and effective
+    ) portions)`;
   const duplicate = await database.execute(sql`
     select original.id from meals pending
     join meals original on original.subject_id=pending.subject_id and original.id<>pending.id
       and original.occurred_on=pending.occurred_on and original.meal_type=pending.meal_type
     where pending.subject_id=${subjectId} and pending.id=${input.meal_id} and original.state='active'
+      and (original.occurred_at is null or pending.occurred_at is null or original.occurred_at=pending.occurred_at)
+      and ${intake(sql`original.id`)} is not distinct from ${intake(sql`pending.id`)}
       and original.id in (
         select meal_id from meal_consumption_links where subject_id=${subjectId} and consumption_record_id=${input.consumption_record_id}
         union all select link.meal_id from meal_money_links link join money_entries entry on entry.id=link.money_entry_id
           where entry.subject_id=${subjectId} and entry.record_id=${input.consumption_record_id})
     limit 1`);
-  if (duplicate.rowCount) throw conflict("原消费已关联同日同餐次，请先回读已有用餐");
+  if (duplicate.rowCount) throw conflict("原消费已关联同日同餐次的相同摄入，请核对实际时间或回读已有用餐");
   const linked = await database.execute<{ meal_revision: number; record_revision: number }>(sql`
     insert into meal_consumption_links(subject_id,meal_id,consumption_record_id,evidence)
     select ${subjectId},meal.id,record.id,${input.evidence}

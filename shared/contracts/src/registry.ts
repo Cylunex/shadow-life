@@ -711,7 +711,7 @@ const domainCapabilityRegistry: Record<DomainCapabilityName, DomainCapability> =
   "life.record_meal": {
     name: "life.record_meal",
     description:
-      "记录实际吃下的一餐。已有付款用 existing_consumption 指定消费编号和当前修订，在同一事务关联。新付款使用 payment。购买或赠品不证明摄入。未知营养与时刻省略，估算需 estimate=true 和 evidence_note。订单、商家和多张图片一起录入优先用 life.record_dining。",
+      "记录实际吃下的一餐。已有付款用 existing_consumption 指定消费编号和当前修订，在同一事务关联。分次吃可复用原消费，请填写实际时间或各次摄入量。新付款使用 payment。购买或赠品不证明摄入。未知营养与时刻省略，估算需 estimate=true 和 evidence_note。订单、商家和多张图片一起录入优先用 life.record_dining。",
     inputSchema: recordMealInputSchema,
     commandSchema: recordMealCommandEnvelopeSchema,
     resultSchema: executionResultSchema,
@@ -884,7 +884,8 @@ const domainCapabilityRegistry: Record<DomainCapabilityName, DomainCapability> =
   },
   "life.capture_record": {
     name: "life.capture_record",
-    description: "按编号读取本人仍可见的录音原段、转写或合并订单与其来源。",
+    description:
+      "按编号读取本人仍可见的录音原段、转写或合并订单与来源。订单截图按批次与段序合并，coverage 标明缺段，missing_fields 标明缺失事实。可在任一分段通过 library.revise 保留原内容并补充标签「订单商户：已核实名称」。",
     inputSchema: captureRecordInputSchema,
     commandSchema: captureRecordInputSchema,
     resultSchema: captureRecordResultSchema,
@@ -1189,7 +1190,7 @@ const domainCapabilityRegistry: Record<DomainCapabilityName, DomainCapability> =
   ),
   "life.link_meal_consumption": write(
     "life.link_meal_consumption",
-    "使用明确证据关联用餐与消费，不分摊或重复金额。",
+    "使用明确证据关联用餐与消费，同笔采购可关联多次独立摄入，不分摊或重复金额。",
     linkMealConsumptionInputSchema,
     ["life.meal.write", "life.purchase.write"],
   ),
@@ -1302,12 +1303,22 @@ const domainCapabilityRegistry: Record<DomainCapabilityName, DomainCapability> =
     statusQuery: "operations.get" as const,
     resolveEffects: () => ["money.entry.read"] as const,
   },
-  "money.record_consumable_use": write(
-    "money.record_consumable_use",
-    "记录真实消耗数量（沿用周期单位），不新增支出；先查询 money.use_cycles 获取版本。仅用于手动消耗模式，已关联饮食的燕麦不重复扣减。use_id 加 reason 可修正或撤销。",
-    recordConsumableUseInputSchema,
-    ["money.plan.write"],
-  ),
+  "money.record_consumable_use": {
+    ...write(
+      "money.record_consumable_use",
+      "记录手动周期消耗，不新增支出。先查 money.use_cycles。可用 intake_item_id 指向本次采购已关联餐次的摄入行，quantity 填实际消耗量（含壳按毛重克数），可食净重留在摄入行。显式提供 stock 才扣同一商品库存。更正或撤销时传 use_id、reason、原关联和最新版本。",
+      recordConsumableUseInputSchema,
+      ["money.plan.write", "life.meal.read", "life.meal_plan.write"],
+    ),
+    resolveEffects(input: unknown) {
+      const value = recordConsumableUseInputSchema.parse(input);
+      return [
+        "money.plan.write",
+        ...(value.intake_item_id ? ["life.meal.read"] : []),
+        ...(value.stock ? ["life.meal_plan.write"] : []),
+      ];
+    },
+  },
   "money.set_use_cycle": write(
     "money.set_use_cycle",
     "创建或按版本更新消耗品；usage_state=pending 表示尚未确认启用，in_use 的 started_on 必须是真实启用日。quantity_label 可为袋/卷/个，日用量仅估算；明确摄入匹配、规格与补货提醒；state=replenished 可完成本包装的补货周期。",
@@ -2208,7 +2219,8 @@ const domainCapabilityRegistry: Record<DomainCapabilityName, DomainCapability> =
   },
   "life.search": {
     name: "life.search",
-    description: "按当前权限跨领域搜索生活事实，返回带领域定位的稳定快照分页。",
+    description:
+      "按当前权限跨领域搜索生活事实。订单截图可按商户和商品检索，view=events 按批次合并命中，capture_order_id 用于 life.capture_record 读取整单。",
     inputSchema: lifeSearchInputSchema,
     commandSchema: lifeSearchInputSchema,
     resultSchema: lifeSearchResultSchema,

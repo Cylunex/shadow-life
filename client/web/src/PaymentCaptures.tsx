@@ -28,6 +28,30 @@ const channels = new Map(
 );
 const labels = { linked: "已关联原账", unrecorded: "尚未入账", conflict: "待核对", saved: "仅保存材料" };
 
+function segmentSummary(raw: unknown) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
+  const data = raw as Record<string, unknown>;
+  const indices = (key: string) => {
+    const values = data[key];
+    return Array.isArray(values)
+      ? values.filter((n) => Number.isInteger(n) && n > 0 && n <= 32).join("、")
+      : "";
+  };
+  const missing = indices("missing_parts"),
+    unreadable = indices("unreadable_parts"),
+    conflicts = indices("conflicting_parts");
+  return [
+    typeof data.expected_parts === "number" && typeof data.readable_parts === "number"
+      ? "可核对 " + data.readable_parts + "/" + data.expected_parts + " 段"
+      : "段序待核对",
+    missing && "缺第 " + missing + " 段",
+    unreadable && "第 " + unreadable + " 段未识别",
+    conflicts && "第 " + conflicts + " 段内容冲突",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 function evidence(fields: string | undefined) {
   if (!fields) return {};
   try {
@@ -39,7 +63,10 @@ function evidence(fields: string | undefined) {
       };
       return {
         merchant: value("merchant"),
-        time: value("payment_time"),
+        time: value("payment_time") ?? value("order_time"),
+        coverage: segmentSummary((row as Record<string, unknown>).coverage),
+        products: value("product"),
+        observed: value("paid_amount"),
         method: value("payment_method_label"),
         currency: value("payment_currency") === "CNY" ? " CNY" : "",
       };
@@ -114,6 +141,21 @@ export function PaymentSummary({
             .filter(Boolean)
             .join(" · ")}
         </small>
+      )}
+      {fields.coverage && (
+        <>
+          <p>
+            {fields.coverage}
+            {!fields.merchant && " · 商户待核对"}
+            {fields.observed && " · 页面实付 " + fields.observed}
+          </p>
+          {fields.products && (
+            <details>
+              <summary>查看订单商品</summary>
+              <p>{fields.products}</p>
+            </details>
+          )}
+        </>
       )}
       {reason && reason !== heading && <p>{reason}</p>}
       {state === "conflict" && !reason && <p>付款证据有冲突，请核对来源与原账。</p>}

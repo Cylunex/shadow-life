@@ -23,3 +23,19 @@ export function assertConsumableUsage(
   if (cycle.initial_quantity && quantityMicros(usage.quantity) > quantityMicros(cycle.initial_quantity))
     throw conflict("使用数量超过本批次总数量");
 }
+
+export function assertConsumptionUnit(
+  cycle: { quantity_unit?: string | null; quantity_label?: string | null },
+  unit: string,
+) {
+  const allowed =
+    cycle.quantity_unit === "g"
+      ? ["g", "克"]
+      : cycle.quantity_unit === "ml"
+        ? ["ml", "毫升"]
+        : cycle.quantity_label
+          ? [cycle.quantity_label]
+          : ["count", "个", "件"];
+  if (!allowed.some((value) => value.toLowerCase() === unit.toLowerCase()))
+    throw conflict("库存单位与消耗周期不一致，不能直接扣减");
+}

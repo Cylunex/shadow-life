@@ -262,3 +262,200 @@ test(
     assert.notEqual(first.items[0]!.id, next.items[0]!.id);
   },
 );
+
+test(
+  "explicit intake links deplete their own gross-weight lot across meals and reverse exactly once",
+  pgOnly,
+  async (t) => {
+    const { run, queries, context, pool, command, executor } = await reviewFixture(t);
+    const purchase = await run("life.record_purchase", {
+      ...purchaseInput,
+      items: [{ raw_name: "带壳坚果" }],
+      consumables: [{ item_position: 0, initial_quantity: "100", quantity_unit: "g" }],
+    });
+    const cycle_id = purchase.resources.find((r) => r.type === "use_cycle")!.id;
+    const read = async () =>
+      (await queries.moneyPlanning(context, "2026-09")).use_cycles.find((c) => c.id === cycle_id)!;
+    const cycle = await read();
+    const purchase_item_id = cycle.purchase_item_id!;
+    const base = {
+      item_name: "坚果",
+      started_on: "2026-09-01",
+      state: "active",
+      usage_state: "in_use",
+      quantity_unit: "g",
+      initial_quantity: "100",
+      time_zone: "Asia/Shanghai",
+    };
+    await run("money.set_use_cycle", {
+      ...base,
+      cycle_id,
+      expected_revision: 1,
+      purchase_record_id: cycle.purchase_record_id,
+      purchase_item_id,
+    });
+    const auto = await run("money.set_use_cycle", { ...base, match_mode: "exact_name", match_value: "坚果" });
+    const autoRead = async () =>
+      (await queries.moneyPlanning(context, "2026-09")).use_cycles.find(
+        (c) => c.id === auto.actual_values.use_cycle_id,
+      )!;
+    const stock = await run("life.set_food_stock", {
+      purchase_item_id,
+      name: "带壳坚果",
+      unit: "克",
+      quantity: "100",
+    });
+    const lot_id = String(stock.actual_values.lot_id);
+    const remaining = async () =>
+      Number(
+        (await pool.query("select quantity from food_stock_lots where id=$1", [lot_id])).rows[0].quantity,
+      );
+    const meal = async (occurred_on: string) => {
+      const receipt = await run("life.record_meal", {
+        occurred_on,
+        time_zone: "Asia/Shanghai",
+        meal_type: "snack",
+        items: [{ name: "坚果", amount_g: "20", estimate: false }],
+        existing_consumption: { record_id: cycle.purchase_record_id, expected_record_revision: 1 },
+      });
+      return receipt.resources.find((r) => r.type === "intake_item")!.id;
+    };
+    const occurred_on = "2026-09-03";
+    const intake_item_id = await meal(occurred_on);
+    const input = {
+      cycle_id,
+      occurred_on,
+      expected_revision: 2,
+      quantity: "45",
+      intake_item_id,
+      stock: { lot_id, expected_revision: 1 },
+    };
+    assert.equal((await autoRead()).consumed_quantity, "20");
+    for (const effects of [
+      ["money.plan.write", "life.meal.read"],
+      ["money.plan.write", "life.meal_plan.write"],
+    ]) {
+      await assert.rejects(
+        run("money.record_consumable_use", input, { ...context, effects: new Set(effects) }),
+      );
+    }
+    await assert.rejects(run("money.record_consumable_use", { ...input, quantity: "10" }), /毛重/);
+    await assert.rejects(
+      run("money.record_consumable_use", { ...input, stock: { lot_id, expected_revision: 2 } }),
+      /库存版本/,
+    );
+    assert.equal(await remaining(), 100);
+    const write = command("money.record_consumable_use", input);
+    const saved = await executor.execute(context, write);
+    assert.equal((await executor.execute(context, write)).replayed, true);
+    assert.equal(await remaining(), 55);
+    assert.equal((await autoRead()).consumed_quantity, "0");
+    assert.equal((await read()).uses?.[0]?.intake_item_id, intake_item_id);
+    await assert.rejects(run("money.record_consumable_use", { ...input, expected_revision: 3 }), /重复扣减/);
+    await assert.rejects(
+      run("life.remove_intake", { item_id: intake_item_id, expected_revision: 1, reason: "误记" }),
+      /关联消耗/,
+    );
+    const later = "2026-09-04";
+    const second = {
+      ...input,
+      occurred_on: later,
+      intake_item_id: await meal(later),
+      expected_revision: 3,
+      quantity: "55",
+      stock: { lot_id, expected_revision: 2 },
+    };
+    const use = await run("money.record_consumable_use", second);
+    assert.equal(await remaining(), 0);
+    assert.equal((await read()).remaining_quantity, "0");
+    const correction = {
+      ...second,
+      use_id: use.actual_values.use_id,
+      reason: "复称",
+      quantity: "50",
+      expected_revision: 4,
+      stock: { lot_id, expected_revision: 3 },
+    };
+    await run("money.record_consumable_use", correction);
+    assert.equal(await remaining(), 5);
+    await run("money.record_consumable_use", {
+      ...correction,
+      state: "voided",
+      expected_revision: 5,
+      stock: { lot_id, expected_revision: 4 },
+    });
+    assert.equal(await remaining(), 55);
+    assert.equal((await read()).remaining_quantity, "55");
+    assert.equal((await autoRead()).consumed_quantity, "20");
+    assert.ok(saved.actual_values.use_id);
+    assert.equal((await pool.query("select count(*)::int n from money_entries")).rows[0].n, 1);
+  },
+);
+
+test("waiting for meal edits revalidates the actual intake before debiting a lot", pgOnly, async (t) => {
+  const { run, pool, queries, context } = await reviewFixture(t);
+  const purchase = await run("life.record_purchase", purchaseInput);
+  const cycle_id = purchase.resources.find((row) => row.type === "use_cycle")!.id;
+  const cycle = (await queries.moneyPlanning(context, "2026-09")).use_cycles.find(
+    (row) => row.id === cycle_id,
+  )!;
+  const { purchase_item_id, purchase_record_id } = cycle;
+  await run("money.set_use_cycle", {
+    ...cycleInput,
+    cycle_id,
+    expected_revision: 1,
+    purchase_record_id,
+    purchase_item_id,
+  });
+  const lot = await run("life.set_food_stock", {
+    purchase_item_id,
+    name: "咖啡",
+    unit: "袋",
+    quantity: "80",
+  });
+  const occurred_on = "2026-09-03";
+  const meal = await run("life.record_meal", {
+    occurred_on,
+    time_zone: "Asia/Shanghai",
+    meal_type: "snack",
+    items: [
+      { name: "咖啡", quantity: "1", unit: "袋", estimate: false },
+      { name: "牛奶", estimate: false },
+    ],
+    existing_consumption: { record_id: purchase_record_id, expected_record_revision: 1 },
+  });
+  const intake_item_id = meal.resources.find((r) => r.type === "intake_item")!.id;
+  const edit = await pool.connect();
+  try {
+    await edit.query("begin");
+    await edit.query("select id from meals where id=$1 for update", [meal.actual_values.meal_id]);
+    const result = run("money.record_consumable_use", {
+      cycle_id,
+      expected_revision: 2,
+      occurred_on,
+      intake_item_id,
+      quantity: "1",
+      stock: { lot_id: lot.actual_values.lot_id, expected_revision: 1 },
+    }).catch((e) => e);
+    for (let n = 0; ; n++) {
+      const waiting = await edit.query(
+        "select 1 from pg_stat_activity where datname=current_database() and pg_backend_pid()=any(pg_blocking_pids(pid))",
+      );
+      if (waiting.rowCount) break;
+      assert.ok(n < 250, "waiting for consumption to reach meal lock");
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      await edit.query("select pg_stat_clear_snapshot()");
+    }
+    await edit.query("update intake_items set effective=false,revision=revision+1 where id=$1", [
+      intake_item_id,
+    ]);
+    await edit.query("update meals set revision=revision+1 where id=$1", [meal.actual_values.meal_id]);
+    await edit.query("commit");
+    assert.match(String(await result), /摄入行有效/);
+    assert.equal((await pool.query("select count(*)::int n from consumable_uses")).rows[0].n, 0);
+    assert.equal(Number((await pool.query("select quantity from food_stock_lots")).rows[0].quantity), 80);
+  } finally {
+    await edit.query("rollback");
+    edit.release();
+  }
+});

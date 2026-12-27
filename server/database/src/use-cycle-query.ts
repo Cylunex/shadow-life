@@ -7,7 +7,15 @@ import { rowsBy } from "./postgres-values.js";
 type Database = Pick<NodePgDatabase, "execute">;
 export const cycleFields = sql`jsonb_build_object('id',cycle.id,
   'purchase_record_id',cycle.purchase_record_id,'purchase_item_id',cycle.purchase_item_id,'item_name',cycle.item_name,'started_on',cycle.started_on::text,'ended_on',cycle.ended_on::text,'state',cycle.state,'revision',cycle.revision,'initial_quantity',cycle.initial_quantity::text,'quantity_unit',cycle.quantity_unit,'expected_daily_usage',cycle.expected_daily_usage::text,'replenish_threshold',cycle.replenish_threshold::text,'replenish_lead_days',cycle.replenish_lead_days,'time_zone',cycle.time_zone,'match_mode',cycle.match_mode,'match_value',cycle.match_value,'reminder_enabled',cycle.reminder_enabled,'usage_state',cycle.usage_state,'quantity_label',cycle.quantity_label,'note',cycle.note,'manual_consumed_quantity',(select coalesce(sum(quantity),0)::text from consumable_uses where cycle_id=cycle.id and state='active'))`;
-export const cycleDetails = sql`jsonb_build_object('uses',coalesce((select jsonb_agg(to_jsonb(u) order by u.occurred_on desc,u.id desc) from (select id,occurred_on::text,quantity::text,state,note,revision from consumable_uses where cycle_id=cycle.id order by occurred_on desc,id desc limit 50) u),'[]'::jsonb),'uses_truncated',(select count(*)>50 from consumable_uses where cycle_id=cycle.id))`;
+export const cycleDetails = sql`jsonb_build_object(
+  'uses',coalesce((select jsonb_agg(
+    jsonb_build_object('id',u.id,'occurred_on',u.occurred_on::text,'quantity',u.quantity::text,
+      'state',u.state,'note',u.note,'revision',u.revision)
+    ||jsonb_strip_nulls(jsonb_build_object('intake_item_id',u.intake_item_id,'stock_lot_id',u.stock_lot_id,'stock_revision',lot.revision))
+    order by u.occurred_on desc,u.id desc)
+    from (select * from consumable_uses where cycle_id=cycle.id order by occurred_on desc,id desc limit 50) u
+    left join food_stock_lots lot on lot.id=u.stock_lot_id and lot.subject_id=u.subject_id),'[]'::jsonb),
+  'uses_truncated',exists(select 1 from consumable_uses where cycle_id=cycle.id offset 50))`;
 
 export async function cycleStatuses(database: Database, cycles: UseCycleRaw[], asOf: string) {
   const cycleIds = cycles
@@ -16,7 +24,7 @@ export async function cycleStatuses(database: Database, cycles: UseCycleRaw[], a
   let intakeRows: Array<UseCycleIntakeRaw & { cycle_id: string }> = [];
   if (cycleIds.length) {
     const candidates = await database.execute<UseCycleIntakeRaw & { cycle_id: string }>(
-      sql`select cycle.id cycle_id,item.id,item.name,item.food_ref_id,item.quantity::text,item.unit,item.amount_g::text,item.consumed_fraction::text from use_cycles cycle join meals meal on meal.subject_id=cycle.subject_id and meal.state='active' join intake_items item on item.meal_id=meal.id and item.subject_id=cycle.subject_id and item.effective where cycle.id in (select jsonb_array_elements_text(${JSON.stringify(cycleIds)}::jsonb)) and cycle.usage_state='in_use' and ((cycle.match_mode='exact_name' and lower(btrim(regexp_replace(normalize(item.name,NFKC),'[[:space:]]+',' ','g')))=lower(btrim(regexp_replace(normalize(cycle.match_value,NFKC),'[[:space:]]+',' ','g')))) or (cycle.match_mode='food_ref' and item.food_ref_id=cycle.match_value)) and (case when meal.occurred_at is null then meal.occurred_on else (meal.occurred_at at time zone cycle.time_zone)::date end)>=cycle.started_on and (case when meal.occurred_at is null then meal.occurred_on else (meal.occurred_at at time zone cycle.time_zone)::date end)<=coalesce(cycle.ended_on,(${asOf}::timestamptz at time zone cycle.time_zone)::date) order by cycle.id,item.id`,
+      sql`select cycle.id cycle_id,item.id,item.name,item.food_ref_id,item.quantity::text,item.unit,item.amount_g::text,item.consumed_fraction::text from use_cycles cycle join meals meal on meal.subject_id=cycle.subject_id and meal.state='active' join intake_items item on item.meal_id=meal.id and item.subject_id=cycle.subject_id and item.effective where not exists(select 1 from consumable_uses assigned where assigned.intake_item_id=item.id and assigned.state='active') and cycle.id in (select jsonb_array_elements_text(${JSON.stringify(cycleIds)}::jsonb)) and cycle.usage_state='in_use' and ((cycle.match_mode='exact_name' and lower(btrim(regexp_replace(normalize(item.name,NFKC),'[[:space:]]+',' ','g')))=lower(btrim(regexp_replace(normalize(cycle.match_value,NFKC),'[[:space:]]+',' ','g')))) or (cycle.match_mode='food_ref' and item.food_ref_id=cycle.match_value)) and (case when meal.occurred_at is null then meal.occurred_on else (meal.occurred_at at time zone cycle.time_zone)::date end)>=cycle.started_on and (case when meal.occurred_at is null then meal.occurred_on else (meal.occurred_at at time zone cycle.time_zone)::date end)<=coalesce(cycle.ended_on,(${asOf}::timestamptz at time zone cycle.time_zone)::date) order by cycle.id,item.id`,
     );
     intakeRows = candidates.rows;
   }

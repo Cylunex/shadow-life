@@ -197,3 +197,84 @@ test(
     assert.equal(record.money_entry, null);
   },
 );
+
+test(
+  "one purchase can feed separate snacks without multiplying spend or accepting a duplicate",
+  pgOnly,
+  async (t) => {
+    const { run, queries, context, pool } = await reviewFixture(t);
+    const day = { occurred_on: "2026-12-26", time_zone: "Asia/Shanghai" };
+    const purchase = await run("life.record_purchase", {
+      ...day,
+      scene: "offline_purchase",
+      merchant_name_raw: "焙壳",
+      items: [
+        { raw_name: "泡芙", quantity: "10", unit: "个" },
+        { raw_name: "蛋挞", quantity: "3", unit: "个" },
+      ],
+      payment: { ...day, amount: "43.50", currency: "CNY" },
+    });
+    const record_id = String(purchase.actual_values.record_id);
+    const existing_consumption = { record_id, expected_record_revision: 1 };
+    const item = (name: string, quantity: string) => ({ name, quantity, unit: "个", estimate: false });
+    const first = {
+      ...day,
+      meal_type: "snack",
+      occurred_at: "2026-12-26T09:30:00Z",
+      items: [item("泡芙", "10"), item("蛋挞", "1")],
+      existing_consumption,
+    };
+    await run("life.record_meal", first);
+    await assert.rejects(
+      run("life.record_meal", { ...first, items: [...first.items].reverse() }),
+      /同日同餐次/,
+    );
+    const later = {
+      ...day,
+      meal_type: "snack",
+      occurred_at: "2026-12-26T12:00:00Z",
+      items: [item("蛋挞", "2")],
+    };
+    const saved = await run("life.record_meal", later);
+    const link = {
+      meal_id: saved.actual_values.meal_id,
+      consumption_record_id: record_id,
+      evidence: "user_confirmed",
+    };
+    await run("life.link_meal_consumption", link);
+    await run("life.link_meal_consumption", link);
+    const detail = await queries.lifeRecord(context, record_id);
+    assert.ok(detail.kind === "record");
+    assert.equal(detail.meals?.length, 2);
+    assert.equal((await pool.query("select count(*)::int n from meals")).rows[0].n, 2);
+    const result = await queries.consumptionStats(context, {
+      from_on: day.occurred_on,
+      to_on_exclusive: "2026-12-27",
+      time_zone: day.time_zone,
+      currency: "CNY",
+      limit: 20,
+    });
+    assert.equal(result.coverage.meal_linked_orders, 1);
+    assert.equal(Number(result.monthly[0]?.spend[0]?.gross), 43.5);
+    assert.equal((await pool.query("select count(*)::int n from money_entries")).rows[0].n, 1);
+  },
+);
+
+test("distinct times or distinct untimed portions may share the same payment", pgOnly, async (t) => {
+  const { run } = await reviewFixture(t);
+  const payment = await run("money.record_entry", {
+    ...date,
+    entry_type: "expense",
+    amount: "8.00",
+    currency: "CNY",
+  });
+  const existing_consumption = { record_id: payment.actual_values.record_id, expected_record_revision: 1 };
+  for (const occurred_at of ["2026-09-10T04:00:00Z", "2026-09-10T05:00:00Z"])
+    await run("life.record_meal", { ...mealInput, occurred_at, existing_consumption });
+  await run("life.record_meal", {
+    ...mealInput,
+    items: [{ ...mealInput.items[0], quantity: "2" }],
+    existing_consumption,
+  });
+  await assert.rejects(run("life.record_meal", { ...mealInput, existing_consumption }), /同日同餐次/);
+});

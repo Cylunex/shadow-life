@@ -209,3 +209,32 @@ test("read-side cards never claim the original creation and keep bank evidence d
     assert.ok(html.includes(label), label);
   assert.doesNotMatch(html, /已新增支出/);
 });
+
+test("grocery screenshot cards show page coverage and product evidence without claiming settlement", () => {
+  const html = render({
+    orders: [
+      {
+        ...order,
+        platform: "meituan",
+        status: "unknown",
+        fields: JSON.stringify({
+          merchant: "小象超市",
+          order_time: "2026-12-27 12:01",
+          paid_amount: "101.97",
+          product: "苹果、牛奶",
+          coverage: { expected_parts: 7, readable_parts: 5, missing_parts: [3], unreadable_parts: [4] },
+        }),
+      },
+    ],
+  });
+  for (const value of [
+    "小象超市",
+    "2026-12-27 12:01",
+    "缺第 3 段",
+    "第 4 段未识别",
+    "苹果、牛奶",
+    "页面实付 101.97",
+  ])
+    assert.ok(html.includes(value));
+  assert.doesNotMatch(html, /已新增支出|已关联原账/);
+});

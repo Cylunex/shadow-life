@@ -1,6 +1,6 @@
 import { sql, type SQL } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
-import { mergeOrderScreenshots, redactOrderScreenshot } from "@shadow/kernel";
+import { projectOrderScreenshotBatch, type OrderScreenshotPart, redactOrderScreenshot } from "@shadow/kernel";
 import type { orderScreenshotProgressSchema } from "@shadow/contracts";
 import type { VisionCandidate } from "./vision-processor.js";
 
@@ -88,22 +88,17 @@ export async function readOrderScreenshots(db: DB, subject: string, filter: SQL)
     batch_id: string | null;
     platform: string;
     source_account: string;
-    parts: Array<{
-      item_id: string;
-      index: number | null;
-      count: number | null;
-      recognized: boolean;
-      capture_id: string | null;
-      content: string | null;
-      records: string[];
-    }>;
+    parts: Array<OrderScreenshotPart & { capture_id: string | null; records: string[] }>;
   }>(sql`
     select shot.order_key id, shot.batch_id, coalesce(rule.platform,'generic') platform,
       coalesce(rule.source_account,'default') source_account,
       jsonb_agg(jsonb_build_object('item_id',shot.item_id,'index',shot.order_part,'count',shot.order_parts,'recognized',job.id is not null or capture.id is not null,
-        'capture_id',capture.id,'content',coalesce(job.suggestion->>'content',capture.text),
+        'capture_id',capture.id,'content',coalesce(nullif(job.suggestion->>'content',${noOrderText}),capture.text),
+        'tags',revision.tags,
         'records',coalesce(linked.records,'[]'::jsonb)) order by shot.captured_at,shot.item_id) parts
     from order_screenshot_sources shot
+    join library_items item on item.id=shot.item_id and item.subject_id=shot.subject_id
+    join library_revisions revision on revision.item_id=item.id and revision.revision=item.current_revision
     left join capture_order_rules rule on rule.subject_id=shot.subject_id and rule.app_package=shot.app_package
     left join lateral (
       select id,suggestion from library_processing_jobs
@@ -127,27 +122,9 @@ export async function readOrderScreenshots(db: DB, subject: string, filter: SQL)
     order by min(shot.captured_at) desc,shot.order_key limit 101`);
   return batches.rows.map((row) => {
     const parts = row.parts;
-    const counts = new Set(parts.map((part) => part.count).filter((count) => count !== null));
-    const indexes = new Set(parts.map((part) => part.index));
-    const expected = counts.size === 1 ? [...counts][0]! : null;
-    const recognized = parts.filter((part) => part.recognized);
-    const safeToAlign =
-      expected !== null &&
-      indexes.size === parts.length &&
-      parts.every((part) => part.index !== null && part.count === expected);
-    const complete = safeToAlign && expected === parts.length && recognized.length === expected;
-    // Repeated OCR jobs update the same original. Conflicting page numbers can
-    // still be inspected without treating their product sequences as adjacent.
-    const sorted = recognized.sort(
-      (a, b) => (a.index ?? 0) - (b.index ?? 0) || a.item_id.localeCompare(b.item_id),
-    );
-    const merged = mergeOrderScreenshots(
-      sorted.map((part, index) => ({
-        index: safeToAlign ? (part.index ?? (index + 1) * 2) : (index + 1) * 2,
-        text: part.content ?? "",
-      })),
-      complete,
-    );
+    parts.sort((a, b) => (a.index ?? 0) - (b.index ?? 0) || a.item_id.localeCompare(b.item_id));
+    const merged = projectOrderScreenshotBatch(parts);
+    const sorted = parts.filter((p) => p.recognized);
     const records = new Set(parts.flatMap((part) => part.records));
     return {
       id: row.id,
@@ -155,10 +132,10 @@ export async function readOrderScreenshots(db: DB, subject: string, filter: SQL)
       source_account: row.source_account,
       external_id: merged.fields.order_id ?? merged.fields.transaction_id ?? row.batch_id ?? row.id,
       status: merged.status,
-      source_count: recognized.length,
+      source_count: sorted.length,
       record_id: records.size === 1 ? [...records][0]! : null,
       related_record_id: null as string | null,
-      conflict: merged.conflict || counts.size > 1 || records.size > 1,
+      conflict: merged.conflict || records.size > 1,
       fields: JSON.stringify(merged.fields),
       source_ids: sorted.flatMap((part) => (part.capture_id ? [part.capture_id] : [])),
     };

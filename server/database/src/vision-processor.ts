@@ -316,7 +316,7 @@ export function configuredVisionProcessor(
             ? {
                 profile: "order_screenshot",
                 instruction:
-                  "Extract only order evidence using the sections 订单与商户, 商品明细, 其他费用, 价格明细与合计, 订单信息. Use one labeled field per line. For each item use 商品名称, 规格, 数量, 行实付 or 单价. Omit all delivery details (names, phones, addresses, rider), including unlabelled details at the top or bottom of a segment. Never include a verbatim dump or repeat uncategorized text.",
+                  "Extract only order evidence using the sections 订单与商户, 商品明细, 其他费用, 价格明细与合计, 订单信息. Use one labeled field per line. In 订单与商户 include 商户名称 for a visible store, storefront logo or branded shop heading, plus 订单号 and 下单时间 when visible. Omit missing fields and never infer a merchant from products. For each item use 商品名称, 规格, 数量, 行实付 or 单价. Omit all delivery details (names, phones, addresses, rider), including unlabelled details at the top or bottom of a segment. Never include a verbatim dump or repeat uncategorized text.",
               }
             : {
                 instruction:

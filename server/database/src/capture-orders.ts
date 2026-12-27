@@ -156,6 +156,7 @@ async function associateCapturedOrder(
         associated.source_account === configured?.source_account));
   const requested =
     !takeout &&
+    !("direction" in observation && observation.direction === "refund") &&
     Boolean(
       recordExpense ||
       (authorizedAuto &&

@@ -10,8 +10,10 @@ const privateHeading =
 const itemHeading = /^(?:商品明细|商品列表|购买商品|订单商品)[:：]?$/u;
 const sectionHeading =
   /^(?:订单与商户|订单信息|商户信息|其他费用|费用明细|价格明细(?:与合计)?|订单合计|支付信息|交易信息)[:：]?$/u;
-const nameField =
-  /^(?:商品名称|商品说明|商品描述|商品|商家名称|店铺名称|门店名称|商户名称|商户|交易对方|收款方(?:全称)?|规格|商品规格|规格[/]型号)$/u;
+const merchantField = /^(?:订单商户|商家|店铺|门店|商户|店家|超市)(?:名称|名)?$/u;
+const unknownMerchant =
+  /^(?:未知|不详|无|无信息|不可见|未显示|未识别|未提供|不明确|无法识别|未见|看不清|未露出|截图中不可见|unknown|null|n\/a|[-—?？]+)(?:[（(/、].*)?$/iu;
+const nameField = /^(?:商品名称|商品说明|商品描述|商品|交易对方|收款方(?:全称)?|规格|商品规格|规格[/]型号)$/u;
 const identityField = /^(?:订单号|订单编号|商家订单号|交易单号|交易号|微信支付单号|支付宝交易号)$/u;
 const timeField = /^(?:下单时间|订单时间|订单创建时间|付款时间|支付时间|交易时间)$/u;
 const statusField = /^(?:状态|订单状态|当前状态|交易状态|配送状态)$/u;
@@ -36,9 +38,10 @@ export function isOrderScreenshot(title: string, batchId?: string | null): boole
 }
 
 export function orderScreenshotSegment(title: string): { index: number; count: number } | null {
+  title = title.normalize("NFKC");
   const match =
     /^订单(?:长截图|逐屏截图)\s*(?:·\s*)?(?:第\s*)?(\d{1,2})\s*\/\s*(\d{1,2})(?:\s*[段屏]|\s*$)/u.exec(title);
-  if (!match) return orderTitle.test(title) ? { index: 1, count: 1 } : null;
+  if (!match) return orderTitle.test(title) && !/\d\s*[/／]/u.test(title) ? { index: 1, count: 1 } : null;
   const index = Number(match[1]),
     count = Number(match[2]);
   return index > 0 && index <= count && count <= 32 ? { index, count } : null;
@@ -46,7 +49,6 @@ export function orderScreenshotSegment(title: string): { index: number; count: n
 
 function canonicalLabel(label: string): string {
   if (label === "订单编号") return "订单号";
-  if (/^(?:商家名称|店铺名称|门店名称|商户)$/u.test(label)) return "商户名称";
   if (/^(?:订单总价|订单总额)$/u.test(label)) return "总价";
   if (/^(?:订单时间|订单创建时间)$/u.test(label)) return "下单时间";
   if (/^(?:行实付|该行小计|行小计|实付小计|小计)$/u.test(label)) return "行实付";
@@ -101,6 +103,10 @@ export function redactOrderScreenshot(text: string): string {
       continue;
     }
     const match = /^([^:：]{1,25})[:：]\s*(.*)$/u.exec(labelLine);
+    if (!blocked && !items && /^(?:小象超市|小象超市订单详情)$/u.test(labelLine)) {
+      output.push("商户名称：小象超市");
+      continue;
+    }
     if (!match && !heading && statusValue.test(fieldLine) && !blocked) {
       output.push("订单状态：" + fieldLine);
       continue;
@@ -128,6 +134,11 @@ export function redactOrderScreenshot(text: string): string {
       !(itemName && numbered)
     )
       continue;
+    if (merchantField.test(label) || (/^(?:平台|平台名称|订单平台)$/u.test(label) && value === "小象超市")) {
+      if (!blocked && !items && value.length <= 200 && !unknownMerchant.test(value))
+        output.push("商户名称：" + value);
+      continue;
+    }
     if (itemName && (items || numbered)) {
       if (!items || blocked) output.push("### 商品明细");
       items = true;
@@ -219,13 +230,29 @@ const sameItem = (a: Item, b: Item) =>
   itemValues.every((k) => a[k] === null || b[k] === null || key(a[k]) === key(b[k])) &&
   itemValues.some((k) => a[k] !== null && b[k] !== null && key(a[k]) === key(b[k]));
 
-export function mergeOrderScreenshots(parts: Array<{ index: number; text: string }>, complete: boolean) {
+export function mergeOrderScreenshots(
+  parts: Array<{ index: number; text: string }>,
+  complete: boolean,
+  supplements: string[] = [],
+) {
+  return mergeTranscripts(
+    parts.map((part) => ({ index: part.index, text: redactOrderScreenshot(part.text) })),
+    complete,
+    supplements,
+  );
+}
+
+function mergeTranscripts(
+  parts: Array<{ index: number; text: string }>,
+  complete: boolean,
+  supplements: string[],
+) {
   const items: Item[] = [];
   const documents: string[] = [];
   let previousIndex = 0;
   let previousLength = 0;
-  for (const part of parts) {
-    const transcript = redactOrderScreenshot(part.text);
+  for (const part of [...parts].sort((a, b) => a.index - b.index)) {
+    const transcript = part.text;
     documents.push(transcript);
     const next = itemRows(transcript);
     let overlap = part.index === previousIndex + 1 ? Math.min(previousLength, next.length) : 0;
@@ -243,6 +270,15 @@ export function mergeOrderScreenshots(parts: Array<{ index: number; text: string
     previousIndex = part.index;
     previousLength = next.length;
   }
+  // Explicit annotations are separate evidence. Do not infer a merchant from
+  // a shared app, the item list, the payment amount or another capture batch.
+  const merchantNotes = supplements.flatMap((tag) => {
+    if (!/^订单商户[:：][^\r\n]+$/u.test(tag)) return [];
+    const value = redactOrderScreenshot(tag);
+    return value.startsWith("商户名称：") ? [value] : [];
+  });
+  const merchantVisible = documents.some((doc) => /^商户名称：/mu.test(doc));
+  documents.push(...merchantNotes);
   const parsed = inspectLibraryOrder(documents.map((text) => "### 订单与商户\n" + text).join("\n"));
   const { accounting_created, parser_version, status, issues, ...fields } = parsed;
   const delivery = [
@@ -269,6 +305,18 @@ export function mergeOrderScreenshots(parts: Array<{ index: number; text: string
       product: items.length ? items.map((item) => item.name).join("、") : fields.product,
       items,
       complete,
+      merchant_source: fields.merchant
+        ? !merchantVisible && merchantNotes.length
+          ? "annotation"
+          : "screenshot"
+        : null,
+      missing_fields: [
+        ...(!fields.merchant ? ["merchant"] : []),
+        ...(!fields.order_id && !fields.transaction_id ? ["order_id"] : []),
+        ...(!fields.order_time ? ["order_time"] : []),
+        ...(!fields.paid_amount ? ["paid_amount"] : []),
+        ...(!items.length ? ["items"] : []),
+      ],
       delivery_status: delivery.length === 1 ? delivery[0] : null,
       payment_method: methods.length === 1 ? methods[0] : null,
       packing_fee: fee(["打包费", "包装费", "餐盒费"]),
@@ -282,5 +330,58 @@ export function mergeOrderScreenshots(parts: Array<{ index: number; text: string
           ? "completed"
           : status,
     conflict: issues.some((issue) => /多个|不同值|不一致/u.test(issue)) || methods.length > 1,
+  };
+}
+
+export interface OrderScreenshotPart {
+  item_id: string;
+  index: number | null;
+  count: number | null;
+  recognized: boolean;
+  content: string | null;
+  tags: string[];
+}
+
+// Retain every original. Only one unambiguous transcript per position can
+// contribute items; never bridge missing or disputed pages when deduplicating.
+export function projectOrderScreenshotBatch(parts: OrderScreenshotPart[]) {
+  const counts = new Set(parts.flatMap((p) => (p.count === null ? [] : [p.count])));
+  const expected = counts.size === 1 ? [...counts][0]! : null;
+  const known = expected !== null && parts.every((p) => p.index !== null && p.count === expected);
+  const positions = new Map<number, Set<string>>();
+  const segments = parts.map((part, i) => {
+    const text = part.recognized && part.content ? redactOrderScreenshot(part.content) : "";
+    const index = known ? part.index! : (i + 1) * 2;
+    const texts = positions.get(index) ?? new Set<string>();
+    if (text) texts.add(text);
+    positions.set(index, texts);
+    return { item_id: part.item_id, part: part.index, readable: Boolean(text) };
+  });
+  const numbers = Array.from({ length: expected ?? 0 }, (_, i) => i + 1);
+  const transcripts = [...positions].flatMap(([index, texts]) =>
+    texts.size === 1 ? [{ index, text: [...texts][0]! }] : [],
+  );
+  const coverage = {
+    expected_parts: expected,
+    received_parts: parts.length,
+    readable_parts: transcripts.length,
+    missing_parts: numbers.filter((n) => !parts.some((p) => p.index === n)),
+    unreadable_parts: numbers.filter(
+      (n) => parts.some((p) => p.index === n) && !segments.some((p) => p.part === n && p.readable),
+    ),
+    duplicate_parts: numbers.filter((n) => parts.filter((p) => p.index === n).length > 1),
+    conflicting_parts: known ? numbers.filter((n) => (positions.get(n)?.size ?? 0) > 1) : [],
+    segments,
+  };
+  const complete = known && transcripts.length === expected;
+  const merged = mergeTranscripts(
+    transcripts,
+    complete,
+    parts.flatMap((p) => p.tags),
+  );
+  return {
+    ...merged,
+    fields: { ...merged.fields, coverage },
+    conflict: merged.conflict || counts.size > 1 || coverage.conflicting_parts.length > 0,
   };
 }

@@ -178,7 +178,7 @@ import { Pool, type PoolConfig } from "pg";
 import { generateReview, listReviews } from "./life-reviews.js";
 import type { DailyRecordCheckRawData, MoneyImportPlatform } from "@shadow/kernel";
 import { readServiceCards, writeServiceCard } from "./service-cards.js";
-import { saveUseCycle, recordConsumableUse } from "./consumables.js";
+import { assertNoLinkedConsumption, saveUseCycle, recordConsumableUse } from "./consumables.js";
 import * as schema from "./schema.js";
 import { linkMealConsumption, mealsStore } from "./meals-store.js";
 import { readUseCycles } from "./use-cycle-query.js";
@@ -1422,6 +1422,11 @@ function storeFor(database: Database | Transaction): TransactionStore {
             sql`with current as (select * from meals where id=${input.meal_id} and subject_id=${subjectId} and state='active' and revision=${input.expected_revision} for update), history as (insert into meal_revisions(meal_id,revision,snapshot,reason) select id,revision,to_jsonb(current),${input.reason} from current) update meals set occurred_on=${input.occurred_on},occurred_at=${input.occurred_at ?? null}::timestamptz,time_zone=${input.time_zone},meal_type=${input.meal_type},note=${input.note ?? null},revision=meals.revision+1 from current where meals.id=current.id returning meals.revision`,
           );
           if (!saved.rowCount) throw conflict("meal revision changed or meal does not exist");
+          await assertNoLinkedConsumption(
+            database,
+            subjectId,
+            sql`intake.meal_id=${input.meal_id} and u.occurred_on<>${input.occurred_on}::date`,
+          );
           return {
             resources: [{ type: "meal", id: input.meal_id, revision: saved.rows[0]!.revision }],
             actualValues: { meal_id: input.meal_id, revision: saved.rows[0]!.revision },
@@ -1438,6 +1443,7 @@ function storeFor(database: Database | Transaction): TransactionStore {
           const meal = locked.rows.find((row) => row.id === input.meal_id);
           if (meal?.revision !== input.expected_revision)
             throw conflict("meal revision changed, is already voided, or does not exist");
+          await assertNoLinkedConsumption(database, subjectId, sql`intake.meal_id=${input.meal_id}`);
           const retained = locked.rows.find((row) => row.id === retainedMealId);
           if (retainedMealId && retained?.occurred_on !== meal.occurred_on) {
             throw conflict("retained meal must be active and have the same date");
@@ -1540,6 +1546,7 @@ function storeFor(database: Database | Transaction): TransactionStore {
             sql`select id from meals where id=${current.mealId} and subject_id=${subjectId} and state='active' for update`,
           );
           if (!activeMeal.rowCount) throw conflict("meal is no longer active");
+          await assertNoLinkedConsumption(database, subjectId, sql`intake.id=${current.id}`);
           const remaining = await database.execute<{ allowed: boolean }>(
             sql`select (count(*) filter(where item.effective and item.id<>${current.id})>0 or exists(select 1 from meal_source_links link join sources source on source.id=link.source_id where link.meal_id=${current.mealId} and source.kind='image')) allowed from intake_items item where item.meal_id=${current.mealId}`,
           );
@@ -2345,6 +2352,8 @@ function storeFor(database: Database | Transaction): TransactionStore {
             (item.unit ?? null) === original.unit &&
             sameNullableAmount(item.quantity, original.quantity) &&
             sameNullableAmount(item.amount_g, original.amountG);
+          if (!sameBasis || !sameNullableAmount(item?.consumed_fraction, original.consumedFraction))
+            await assertNoLinkedConsumption(database, subjectId, sql`intake.id=${original.id}`);
           await database.insert(schema.intakeItemRevisions).values({
             itemId: original.id,
             revision: original.revision,
@@ -2626,6 +2635,16 @@ function storeFor(database: Database | Transaction): TransactionStore {
               throw conflict(
                 "replacement item does not belong to this purchase or is a retained folded source row",
               );
+          const changedItems = [
+            ...input.folded_item_ids,
+            ...input.changes.flatMap((change) => (change.action === "replace" ? [change.item_id] : [])),
+          ];
+          if (changedItems.length)
+            await assertNoLinkedConsumption(
+              database,
+              subjectId,
+              sql`cycle.purchase_item_id in (select jsonb_array_elements_text(${JSON.stringify(changedItems)}::jsonb))`,
+            );
           await database.insert(schema.consumptionRecordRevisions).values({
             recordId: input.record_id,
             revision: input.expected_revision,
@@ -2716,6 +2735,11 @@ function storeFor(database: Database | Transaction): TransactionStore {
           const input = voidRecordInputSchema.parse(command.input);
           await database.execute(
             sql`select id from consumption_records where id=${input.record_id} and subject_id=${subjectId} for update`,
+          );
+          await assertNoLinkedConsumption(
+            database,
+            subjectId,
+            sql`cycle.purchase_record_id=${input.record_id}`,
           );
           const [current] = await database
             .select()
@@ -3156,6 +3180,11 @@ function storeFor(database: Database | Transaction): TransactionStore {
           if (balanceEntryId) await lockRefundBalance(balanceEntryId);
           await database.execute(
             sql`select id from consumption_records where id=${input.record_id} and subject_id=${subjectId} for update`,
+          );
+          await assertNoLinkedConsumption(
+            database,
+            subjectId,
+            sql`cycle.purchase_record_id=${input.record_id}`,
           );
           const [current] = await database
             .select()
@@ -6215,6 +6244,8 @@ function storeFor(database: Database | Transaction): TransactionStore {
               where id=${id} and subject_id=${subjectId} and revision=${input.expected_revision!} for update`)
             ).rows[0];
             if (!current) throw conflict("stock lot revision changed or does not exist");
+            if ((current.snapshot as { unit: string }).unit !== input.unit)
+              await assertNoLinkedConsumption(database, subjectId, sql`u.stock_lot_id=${id}`);
             await database.execute(sql`insert into food_stock_lot_revisions(lot_id,revision,snapshot)
               values(${id},${current.revision},${JSON.stringify(current.snapshot)}::jsonb)`);
             const updated = await database.execute<{ revision: number }>(sql`update food_stock_lots set
@@ -7402,6 +7433,7 @@ function storeFor(database: Database | Transaction): TransactionStore {
         amount: string | null;
         currency: string | null;
         record_id: string | null;
+        capture_order_id: string | null;
       }>(sql`with searchable as(
         select 'meals'::text domain,'meal'::text kind,meal.id,coalesce(nullif((select string_agg(item.name,'、' order by item.position) from intake_items item where item.meal_id=meal.id and item.effective),''),meal.note,meal.meal_type) title,meal.note supporting,meal.occurred_on happened_on,null::text amount,null::text currency,null::text record_id,meal.created_at from meals meal where ${include("meals")} and meal.subject_id=${subjectId} and meal.state='active' and (meal.note ilike ${pattern} or meal.meal_type ilike ${pattern} or exists(select 1 from intake_items item where item.meal_id=meal.id and item.effective and coalesce(item.name,'')||' '||coalesce(item.free_text,'') ilike ${pattern}))
         union all select 'money','money_entry',entry.id,${moneyTitle(options.includePurchase ?? false)},
@@ -7412,7 +7444,28 @@ function storeFor(database: Database | Transaction): TransactionStore {
         union all select 'travel','visit',visit.id,visit.place_name,visit.note,visit.occurred_on,null,null,visit.trip_id,visit.created_at from active_visits visit where ${include("travel")} and (visit.subject_id=${subjectId} or (visit.visibility='shared' and exists(select 1 from trip_members member where member.trip_id=visit.trip_id and member.subject_id=${subjectId}))) and (visit.place_name||' '||coalesce(visit.note,'') ilike ${pattern})
         union all select 'library','activity_capture',a.id,a.title,${excerpt(sql`a.text`)},(a.started_at at time zone a.time_zone)::date,null,null,null,a.created_at from activity_captures a where ${include("library")} and a.subject_id=${subjectId} and a.deleted_at is null and (a.title||' '||coalesce(a.text,'')||' '||coalesce(a.app_package,'') ilike ${pattern})
         union all select 'library','library_item',item.id,item.title,${libraryPreview},item.created_at::date,null,null,null,item.created_at from library_items item join library_revisions revision on revision.item_id=item.id and revision.revision=item.current_revision where ${include("library")} and item.state='active' and item.subject_id=${subjectId} and (item.title||' '||coalesce(revision.text,'')||' '||coalesce(revision.url,'')||' '||coalesce(revision.tags::text,'') ilike ${pattern} or exists(select 1 from library_snippets snippet where snippet.item_id=item.id and snippet.subject_id=${subjectId} and snippet.item_revision=item.current_revision and snippet.text ilike ${pattern}))
-      ) select domain,kind,id,title,supporting,happened_on::text,amount,currency,record_id from searchable where created_at<=${asOf}::timestamptz ${from} ${to} ${before} order by happened_on desc,domain desc,kind desc,id desc limit ${options.limit + 1}`);
+      ), matched as (
+        select s.domain,s.kind,s.id,s.title,s.supporting,coalesce((shot.captured_at at time zone shot.time_zone)::date,s.happened_on) happened_on,
+          s.amount,s.currency,s.record_id,shot.order_key capture_order_id
+        from searchable s
+        left join activity_captures source on s.kind='activity_capture' and source.id=s.id and source.subject_id=${subjectId}
+        left join order_screenshot_sources shot on s.domain='library' and shot.subject_id=${subjectId}
+          and shot.item_id=case when s.kind='library_item' then s.id else source.library_item_id end
+          and shot.deleted_at is null and shot.item_state='active'
+        where s.created_at<=${asOf}::timestamptz
+      ), dated as (
+        select * from matched where true ${from} ${to}
+      ), hits as (
+        ${
+          options.view === "events" && include("library")
+            ? sql`
+          select distinct on (coalesce(capture_order_id,kind||':'||id)) * from dated
+          order by coalesce(capture_order_id,kind||':'||id),happened_on desc,kind desc,id desc`
+            : sql`select * from dated`
+        }
+      )
+      select domain,kind,id,title,supporting,happened_on::text,amount,currency,record_id,capture_order_id from hits
+      where true ${before} order by happened_on desc,domain desc,kind desc,id desc limit ${options.limit + 1}`);
       return {
         items: result.rows.slice(0, options.limit).map((row) => ({
           domain: row.domain,
@@ -7421,6 +7474,7 @@ function storeFor(database: Database | Transaction): TransactionStore {
           title: row.title,
           supporting: row.supporting,
           happened_on: row.happened_on,
+          ...(row.capture_order_id ? { capture_order_id: row.capture_order_id } : {}),
           ...(row.amount ? { amount: row.amount } : {}),
           ...(row.currency ? { currency: row.currency } : {}),
           ...(row.record_id ? { record_id: row.record_id } : {}),

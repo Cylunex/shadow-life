@@ -1,5 +1,5 @@
 {
-  "catalog_revision": "10fceb8c412ddc21db313d0024cb06c61665a1c67a91641d53f5ae0ce1a75e75",
+  "catalog_revision": "5d9105c34b4c75d727658b495e92dfa28f80f5accc16c21d5e30743c59650b0e",
   "terms": [
     {
       "id": "activity_capture",
@@ -31203,7 +31203,7 @@
     },
     {
       "name": "life.capture_record",
-      "description": "按编号读取本人仍可见的录音原段、转写或合并订单与其来源。",
+      "description": "按编号读取本人仍可见的录音原段、转写或合并订单与来源。订单截图按批次与段序合并，coverage 标明缺段，missing_fields 标明缺失事实。可在任一分段通过 library.revise 保留原内容并补充标签「订单商户：已核实名称」。",
       "domain": "life",
       "mode": "read",
       "possible_effects": [
@@ -47068,7 +47068,7 @@
     },
     {
       "name": "life.link_meal_consumption",
-      "description": "使用明确证据关联用餐与消费，不分摊或重复金额。",
+      "description": "使用明确证据关联用餐与消费，同笔采购可关联多次独立摄入，不分摊或重复金额。",
       "domain": "life",
       "mode": "write",
       "possible_effects": [
@@ -54598,7 +54598,7 @@
     },
     {
       "name": "life.record_meal",
-      "description": "记录实际吃下的一餐。已有付款用 existing_consumption 指定消费编号和当前修订，在同一事务关联。新付款使用 payment。购买或赠品不证明摄入。未知营养与时刻省略，估算需 estimate=true 和 evidence_note。订单、商家和多张图片一起录入优先用 life.record_dining。",
+      "description": "记录实际吃下的一餐。已有付款用 existing_consumption 指定消费编号和当前修订，在同一事务关联。分次吃可复用原消费，请填写实际时间或各次摄入量。新付款使用 payment。购买或赠品不证明摄入。未知营养与时刻省略，估算需 estimate=true 和 evidence_note。订单、商家和多张图片一起录入优先用 life.record_dining。",
       "domain": "life",
       "mode": "write",
       "possible_effects": [
@@ -67947,7 +67947,7 @@
     },
     {
       "name": "life.search",
-      "description": "按当前权限跨领域搜索生活事实，返回带领域定位的稳定快照分页。",
+      "description": "按当前权限跨领域搜索生活事实。订单截图可按商户和商品检索，view=events 按批次合并命中，capture_order_id 用于 life.capture_record 读取整单。",
       "domain": "life",
       "mode": "read",
       "possible_effects": [
@@ -68036,6 +68036,10 @@
             "items": {
               "type": "object",
               "properties": {
+                "capture_order_id": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]{7,127}$"
+                },
                 "domain": {
                   "type": "string",
                   "enum": [
@@ -77483,6 +77487,19 @@
                   "items": {
                     "type": "object",
                     "properties": {
+                      "intake_item_id": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9_]{7,127}$"
+                      },
+                      "stock_lot_id": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9_]{7,127}$"
+                      },
+                      "stock_revision": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
                       "id": {
                         "type": "string",
                         "pattern": "^[a-z][a-z0-9_]{7,127}$"
@@ -78388,6 +78405,19 @@
                     "items": {
                       "type": "object",
                       "properties": {
+                        "intake_item_id": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-z0-9_]{7,127}$"
+                        },
+                        "stock_lot_id": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-z0-9_]{7,127}$"
+                        },
+                        "stock_revision": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
                         "id": {
                           "type": "string",
                           "pattern": "^[a-z][a-z0-9_]{7,127}$"
@@ -78870,11 +78900,13 @@
     },
     {
       "name": "money.record_consumable_use",
-      "description": "记录真实消耗数量（沿用周期单位），不新增支出；先查询 money.use_cycles 获取版本。仅用于手动消耗模式，已关联饮食的燕麦不重复扣减。use_id 加 reason 可修正或撤销。",
+      "description": "记录手动周期消耗，不新增支出。先查 money.use_cycles。可用 intake_item_id 指向本次采购已关联餐次的摄入行，quantity 填实际消耗量（含壳按毛重克数），可食净重留在摄入行。显式提供 stock 才扣同一商品库存。更正或撤销时传 use_id、reason、原关联和最新版本。",
       "domain": "money",
       "mode": "write",
       "possible_effects": [
-        "money.plan.write"
+        "money.plan.write",
+        "life.meal.read",
+        "life.meal_plan.write"
       ],
       "scenarios": [
         "spending"
@@ -78892,6 +78924,31 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
+          "intake_item_id": {
+            "description": "已关联本采购的有效摄入行。按克消耗填写实际出库毛重，摄入行 amount_g 仍为可食净重。",
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{7,127}$"
+          },
+          "stock": {
+            "description": "明确指定同一采购明细的库存批次及当前版本，随消耗扣减。更正或撤销须再次提供。",
+            "type": "object",
+            "properties": {
+              "lot_id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{7,127}$"
+              },
+              "expected_revision": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "lot_id",
+              "expected_revision"
+            ],
+            "additionalProperties": false
+          },
           "cycle_id": {
             "type": "string",
             "pattern": "^[a-z][a-z0-9_]{7,127}$"
@@ -87702,6 +87759,19 @@
                   "items": {
                     "type": "object",
                     "properties": {
+                      "intake_item_id": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9_]{7,127}$"
+                      },
+                      "stock_lot_id": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9_]{7,127}$"
+                      },
+                      "stock_revision": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
                       "id": {
                         "type": "string",
                         "pattern": "^[a-z][a-z0-9_]{7,127}$"
