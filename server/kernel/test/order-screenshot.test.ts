@@ -58,3 +58,26 @@ test("empty recognition cannot prove coverage; identical retransmissions and rep
   assert.equal(disputed.conflict, true);
   assert.equal(disputed.fields.items.length, 0);
 });
+
+test("placeholder item rows and merchant captions cannot add products or contradict verified merchant evidence", () => {
+  const pages = [
+    {
+      index: 1,
+      text: "商户名称：图中未显示\n### 商品明细\n商品名称：未知星球饼干\n规格：未知\n数量：2盒\n商品名称：未知\n规格：未知\n数量：1份\n行实付：0.10",
+    },
+    {
+      index: 2,
+      text: "商户名称：图中不可见\n### 商品明细\n商品名称：未知星球饼干\n规格：80g\n数量：2盒\n整单实付：101.97元",
+    },
+  ];
+  const order = mergeOrderScreenshots(pages, true);
+  assert.equal(order.conflict, false);
+  assert.equal(order.fields.merchant, null);
+  assert.deepEqual(order.fields.items, [
+    { name: "未知星球饼干", specification: "80g", quantity: "2盒", paid_amount: null, unit_price: null },
+  ]);
+  assert.equal(order.fields.paid_amount, "101.97");
+  const supplemented = mergeOrderScreenshots(pages, true, ["订单商户：小象超市"]);
+  assert.equal(supplemented.fields.merchant, "小象超市");
+  assert.equal(supplemented.conflict, false);
+});

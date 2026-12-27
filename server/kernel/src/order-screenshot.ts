@@ -11,8 +11,8 @@ const itemHeading = /^(?:商品明细|商品列表|购买商品|订单商品)[:�
 const sectionHeading =
   /^(?:订单与商户|订单信息|商户信息|其他费用|费用明细|价格明细(?:与合计)?|订单合计|支付信息|交易信息)[:：]?$/u;
 const merchantField = /^(?:订单商户|商家|店铺|门店|商户|店家|超市)(?:名称|名)?$/u;
-const unknownMerchant =
-  /^(?:未知|不详|无|无信息|不可见|未显示|未识别|未提供|不明确|无法识别|未见|看不清|未露出|截图中不可见|unknown|null|n\/a|[-—?？]+)(?:[（(/、].*)?$/iu;
+const placeholderValue =
+  /^(?:(?:截图|图|图片|画面|本段|本页)(?:中|内|上)?\s*)?(?:未知|不详|无|无信息|不可见|未显示|未识别|未提供|不明确|无法识别|未见|看不清|未露出|unknown|null|n\/a|[-—?？]+)(?:[（(/、].*)?$/iu;
 const nameField = /^(?:商品名称|商品说明|商品描述|商品|交易对方|收款方(?:全称)?|规格|商品规格|规格[/]型号)$/u;
 const identityField = /^(?:订单号|订单编号|商家订单号|交易单号|交易号|微信支付单号|支付宝交易号)$/u;
 const timeField = /^(?:下单时间|订单时间|订单创建时间|付款时间|支付时间|交易时间)$/u;
@@ -120,8 +120,17 @@ export function redactOrderScreenshot(text: string): string {
     }
     const label = qualifiedOrderPayment.test(originalLabel) ? "整单实付" : originalLabel;
     let value = match[2]!.replace(terminalAnnotation, "").trim();
-    if (!value || leavesPrivateText(value)) continue;
     const itemName = /^(?:商品名称|商品)$/u.test(label);
+    if (
+      !value ||
+      leavesPrivateText(value) ||
+      ((merchantField.test(label) || nameField.test(label)) && placeholderValue.test(value))
+    ) {
+      // Discard the rest of a nameless row without attaching its quantity or
+      // subtotal to the last visible product.
+      if (itemName) product = false;
+      continue;
+    }
     const orderIdentity = identityField.test(label) && /^[A-Za-z0-9][A-Za-z0-9_-]{7,63}$/u.test(value);
     const orderTime =
       timeField.test(label) &&
@@ -135,8 +144,7 @@ export function redactOrderScreenshot(text: string): string {
     )
       continue;
     if (merchantField.test(label) || (/^(?:平台|平台名称|订单平台)$/u.test(label) && value === "小象超市")) {
-      if (!blocked && !items && value.length <= 200 && !unknownMerchant.test(value))
-        output.push("商户名称：" + value);
+      if (!blocked && !items && value.length <= 200) output.push("商户名称：" + value);
       continue;
     }
     if (itemName && (items || numbered)) {
