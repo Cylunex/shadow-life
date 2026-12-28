@@ -1615,6 +1615,7 @@ export function createApp(dependencies: {
             "life.capture_moments",
             "life.capture_insights",
             "life.capture_policy",
+            "life.capture_takeout",
             "life.capture_search",
             "life.capture_export",
           ].includes(capabilityName)

@@ -754,6 +754,8 @@ const domainCapabilityRegistry: Record<DomainCapabilityName, DomainCapability> =
               "life.restore_recording": "恢复用户选择的音频与转写为新来源，不覆盖原会话。",
               "life.restore_screenshot": "恢复用户选择的采集图片并关联恢复后的材料，不自动记账。",
               "life.set_capture_policy": "设置采集处理预算、原件保留与自动清理策略。",
+              "life.set_takeout_reminder":
+                "按版本保存工作日晚间外卖提醒偏好。只设置时间、平台和工作日，不授予手机读取权限或操作订单。",
               "life.classify_activity": "用户更正活动分类与项目，可保存应用默认规则。",
               "life.reclassify_activities": "对明确选定的活动按当前规则重算，保留用户更正。",
               "life.set_capture_goal": "复用个人意图保存明确的活动时间目标。",
@@ -789,6 +791,8 @@ const domainCapabilityRegistry: Record<DomainCapabilityName, DomainCapability> =
           {
             "life.capture_insights": "按日周月统计实际采集区间、分类与项目投入，和明确的个人目标对照。",
             "life.capture_policy": "读取本人处理预算、保留策略、积压与存储状态。",
+            "life.capture_takeout":
+              "读取本人外卖提醒规则及指定晚间的晚餐记录标志。无餐次读取权限时返回未知。日期指跨午夜时段开始日。",
             "life.capture_moments":
               "检索手机浏览片段和回顾，按原始来源展开上下文。仅已确认的 record_id 可回查原账，相关线索不可入账。",
             "life.capture_search": "按日期、关键词、应用、地点、内容、分类或项目搜索本人可见采集原文。",

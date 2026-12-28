@@ -1,4 +1,5 @@
 import { captureMomentsInput, captureMomentsResult } from "./capture-moments.js";
+import { setTakeoutReminderSchema, takeoutContextSchema } from "./takeout-reminder.js";
 import { z } from "zod";
 import {
   recordingSegmentSchema,
@@ -307,6 +308,7 @@ export const captureCleanupSchema = z
   .object({ limit: z.number().int().min(1).max(100).default(50) })
   .strict();
 export const captureCompletionWrites = {
+  "life.set_takeout_reminder": setTakeoutReminderSchema,
   "life.set_capture_visibility": z
     .object({ id, expected_revision: z.number().int().positive(), excluded: z.boolean() })
     .strict(),
@@ -321,6 +323,10 @@ export const captureCompletionWrites = {
   "life.cleanup_captures": captureCleanupSchema,
 };
 export const captureCompletionQueries = {
+  "life.capture_takeout": {
+    input: z.object({ date: z.iso.date(), time_zone: zone }).strict(),
+    result: takeoutContextSchema,
+  },
   "life.capture_moments": { input: captureMomentsInput, result: captureMomentsResult },
   "life.capture_insights": { input: captureRangeSchema, result: captureInsightsResultSchema },
   "life.capture_policy": { input: z.object({}).strict(), result: capturePolicyResultSchema },

@@ -248,6 +248,8 @@ export const agentScenarios: readonly AgentScenario[] = [
       "life.capture_workspace",
       "life.activity_source",
       "life.capture_policy",
+      "life.capture_takeout",
+      "life.set_takeout_reminder",
       "life.protect_capture",
       "agent.workspace",
       "agent.intentions",

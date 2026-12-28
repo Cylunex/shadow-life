@@ -8,6 +8,8 @@ import {
   type captureExportResultSchema,
   capturePolicySchema,
   setCapturePolicySchema,
+  defaultTakeoutRule,
+  setTakeoutReminderSchema,
   classifyActivitySchema,
   reclassifyActivitiesSchema,
   captureGoalSchema,
@@ -82,6 +84,7 @@ export async function writeCaptureCompletion(
       "life.restore_recording",
       "life.restore_screenshot",
       "life.set_capture_policy",
+      "life.set_takeout_reminder",
       "life.classify_activity",
       "life.reclassify_activities",
       "life.set_capture_goal",
@@ -105,6 +108,22 @@ export async function writeCaptureCompletion(
       and deleted_at is null and kind='screen_text' returning revision`);
     if (!updated.rowCount) throw conflict("屏幕材料已变化，请刷新");
     return result(value.id, Number(updated.rows[0]!.revision));
+  }
+  if (name === "life.set_takeout_reminder") {
+    const { rule, expected_revision: revision } = setTakeoutReminderSchema.parse(command.input);
+    const encoded = JSON.stringify(rule);
+    const saved = (
+      await db.execute(
+        revision === 0
+          ? sql`insert into takeout_reminders(id,subject_id,rule,revision)
+            values(${nextId("takeout")},${subject},${encoded}::jsonb,1)
+            on conflict(subject_id) do nothing returning id`
+          : sql`update takeout_reminders set rule=${encoded}::jsonb,revision=revision+1,updated_at=now()
+            where subject_id=${subject} and revision=${revision} returning id`,
+      )
+    ).rows[0];
+    if (!saved) throw conflict("外卖提醒已变化，请刷新后再保存");
+    return result(String(saved.id), revision + 1, { revision: revision + 1 });
   }
   if (name === "life.set_capture_policy") {
     const input = setCapturePolicySchema.parse(command.input);
@@ -598,6 +617,27 @@ export async function readCaptureCompletion(
   context: RequestContext,
 ) {
   if (name === "life.capture_moments") return readCaptureMoments(db, context, input);
+  if (name === "life.capture_takeout") {
+    // Keep meal state out of stored agent runs and clients without meal access.
+    const dinner =
+      context.effects.has("life.meal.read") && !context.agentRun
+        ? sql`exists(select 1 from meals where subject_id=${subject} and state='active'
+          and meal_type='dinner' and occurred_on=${input.date}::date
+          and (occurred_at is null or occurred_at<=now()))`
+        : sql`null::boolean`;
+    const row = (
+      await db.execute(sql`select r.rule, r.revision, now() as as_of, ${dinner} as recorded
+        from (select 1) seed left join takeout_reminders r on r.subject_id=${subject}`)
+    ).rows[0]!;
+    return {
+      rule: row.rule ?? defaultTakeoutRule,
+      revision: Number(row.revision ?? 0),
+      date: input.date,
+      time_zone: input.time_zone,
+      as_of: iso(row.as_of),
+      dinner_recorded: row.recorded,
+    };
+  }
   const canProject = context.effects.has("life.project.read");
   if (input.project_id && !canProject) throw permissionDenied("life.project.read");
   if (name === "life.capture_policy") {

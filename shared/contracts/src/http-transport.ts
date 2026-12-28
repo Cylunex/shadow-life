@@ -32,7 +32,7 @@ export const queryTransportRegistry: Readonly<Record<string, ReadRoute>> = {
   "agent.scenarios": (input) => get(`/api/agent/scenarios${search(input)}`),
   "agent.catalog": (input) => get(`/api/agent/catalog${search(input)}`),
   ...Object.fromEntries(
-    ["insights", "policy", "search", "export", "moments"].map((view) => [
+    ["insights", "policy", "search", "export", "moments", "takeout"].map((view) => [
       `life.capture_${view}`,
       (input: unknown) => get(`/api/life/capture/${view}${search(input as Record<string, unknown>)}`),
     ]),

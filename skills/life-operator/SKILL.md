@@ -28,6 +28,12 @@ belongs in a launcher. No MCP process or registration is needed.
 - Use `agent.discover` to find tools by business term or scenario before guessing input shapes;
   `agent.glossary` explains fact boundaries and `agent.scenarios` lists authorized task bundles.
   Follow discovery `next_offset` for more matches. Discovery results never prove a record was saved.
+- For late-night takeout reminders, read `life.capture_takeout` with the evening start `date`
+  and device `time_zone`. After midnight use the previous evening until the window ends.
+  For a requested change, preserve unrelated fields in `rule`, call `life.set_takeout_reminder`
+  with the full rule and `expected_revision` from the read, then check the receipt.
+  A null dinner flag means unknown. A rule cannot grant device permissions, prove that
+  a warning was shown, or authorize a meal record, purchase or recurring task.
 - To find a page the user saw, call `life.capture_moments` with `from_on`, `to_on_exclusive` and
   `time_zone` for 1–31 local days. Use `q` for literal text or `view: "review"` for ten-minute windows.
   Follow `next_before_id` with `before_id`. Expand one group with `expand_id` and then pass

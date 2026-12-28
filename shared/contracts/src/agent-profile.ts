@@ -29,6 +29,8 @@ export const personalOperatorTools: ReadonlySet<CapabilityName> = new Set<Capabi
   "life.restore_screenshot",
   "life.capture_insights",
   "life.capture_policy",
+  "life.capture_takeout",
+  "life.set_takeout_reminder",
   "life.capture_moments",
   "life.capture_search",
   "life.capture_export",
