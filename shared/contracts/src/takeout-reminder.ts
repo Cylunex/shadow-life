@@ -9,13 +9,17 @@ export const takeoutRuleSchema = z
       .min(1)
       .max(3),
     start_minute: z.number().int().min(1020).max(1439),
-    end_minute: z.number().int().min(0).max(360),
+    end_minute: z.number().int().min(0).max(1439),
     weekdays: z.array(z.number().int().min(1).max(7)).min(1).max(7),
     china_holidays: z.boolean(),
     work_dates: dates,
     rest_dates: dates,
   })
   .strict()
+  .refine((rule) => rule.end_minute <= 360 || rule.end_minute > rule.start_minute, {
+    message: "结束时间须晚于当晚开始时间或为次日 00:00 至 06:00",
+    path: ["end_minute"],
+  })
   .refine(
     (rule) =>
       [rule.platforms, rule.weekdays, rule.work_dates, rule.rest_dates].every(

@@ -1,5 +1,5 @@
 {
-  "catalog_revision": "fe158cf990eb2b9f9cb29d3d3af1b8c03b9339b9fae8536258d6126fcf891cf3",
+  "catalog_revision": "ce4edbbaaa92236d1b9eab0069124eec185cfa3f076f1c23bc64a534abf2db32",
   "terms": [
     {
       "id": "activity_capture",
@@ -32852,7 +32852,7 @@
               "end_minute": {
                 "type": "integer",
                 "minimum": 0,
-                "maximum": 360
+                "maximum": 1439
               },
               "weekdays": {
                 "minItems": 1,
@@ -71782,7 +71782,7 @@
               "end_minute": {
                 "type": "integer",
                 "minimum": 0,
-                "maximum": 360
+                "maximum": 1439
               },
               "weekdays": {
                 "minItems": 1,

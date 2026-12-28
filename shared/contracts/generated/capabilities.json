@@ -7710,7 +7710,7 @@
               "end_minute": {
                 "type": "integer",
                 "minimum": 0,
-                "maximum": 360
+                "maximum": 1439
               },
               "weekdays": {
                 "minItems": 1,
@@ -7815,7 +7815,7 @@
                   "end_minute": {
                     "type": "integer",
                     "minimum": 0,
-                    "maximum": 360
+                    "maximum": 1439
                   },
                   "weekdays": {
                     "minItems": 1,
@@ -13508,7 +13508,7 @@
               "end_minute": {
                 "type": "integer",
                 "minimum": 0,
-                "maximum": 360
+                "maximum": 1439
               },
               "weekdays": {
                 "minItems": 1,

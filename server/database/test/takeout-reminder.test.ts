@@ -18,6 +18,9 @@ test("takeout settings constrain dates, platforms and local evening bounds", () 
   for (const bad of [
     { start_minute: 500 },
     { end_minute: 1440 },
+    { end_minute: 361 },
+    { end_minute: 1199 },
+    { end_minute: 1200 },
     { platforms: [] },
     { platforms: ["other"] },
     { platforms: ["taobao", "taobao"] },
@@ -29,6 +32,14 @@ test("takeout settings constrain dates, platforms and local evening bounds", () 
     assert(!setTakeoutReminderSchema.safeParse({ ...update, rule: { ...rule, ...bad } }).success);
   }
   assert(setTakeoutReminderSchema.safeParse(update).success);
+  for (const end_minute of [0, 360, 1290, 1439]) {
+    assert(
+      setTakeoutReminderSchema.safeParse({
+        ...update,
+        rule: { ...rule, start_minute: 1110, end_minute },
+      }).success,
+    );
+  }
 });
 
 test("takeout settings are versioned independently, with fresh scoped dinner evidence", pgOnly, async (t) => {
@@ -60,6 +71,9 @@ test("takeout settings are versioned independently, with fresh scoped dinner evi
   assert.equal(other.dinner_recorded, false);
   await f.pool.query("update meals set state='voided' where id=$1", [dinner.actual_values.meal_id]);
   assert.equal((await read()).dinner_recorded, false);
-  await f.run("life.set_takeout_reminder", { expected_revision: 1, rule: defaultTakeoutRule });
+  const evening = { ...rule, start_minute: 1110, end_minute: 1290 };
+  await f.run("life.set_takeout_reminder", { expected_revision: 1, rule: evening });
+  assert.deepEqual((await read()).rule, evening);
+  await f.run("life.set_takeout_reminder", { expected_revision: 2, rule: defaultTakeoutRule });
   assert.equal((await read()).rule.enabled, false);
 });
