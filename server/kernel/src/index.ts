@@ -39,6 +39,7 @@ export * from "./payment-capture-group.js";
 export * from "./cross-channel-payment.js";
 
 export * from "./capture-insights.js";
+export * from "./capture-moments.js";
 
 export * from "./takeout-order.js";
 export * from "./trip-connections.js";

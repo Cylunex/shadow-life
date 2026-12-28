@@ -1,3 +1,6 @@
+import { readCaptureMoments } from "./capture-moments.js";
+import { captureCompletionWrites } from "@shadow/contracts";
+import { assistantRequest } from "@shadow/kernel";
 import { readOrderLedgerLinks } from "./order-screenshots.js";
 import { sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
@@ -58,6 +61,7 @@ export async function initializeCaptureClassification(db: DB, subject: string, i
     String(row.kind),
     row.app_category as string | undefined,
     row.text as string | undefined,
+    row.app_package as string | undefined,
   );
   await db.execute(
     sql`insert into capture_classifications(capture_id,subject_id,behavior,life_domain,project_id,origin) values(${id},${subject},${row.rule_behavior ?? inferred.behavior},${row.rule_domain ?? inferred.life_domain},${row.rule_project ?? null},${row.rule_behavior ? "app_rule" : inferred.origin}) on conflict do nothing`,
@@ -74,6 +78,7 @@ export async function writeCaptureCompletion(
   const name = command.capability;
   if (
     ![
+      "life.set_capture_visibility",
       "life.restore_recording",
       "life.restore_screenshot",
       "life.set_capture_policy",
@@ -91,6 +96,16 @@ export async function writeCaptureCompletion(
     resources: [{ type: "activity_capture", id, revision }],
     actualValues: values,
   });
+  if (name === "life.set_capture_visibility") {
+    if (assistantRequest(context)) throw permissionDenied("library.item.write");
+    const value = captureCompletionWrites[name].parse(command.input);
+    const updated =
+      await db.execute(sql`update activity_captures set assistant_excluded=${value.excluded},material_updated_at=clock_timestamp()
+      where id=${value.id} and revision=${value.expected_revision} and subject_id=${subject}
+      and deleted_at is null and kind='screen_text' returning revision`);
+    if (!updated.rowCount) throw conflict("屏幕材料已变化，请刷新");
+    return result(value.id, Number(updated.rows[0]!.revision));
+  }
   if (name === "life.set_capture_policy") {
     const input = setCapturePolicySchema.parse(command.input);
     await db.execute(sql`select pg_advisory_xact_lock(hashtextextended(${subject + ":capture-policy"},14))`);
@@ -499,10 +514,36 @@ export async function captureRows(
   limit = 50001,
 ) {
   const result = await db.execute(
-    sql`select ${projection(canProject)},greatest(a.started_at,${from}::date::timestamp at time zone ${zone}) clipped_start,least(a.ended_at,${to}::date::timestamp at time zone ${zone}) clipped_end from activity_captures a left join capture_classifications c on c.capture_id=a.id and c.subject_id=a.subject_id left join life_projects p on p.id=c.project_id and p.subject_id=a.subject_id where a.subject_id=${subject} and a.deleted_at is null and a.started_at<${to}::date::timestamp at time zone ${zone} and (a.ended_at>${from}::date::timestamp at time zone ${zone} or a.started_at=a.ended_at and a.started_at>=${from}::date::timestamp at time zone ${zone}) order by a.started_at,a.id limit ${limit}`,
+    sql`select a.id,a.kind,a.title,a.app_package,coalesce(c.behavior,'unknown') behavior,
+      coalesce(c.life_domain,'unknown') life_domain,coalesce(c.origin,'unknown') classification_origin,
+      case when ${canProject} then c.project_id else null end project_id,
+      greatest(a.started_at,${from}::date::timestamp at time zone ${zone}) clipped_start,
+      least(a.ended_at,${to}::date::timestamp at time zone ${zone}) clipped_end
+      from activity_captures a left join capture_classifications c on c.capture_id=a.id and c.subject_id=a.subject_id
+      where a.subject_id=${subject} and a.deleted_at is null and not a.assistant_excluded
+      and a.started_at<${to}::date::timestamp at time zone ${zone}
+      and (a.ended_at>${from}::date::timestamp at time zone ${zone} or a.started_at=a.ended_at and a.started_at>=${from}::date::timestamp at time zone ${zone})
+      order by a.started_at,a.id limit ${limit}`,
   );
   if (result.rows.length > 50000) throw conflict("窗口超过 50000 项来源，请缩小范围");
-  return result.rows;
+  return result.rows.map((r) => {
+    const app = r.app_package as string | null;
+    const inferred =
+      r.classification_origin === "unknown" && app
+        ? classifyCapture(String(r.kind), undefined, undefined, app)
+        : undefined;
+    return {
+      id: String(r.id),
+      title: String(r.title),
+      kind: String(r.kind),
+      started_at: iso(r.clipped_start),
+      ended_at: iso(r.clipped_end),
+      app_package: app,
+      project_id: r.project_id as string | null,
+      behavior: inferred?.behavior ?? String(r.behavior),
+      life_domain: inferred?.life_domain ?? String(r.life_domain),
+    };
+  });
 }
 type ExportItem = ReturnType<typeof captureExportResultSchema.parse>["items"][number];
 type Attachments = Pick<ExportItem, "originals" | "recording">;
@@ -556,6 +597,7 @@ export async function readCaptureCompletion(
   input: any,
   context: RequestContext,
 ) {
+  if (name === "life.capture_moments") return readCaptureMoments(db, context, input);
   const canProject = context.effects.has("life.project.read");
   if (input.project_id && !canProject) throw permissionDenied("life.project.read");
   if (name === "life.capture_policy") {
@@ -587,14 +629,24 @@ export async function readCaptureCompletion(
     };
   }
   if (name === "life.capture_insights") {
-    const range = calendarCaptureRange(input.date, input.period),
-      raw = await captureRows(db, subject, range.from_on, range.to_on_exclusive, input.time_zone, canProject),
-      rows = raw.map((r) => ({
-        ...mapRow(r),
-        started_at: iso(r.clipped_start),
-        ended_at: iso(r.clipped_end),
-      })) as any[],
-      summary = summarizeCaptureIntervals(rows);
+    const range = calendarCaptureRange(input.date, input.period);
+    const rows = await captureRows(
+      db,
+      subject,
+      range.from_on,
+      range.to_on_exclusive,
+      input.time_zone,
+      canProject,
+    );
+    const byPeriod = new Map<string, typeof rows>([[input.period, rows]]);
+    const summary = summarizeCaptureIntervals(rows);
+    const byProject = new Map<string, typeof rows>();
+    for (const r of rows)
+      if (r.project_id) {
+        const items = byProject.get(r.project_id);
+        if (items) items.push(r);
+        else byProject.set(r.project_id, [r]);
+      }
     const projects = canProject
       ? (
           await db.execute(
@@ -604,8 +656,8 @@ export async function readCaptureCompletion(
           id: String(p.id),
           title: String(p.title),
           revision: Number(p.revision),
-          seconds: capturedUnionSeconds(rows.filter((r) => r.project_id === p.id)),
-          count: rows.filter((r) => r.project_id === p.id).length,
+          seconds: capturedUnionSeconds(byProject.get(String(p.id)) ?? []),
+          count: byProject.get(String(p.id))?.length ?? 0,
         }))
       : [];
     const goals = [];
@@ -618,23 +670,19 @@ export async function readCaptureCompletion(
       for (const goal of saved) {
         if (goal.project_id && !canProject) continue;
         const gRange = calendarCaptureRange(input.date, String(goal.period));
-        const evidence =
-          gRange.from_on === range.from_on && gRange.to_on_exclusive === range.to_on_exclusive
-            ? rows
-            : (
-                await captureRows(
-                  db,
-                  subject,
-                  gRange.from_on,
-                  gRange.to_on_exclusive,
-                  input.time_zone,
-                  canProject,
-                )
-              ).map((r) => ({
-                ...mapRow(r),
-                started_at: iso(r.clipped_start),
-                ended_at: iso(r.clipped_end),
-              }));
+        const period = String(goal.period);
+        let evidence = byPeriod.get(period);
+        if (!evidence) {
+          evidence = await captureRows(
+            db,
+            subject,
+            gRange.from_on,
+            gRange.to_on_exclusive,
+            input.time_zone,
+            canProject,
+          );
+          byPeriod.set(period, evidence);
+        }
         const matches = evidence.filter(
           (r) =>
             (!goal.behavior || r.behavior === goal.behavior) &&
@@ -685,7 +733,7 @@ export async function readCaptureCompletion(
    left join money_entries m on m.record_id=r.id and m.subject_id=r.subject_id where os.capture_id=a.id order by o.id limit 1) linked_ledger`
     : sql` `;
   const rows = await db.execute(
-    sql`select ${projection(canProject)} ${ledger} from activity_captures a left join capture_classifications c on c.capture_id=a.id and c.subject_id=a.subject_id left join life_projects p on p.id=c.project_id and p.subject_id=a.subject_id where a.subject_id=${subject} and a.deleted_at is null and a.started_at<${input.to_on_exclusive}::date::timestamp at time zone ${input.time_zone} and (a.ended_at>${input.from_on}::date::timestamp at time zone ${input.time_zone} or a.started_at=a.ended_at and a.started_at>=${input.from_on}::date::timestamp at time zone ${input.time_zone}) and (${input.q ?? ""}='' or a.title||' '||coalesce(a.text,'')||' '||coalesce(a.app_package,'') ilike ${pattern}) and (${input.kind ?? null}::text is null or a.kind=${input.kind ?? null}) and (${input.app_package ?? null}::text is null or a.app_package=${input.app_package ?? null}) and (${input.behavior ?? null}::text is null or c.behavior=${input.behavior ?? null}) and (${input.life_domain ?? null}::text is null or c.life_domain=${input.life_domain ?? null}) and (${input.project_id ?? null}::text is null or c.project_id=${input.project_id ?? null}) and (${input.before_id ?? null}::text is null or (a.started_at,a.id)<(select started_at,id from activity_captures where id=${input.before_id ?? null} and subject_id=${subject})) order by a.started_at desc,a.id desc limit ${limit + 1}`,
+    sql`select ${projection(canProject)} ${ledger} from activity_captures a left join capture_classifications c on c.capture_id=a.id and c.subject_id=a.subject_id left join life_projects p on p.id=c.project_id and p.subject_id=a.subject_id where a.subject_id=${subject} and a.deleted_at is null and (${name === "life.capture_export" && !assistantRequest(context)} or not a.assistant_excluded) and a.started_at<${input.to_on_exclusive}::date::timestamp at time zone ${input.time_zone} and (a.ended_at>${input.from_on}::date::timestamp at time zone ${input.time_zone} or a.started_at=a.ended_at and a.started_at>=${input.from_on}::date::timestamp at time zone ${input.time_zone}) and (${input.q ?? ""}='' or a.title||' '||coalesce(a.text,'')||' '||coalesce(a.app_package,'') ilike ${pattern}) and (${input.kind ?? null}::text is null or a.kind=${input.kind ?? null}) and (${input.app_package ?? null}::text is null or a.app_package=${input.app_package ?? null}) and (${input.behavior ?? null}::text is null or c.behavior=${input.behavior ?? null}) and (${input.life_domain ?? null}::text is null or c.life_domain=${input.life_domain ?? null}) and (${input.project_id ?? null}::text is null or c.project_id=${input.project_id ?? null}) and (${input.before_id ?? null}::text is null or (a.started_at,a.id)<(select started_at,id from activity_captures where id=${input.before_id ?? null} and subject_id=${subject})) order by a.started_at desc,a.id desc limit ${limit + 1}`,
   );
   const page = rows.rows.slice(0, limit);
   const links = await readOrderLedgerLinks(

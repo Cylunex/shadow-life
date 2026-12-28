@@ -22,8 +22,8 @@ function method(observation: ReturnType<typeof inspectActivityOrder>): string | 
     : null;
 }
 
-function localClock(at: number, zone: string): string {
-  const parts = new Intl.DateTimeFormat("en-CA", {
+function localClock(zone: string) {
+  const formatter = new Intl.DateTimeFormat("en-CA", {
     timeZone: zone,
     year: "numeric",
     month: "2-digit",
@@ -32,9 +32,12 @@ function localClock(at: number, zone: string): string {
     minute: "2-digit",
     second: "2-digit",
     hourCycle: "h23",
-  }).formatToParts(at);
-  const p = (key: string) => parts.find((v) => v.type === key)!.value;
-  return `${p("year")}-${p("month")}-${p("day")} ${p("hour")}:${p("minute")}:${p("second")}`;
+  });
+  return (at: number) => {
+    const parts = formatter.formatToParts(at);
+    const p = (key: string) => parts.find((v) => v.type === key)!.value;
+    return `${p("year")}-${p("month")}-${p("day")} ${p("hour")}:${p("minute")}:${p("second")}`;
+  };
 }
 
 /** Presentation-only correlation. Never supplies a missing transaction ID or authorizes accounting.
@@ -66,7 +69,7 @@ export function relatedPaymentRecord(
   const clocks = new Set(
     Array.from({ length: 16 }, (_, i) => Math.floor(started / 1000) * 1000 - i * 1000)
       .filter((at) => started - at <= 15000)
-      .map((at) => localClock(at, source.time_zone)),
+      .map(localClock(source.time_zone)),
   );
   const matches = new Set<string>();
   for (const detail of details) {

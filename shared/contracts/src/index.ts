@@ -24,6 +24,7 @@ export * from "./wellness-schemas.js";
 export * from "./diet-review-schemas.js";
 
 export * from "./capture-completion-schemas.js";
+export * from "./capture-moments.js";
 
 export * from "./takeout-schemas.js";
 export * from "./life-source.js";

@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import {
+  captureMomentsResult,
+  type CaptureMomentsResult,
   captureRecordResultSchema,
   captureWorkspaceResultSchema,
   localDate,
@@ -128,6 +130,11 @@ export function PaymentSummary({
     platform = result?.platform ?? order?.platform ?? "generic";
   const fields = evidence(order?.fields);
   const record = result ? result.record_id : order?.record_id;
+  const related =
+    capabilities.has("life.capture_moments") &&
+    state !== "conflict" &&
+    !record &&
+    (result?.related_record_id ?? order?.related_record_id);
   const reason = result && result.outcome === state ? result.reason : undefined;
   const heading = state === "unknown" ? "入账状态未确认" : labels[state];
   return (
@@ -187,6 +194,7 @@ export function PaymentSummary({
       {fields.method && <small>页面扣款方式 · {fields.method}</small>}
       {result?.refund_observed && <p>页面累计已退 {result.refund_observed} · 实际到账请核对退款流水</p>}
       {state === "unrecorded" && !reason && <p>请在付款应用打开完整的单笔交易详情，再用手机补录。</p>}
+      {related && <a href={captureHref(filters, related)}>查看相关消费线索 · 尚未关联</a>}
       {record && (
         <a href={captureHref(filters, record)}>
           查看消费与来源
@@ -300,6 +308,7 @@ export function PaymentCaptures({
   const params = new URLSearchParams(location.search);
   const parsed = localDate.safeParse(params.get("capture_day"));
   const [day, setDay] = useState(parsed.success ? parsed.data : initialDay || localDay(timeZone));
+  const [moments, setMoments] = useState(false);
   const [reviewOnly, setReviewOnly] = useState(params.get("capture_review") === "1");
   const [version, setVersion] = useState(0);
   const [read, setRead] = useState<{ query: string; data?: Workspace }>();
@@ -309,6 +318,7 @@ export function PaymentCaptures({
     if (filters.reviewOnly) search.set("capture_review", "1");
     else search.delete("capture_review");
     history.replaceState(history.state, "", "?" + search);
+    setMoments(false);
     setDay(filters.day);
     setReviewOnly(filters.reviewOnly);
   }
@@ -357,12 +367,25 @@ export function PaymentCaptures({
             }}
           />
         </label>
-        <button type="button" aria-pressed={!reviewOnly} onClick={() => update({ day, reviewOnly: false })}>
+        <button
+          type="button"
+          aria-pressed={!moments && !reviewOnly}
+          onClick={() => update({ day, reviewOnly: false })}
+        >
           全部材料
         </button>
-        <button type="button" aria-pressed={reviewOnly} onClick={() => update({ day, reviewOnly: true })}>
+        <button
+          type="button"
+          aria-pressed={!moments && reviewOnly}
+          onClick={() => update({ day, reviewOnly: true })}
+        >
           待核对
         </button>
+        {capabilities.has("life.capture_moments") && capabilities.has("money.records") && (
+          <button type="button" aria-pressed={moments} onClick={() => setMoments(true)}>
+            凭证回顾
+          </button>
+        )}
         <button type="button" className="secondary" onClick={() => setVersion((v) => v + 1)}>
           刷新
         </button>
@@ -371,6 +394,15 @@ export function PaymentCaptures({
         <p role="status">正在读取付款采集…</p>
       ) : !current.data ? (
         <p role="alert">无法读取付款采集，请确认权限后刷新。</p>
+      ) : moments && capabilities.has("life.capture_moments") && capabilities.has("money.records") ? (
+        <MomentReview
+          key={query + version}
+          headers={headers}
+          capabilities={capabilities}
+          day={day}
+          timeZone={timeZone}
+          reviewOnly={reviewOnly}
+        />
       ) : (
         <PaymentCaptureList
           workspace={current.data}
@@ -379,6 +411,186 @@ export function PaymentCaptures({
           day={day}
           reviewOnly={reviewOnly}
         />
+      )}
+    </section>
+  );
+}
+function MomentReview({
+  day,
+  timeZone,
+  headers,
+  capabilities,
+  reviewOnly,
+}: Access & Filters & { timeZone: string }) {
+  const [draft, setDraft] = useState("");
+  const [query, setQuery] = useState("");
+  const [focus, setFocus] = useState("payment");
+  const [page, setPage] = useState<{ before_id?: string; expand_id?: string; after_source_id?: string }>({});
+  const [history, setHistory] = useState<(typeof page)[]>([]);
+  const [response, setResponse] = useState<CaptureMomentsResult>();
+  const [error, setError] = useState(false);
+  const [version, setVersion] = useState(0);
+  function go(next: typeof page) {
+    setHistory([...history, page]);
+    setPage(next);
+  }
+  function reset() {
+    setPage({});
+    setHistory([]);
+  }
+  useEffect(() => {
+    const controller = new AbortController();
+    setResponse(undefined);
+    setError(false);
+    async function load() {
+      const end = new Date(day + "T00:00:00Z");
+      end.setUTCDate(end.getUTCDate() + 1);
+      const params = new URLSearchParams({
+        from_on: day,
+        to_on_exclusive: end.toISOString().slice(0, 10),
+        time_zone: timeZone,
+        q: query,
+        focus,
+        view: focus === "all" ? "moments" : "review",
+        ...page,
+      });
+      const res = await fetch("/api/life/capture/moments?" + params, {
+        headers,
+        signal: controller.signal,
+        cache: "no-store",
+      });
+      if (!res.ok) throw Error();
+      const data = captureMomentsResult.parse(await res.json());
+      if (!controller.signal.aborted) setResponse(data);
+    }
+    void load().catch(() => {
+      if (!controller.signal.aborted) setError(true);
+    });
+    return () => controller.abort();
+  }, [day, timeZone, headers, page, focus, query, version]);
+  const clock = new Intl.DateTimeFormat("zh-CN", {
+    timeZone,
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  });
+  const filters = { day, reviewOnly };
+  return (
+    <section aria-label="手机凭证回顾">
+      <form
+        className="panel-actions"
+        onSubmit={(event) => {
+          event.preventDefault();
+          setQuery(draft.trim());
+          reset();
+        }}
+      >
+        <input
+          type="search"
+          aria-label="搜索采集原文"
+          placeholder="标题、关键词或应用"
+          maxLength={200}
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+        />
+        <select
+          aria-label="材料类型"
+          value={focus}
+          onChange={(event) => {
+            setFocus(event.target.value);
+            reset();
+          }}
+        >
+          <option value="payment">付款凭证</option>
+          <option value="order">订单</option>
+          <option value="after_sale">售后进展</option>
+          <option value="all">浏览片段</option>
+        </select>
+        <button type="submit">查找</button>
+        {!!history.length && (
+          <button
+            type="button"
+            onClick={() => {
+              setPage(history.at(-1)!);
+              setHistory(history.slice(0, -1));
+            }}
+          >
+            返回上页
+          </button>
+        )}
+      </form>
+      {error ? (
+        <button
+          type="button"
+          onClick={() => {
+            reset();
+            setVersion((v) => v + 1);
+          }}
+        >
+          重新读取片段
+        </button>
+      ) : !response ? (
+        <p role="status">正在查找材料…</p>
+      ) : (
+        <>
+          <p>
+            {response.total} 个片段 · {response.usage_days.length ? "有应用使用时段" : "未收到应用使用时段"} ·
+            首末观察时间仅供定位
+          </p>
+          <div className="payment-cards">
+            {response.items.map((group) => (
+              <article className="detail-section payment-card" key={group.id}>
+                <h3>
+                  {clock.format(new Date(group.first_at))} 至 {clock.format(new Date(group.last_at))}
+                </h3>
+                <small>
+                  {group.source_count} 条来源 · {group.match_count} 条匹配
+                  {!page.expand_id && group.hidden_payments > 0
+                    ? " · 另有 " + group.hidden_payments + " 条付款材料"
+                    : ""}
+                </small>
+                {group.sources.map((source) => (
+                  <div key={source.id}>
+                    <p>
+                      {source.matched ? "" : "上下文 · "}
+                      {source.label}
+                    </p>
+                    {source.conflict && <strong>来源冲突，请核对原文</strong>}
+                    {source.after_sale && <small>售后页面线索，到账以退款流水为准</small>}
+                    <div className="panel-actions">
+                      {capabilities.has("life.activity_source") && (
+                        <a href={captureHref(filters, source.id, true)}>查看原文</a>
+                      )}
+                      {source.record_id && <a href={captureHref(filters, source.record_id)}>查看原账</a>}
+                      {source.related_record_id && (
+                        <a href={captureHref(filters, source.related_record_id)}>相关消费线索</a>
+                      )}
+                    </div>
+                  </div>
+                ))}
+                {!page.expand_id && group.source_count > group.sources.length && (
+                  <button type="button" onClick={() => go({ expand_id: group.id })}>
+                    展开全部来源
+                  </button>
+                )}
+                {group.next_source_id && (
+                  <button
+                    type="button"
+                    onClick={() => go({ expand_id: group.id, after_source_id: group.next_source_id! })}
+                  >
+                    更多来源
+                  </button>
+                )}
+              </article>
+            ))}
+          </div>
+          {response.next_before_id && (
+            <button type="button" onClick={() => go({ before_id: response.next_before_id! })}>
+              更早的片段
+            </button>
+          )}
+        </>
       )}
     </section>
   );

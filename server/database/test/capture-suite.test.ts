@@ -1011,6 +1011,26 @@ test(
     let source = await f.queries.activitySource(f.context, { id });
     assert.equal(source.consumption_record_id, null);
     assert.equal(source.related_consumption_record_id, record);
+    const related = async () =>
+      (await f.queries.captureWorkspace(f.context, date)).ungrouped_payments?.find((p) => p.capture_id === id)
+        ?.related_record_id;
+    assert.equal(await related(), record);
+    const previews = async () =>
+      (await f.queries.captureCompletion(f.context, "life.capture_moments", {
+        from_on: date.date,
+        to_on_exclusive: "2026-10-31",
+        time_zone: date.time_zone,
+        view: "review",
+        record_id: record,
+      })) as import("@shadow/contracts").CaptureMomentsResult;
+    const first = await previews();
+    assert.ok(
+      first.items
+        .flatMap((g) => g.sources)
+        .some((s) => s.related_record_id === record && s.id === id && s.record_id === null),
+    );
+    assert.ok(first.items.flatMap((g) => g.sources).some((s) => s.record_id === record));
+
     assert.equal(source.text, text);
     assert.equal((await f.pool.query("select count(*)::int n from money_entries")).rows[0].n, 1);
     assert.equal(
@@ -1021,6 +1041,10 @@ test(
     await f.run("life.ingest_activity", shake("group_competing", bill.replace("GROUP-ONE", "GROUP-TWO")));
     source = await f.queries.activitySource(f.context, { id });
     assert.equal(source.related_consumption_record_id, null);
+    assert.equal(await related(), undefined);
+    assert.ok(
+      !(await previews()).items.flatMap((g) => g.sources).some((s) => s.related_record_id === record),
+    );
   },
 );
 

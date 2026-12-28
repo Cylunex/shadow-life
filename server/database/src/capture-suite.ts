@@ -1,3 +1,4 @@
+import { readRelatedPaymentRecords } from "./payment-capture-group.js";
 import { readOrderScreenshots, readOrderScreenshotProgress } from "./order-screenshots.js";
 import { relatedTakeoutPayment } from "./takeout-payment-group.js";
 import { capturePolicy, redactCaptureDerivations } from "./capture-completion.js";
@@ -56,7 +57,7 @@ export async function captureSnapshot(
   zone: string,
 ): Promise<CaptureReviewFact[]> {
   const rows = await db.execute(
-    sql`select id,kind,title,greatest(started_at,${from}::date::timestamp at time zone ${zone}) started_at,least(ended_at,${to}::date::timestamp at time zone ${zone}) ended_at,left(text,300) text,${captureStamp} stamp from activity_captures where subject_id=${subject} and deleted_at is null and started_at<${to}::date::timestamp at time zone ${zone} and (ended_at>${from}::date::timestamp at time zone ${zone} or (started_at=ended_at and started_at>=${from}::date::timestamp at time zone ${zone})) order by started_at,id limit 50001`,
+    sql`select id,kind,title,greatest(started_at,${from}::date::timestamp at time zone ${zone}) started_at,least(ended_at,${to}::date::timestamp at time zone ${zone}) ended_at,left(text,300) text,${captureStamp} stamp from activity_captures where subject_id=${subject} and deleted_at is null and not assistant_excluded and started_at<${to}::date::timestamp at time zone ${zone} and (ended_at>${from}::date::timestamp at time zone ${zone} or (started_at=ended_at and started_at>=${from}::date::timestamp at time zone ${zone})) order by started_at,id limit 50001`,
   );
   if (rows.rows.length > 50000) throw conflict("所选期间超过 50000 项来源，请缩小回顾范围");
   return rows.rows.map((r) => ({
@@ -81,7 +82,7 @@ async function reviewSnapshotGroups(db: DB, subject: string, reviewIds: string[]
    ), bounds as (select min(range_start) range_start,max(range_end) range_end from windows),
    facts as materialized (
      select id,kind,title,started_at,ended_at,left(text,300) text,${captureStamp} stamp
-     from activity_captures cross join bounds where subject_id=${subject} and deleted_at is null
+     from activity_captures cross join bounds where subject_id=${subject} and deleted_at is null and not assistant_excluded
        and started_at<bounds.range_end and (ended_at>bounds.range_start
          or (started_at=ended_at and started_at>=bounds.range_start))
      order by started_at,id limit 50001
@@ -476,6 +477,7 @@ export async function readCaptureWorkspace(
   subject: string,
   input: { date: string; time_zone: string; recordings_before_id?: string | undefined },
   canReadMeals = false,
+  canReadMoney = false,
 ) {
   if (
     input.recordings_before_id &&
@@ -522,6 +524,7 @@ export async function readCaptureWorkspace(
     ...loose,
     ...orderRows.rows.map((r) => String(r.capture_id)),
   ]);
+  const relatedPayments = canReadMoney ? await readRelatedPaymentRecords(db, subject, loose) : undefined;
   const orders = batches.map(({ source_ids, ...row }) => row);
   for (const row of orderRows.rows.slice(0, Math.max(0, 100 - orders.length))) {
     const merged = mergeCapturedOrder(row.observations);
@@ -610,7 +613,17 @@ export async function readCaptureWorkspace(
     })),
     ...(meals ? { recorded_meals: meals.rows.slice(0, 100) } : {}),
     recordings: recordingRows.rows.slice(0, 100).map(recordingSummary),
-    ungrouped_payments: loose.flatMap((id) => results.get(id) ?? []),
+    ungrouped_payments: loose.flatMap((id) => {
+      const payment = results.get(id),
+        related = relatedPayments?.get(id);
+      return payment
+        ? [
+            related && !payment.record_id && payment.outcome !== "conflict"
+              ? { ...payment, related_record_id: related }
+              : payment,
+          ]
+        : [];
+    }),
     orders: orders.slice(0, 100),
     rules,
     reviews,

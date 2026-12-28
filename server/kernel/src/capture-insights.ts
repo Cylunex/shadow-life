@@ -5,6 +5,7 @@ export type CaptureInterval = {
   started_at: string;
   ended_at: string;
   app_package: string | null;
+  classification_origin?: string;
   behavior: string;
   life_domain: string;
   project_id: string | null;
@@ -38,11 +39,19 @@ export function capturedUnionSeconds(items: Array<{ started_at: string; ended_at
 export function summarizeCaptureIntervals(rows: CaptureInterval[]) {
   const groups = new Map<string, CaptureInterval[]>(),
     apps = new Map<string, CaptureInterval[]>();
-  for (const r of rows) {
+  function add(map: Map<string, CaptureInterval[]>, key: string, item: CaptureInterval) {
+    const group = map.get(key);
+    if (group) group.push(item);
+    else map.set(key, [item]);
+  }
+  for (const item of rows) {
+    const r =
+      item.classification_origin === "unknown" && item.app_package
+        ? { ...item, ...classifyCapture(item.kind, undefined, undefined, item.app_package) }
+        : item;
     const key = r.behavior + ":" + r.life_domain;
-    groups.set(key, [...(groups.get(key) ?? []), r]);
-    if (r.kind === "app_usage" && r.app_package)
-      apps.set(r.app_package, [...(apps.get(r.app_package) ?? []), r]);
+    add(groups, key, r);
+    if (r.kind === "app_usage" && r.app_package) add(apps, r.app_package, r);
   }
   return {
     observed_seconds: capturedUnionSeconds(rows),
@@ -64,7 +73,32 @@ export function summarizeCaptureIntervals(rows: CaptureInterval[]) {
       .sort((a, b) => b.seconds - a.seconds),
   };
 }
-export function classifyCapture(kind: string, appCategory: string | undefined, text: string | undefined) {
+const knownPackages = new Map<string, [string, string]>([
+  ...[
+    "com.tencent.weread",
+    "com.duokan.reader",
+    "com.amazon.kindle",
+    "com.google.android.apps.books",
+    "com.flyersoft.moonreader",
+    "com.flyersoft.moonreaderp",
+    "org.koitharu.kotatsu",
+  ].map((v): [string, [string, string]] => [v, ["reading", "growth"]]),
+  ...["tv.danmaku.bili", "com.google.android.youtube", "com.netease.cloudmusic", "com.spotify.music"].map(
+    (v): [string, [string, string]] => [v, ["media", "leisure"]],
+  ),
+  ...["com.taobao.taobao", "com.jingdong.app.mall", "com.xunmeng.pinduoduo"].map(
+    (v): [string, [string, string]] => [v, ["shopping", "life"]],
+  ),
+  ...["com.autonavi.minimap", "com.baidu.BaiduMap", "com.google.android.apps.maps"].map(
+    (v): [string, [string, string]] => [v, ["travel", "life"]],
+  ),
+]);
+export function classifyCapture(
+  kind: string,
+  appCategory: string | undefined,
+  text: string | undefined,
+  appPackage?: string,
+) {
   if (kind === "screen_text" && /(订单号|交易单号|实付金额|订单编号)/u.test(text ?? ""))
     return { behavior: "shopping", life_domain: "life", origin: "content_suggestion" };
   const byApp: Record<string, [string, string]> = {
@@ -76,7 +110,7 @@ export function classifyCapture(kind: string, appCategory: string | undefined, t
     game: ["media", "leisure"],
     maps: ["travel", "life"],
   };
-  const matched = appCategory ? byApp[appCategory] : undefined;
+  const matched = (appCategory && byApp[appCategory]) || knownPackages.get(appPackage ?? "");
   if (matched) return { behavior: matched[0], life_domain: matched[1], origin: "app_category" };
   return { behavior: "unknown", life_domain: "unknown", origin: "unknown" };
 }

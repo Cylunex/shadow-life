@@ -757,6 +757,7 @@ const domainCapabilityRegistry: Record<DomainCapabilityName, DomainCapability> =
               "life.classify_activity": "用户更正活动分类与项目，可保存应用默认规则。",
               "life.reclassify_activities": "对明确选定的活动按当前规则重算，保留用户更正。",
               "life.set_capture_goal": "复用个人意图保存明确的活动时间目标。",
+              "life.set_capture_visibility": "排除或恢复一份活动材料在片段、回顾及助手检索中的可见性。",
               "life.protect_capture": "将活动或录音设为长期保留或解除保留。",
               "life.restore_activities": "恢复明确选择的导出材料为有来源的新副本，不还原业务付款。",
               "life.cleanup_captures": "按本人已启用的保留策略清理已同步材料，保留手动保护和独立业务事实。",
@@ -788,6 +789,8 @@ const domainCapabilityRegistry: Record<DomainCapabilityName, DomainCapability> =
           {
             "life.capture_insights": "按日周月统计实际采集区间、分类与项目投入，和明确的个人目标对照。",
             "life.capture_policy": "读取本人处理预算、保留策略、积压与存储状态。",
+            "life.capture_moments":
+              "检索手机浏览片段和回顾，按原始来源展开上下文。仅已确认的 record_id 可回查原账，相关线索不可入账。",
             "life.capture_search": "按日期、关键词、应用、地点、内容、分类或项目搜索本人可见采集原文。",
             "life.capture_export": "分页导出本人可见材料、时间、分类、修订和校验值，原件只提供受保护引用。",
           } as Record<string, string>

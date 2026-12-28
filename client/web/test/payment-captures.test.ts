@@ -260,3 +260,15 @@ test("a linked screenshot batch shows the exact ledger number and opens the same
     /账本编号|record_weak|已关联原账/,
   );
 });
+test("current workspace links a revocable clue separately from a confirmed result", () => {
+  const access = new Set([...capabilities, "life.capture_moments"]);
+  const html = render(
+    { ungrouped_payments: [{ ...payment, related_record_id: "record_candidate" }] },
+    true,
+    access,
+  );
+  assert.match(html, /查看相关消费线索/);
+  assert.match(html, /record_candidate/);
+  assert.doesNotMatch(html, /已关联原账/);
+  assert.doesNotMatch(render({ orders: [{ ...order, conflict: true }] }, false, access), /record_weak/);
+});

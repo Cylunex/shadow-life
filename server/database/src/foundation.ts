@@ -61,7 +61,7 @@ const extraTables: Record<
     columns: "kind,started_at,ended_at,time_zone,app_package,text",
     semantic: "source",
     detail: "life.activity_source",
-    active: "deleted_at is null",
+    active: "deleted_at is null and not n.assistant_excluded",
   },
   life_project: {
     table: "life_projects",

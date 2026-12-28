@@ -40,6 +40,7 @@ import {
   isBankMail,
   checkShoppingStockSource,
   applyMoneyImportRules,
+  assistantRequest,
   bankMailCategory,
   assignTripStopIds,
   conflict,
@@ -1077,7 +1078,8 @@ function storeFor(database: Database | Transaction): TransactionStore {
             sql`select * from activity_captures where subject_id=${subjectId} and id=${input.id} and deleted_at is null for update`,
           );
           const item = result.rows[0];
-          if (!item) throw conflict("Activity is unavailable");
+          if (!item || (item.assistant_excluded && context && assistantRequest(context)))
+            throw conflict("Activity is unavailable");
           if (item.library_item_id)
             return {
               resources: [{ type: "library_item", id: String(item.library_item_id), revision: 1 }],
@@ -1163,7 +1165,7 @@ function storeFor(database: Database | Transaction): TransactionStore {
             const title = item.title.replaceAll("\0", "").trim();
             const text = item.text?.replaceAll("\0", "") ?? null;
             const result = await database.execute(
-              sql`insert into activity_captures(id,subject_id,device_id,source_id,kind,started_at,ended_at,time_zone,title,app_package,text,fingerprint,latitude,longitude,accuracy_m,app_category,payment_context) values(${nextId("source")},${subjectId},${input.device_id},${item.source_id},${item.kind},${item.started_at}::timestamptz,${item.ended_at}::timestamptz,${item.time_zone},${title},${item.app_package ?? null},${text},${fingerprint},${item.latitude ?? null},${item.longitude ?? null},${item.accuracy_m ?? null},${item.app_category ?? null},${item.payment_context ? JSON.stringify(item.payment_context) : null}::jsonb) on conflict(subject_id,device_id,source_id) do nothing returning id`,
+              sql`insert into activity_captures(id,subject_id,device_id,source_id,kind,started_at,ended_at,time_zone,title,app_package,text,fingerprint,latitude,longitude,accuracy_m,app_category,payment_context,screen_session) values(${nextId("source")},${subjectId},${input.device_id},${item.source_id},${item.kind},${item.started_at}::timestamptz,${item.ended_at}::timestamptz,${item.time_zone},${title},${item.app_package ?? null},${text},${fingerprint},${item.latitude ?? null},${item.longitude ?? null},${item.accuracy_m ?? null},${item.app_category ?? null},${item.payment_context ? JSON.stringify(item.payment_context) : null}::jsonb,${item.screen_session ?? /^screen_([a-f0-9]{32})_[a-f0-9]{64}$/u.exec(item.source_id)?.[1] ?? null}) on conflict(subject_id,device_id,source_id) do nothing returning id`,
             );
             if (result.rows.length) {
               inserted++;
@@ -6729,8 +6731,8 @@ function storeFor(database: Database | Transaction): TransactionStore {
     captureRecord(subject, kind, id) {
       return readCaptureRecord(database, subject, kind, id);
     },
-    async captureWorkspace(subjectId, input, canReadMeals) {
-      return readCaptureWorkspace(database, subjectId, input, canReadMeals);
+    async captureWorkspace(subjectId, input, canReadMeals, canReadMoney) {
+      return readCaptureWorkspace(database, subjectId, input, canReadMeals, canReadMoney);
     },
     async activitySource(subjectId, id) {
       const result = await database.execute(
@@ -6760,6 +6762,7 @@ function storeFor(database: Database | Transaction): TransactionStore {
                 )
               ).rows[0] ?? null)
             : null,
+        assistant_excluded: Boolean(r.assistant_excluded),
         capture_order_id: order?.orderId ?? r.capture_order_id ?? null,
         related_consumption_record_id: order ? null : await readRelatedPaymentRecord(database, subjectId, r),
         consumption_record_id: recordId ?? null,
@@ -6787,11 +6790,11 @@ function storeFor(database: Database | Transaction): TransactionStore {
         protected: r.protected,
       };
     },
-    async activityMaterial(subjectId, id) {
+    async activityMaterial(subjectId, id, includeExcluded = false) {
       const result =
         await database.execute(sql`select a.id,a.library_item_id,a.text,a.app_package,a.payment_context,a.started_at,a.time_zone,
       (select o.record_id from capture_orders o join capture_order_sources s on s.order_id=o.id where o.subject_id=a.subject_id and s.capture_id=a.id and o.record_id is not null and not o.conflict order by o.id limit 1) record_id
-      from activity_captures a where a.subject_id=${subjectId} and a.id=${id} and a.deleted_at is null`);
+      from activity_captures a where a.subject_id=${subjectId} and a.id=${id} and a.deleted_at is null and (${includeExcluded} or not a.assistant_excluded)`);
       const row = result.rows[0];
       const order = await readOrderLinkForItem(database, subjectId, row?.library_item_id);
       return row
@@ -6814,9 +6817,9 @@ function storeFor(database: Database | Transaction): TransactionStore {
           }
         : undefined;
     },
-    async activities(subjectId, input) {
+    async activities(subjectId, input, includeExcluded = false) {
       const result = await database.execute(
-        sql`with bounds as (select ${input.date}::date::timestamp at time zone ${input.time_zone} lo, (${input.date}::date+1)::timestamp at time zone ${input.time_zone} hi), matched as (select a.* from activity_captures a,bounds b where a.subject_id=${subjectId} and a.deleted_at is null and a.started_at<b.hi and (a.ended_at>b.lo or (a.kind='screen_text' and a.started_at>=b.lo))), page as (select * from matched where (${input.before_id ?? null}::text is null or (started_at,id)<(select started_at,id from matched where id=${input.before_id ?? null})) order by started_at desc,id desc limit ${input.limit + 1}), ranges as (select range_agg(tstzrange(greatest(started_at,b.lo),least(ended_at,b.hi),'[)')) spans from matched,bounds b where kind='app_usage') select (select coalesce(jsonb_agg(jsonb_build_object('id',id,'device_id',device_id,'source_id',source_id,'kind',kind,'started_at',to_char(started_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),'ended_at',to_char(ended_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),'time_zone',time_zone,'title',title,'library_item_id',library_item_id,'app_package',app_package,'text',text,'latitude',latitude,'longitude',longitude,'accuracy_m',accuracy_m) order by started_at desc,id desc),'[]'::jsonb) from page) items,(select count(*)::int from matched) total,(select coalesce(sum(extract(epoch from upper(span)-lower(span))),0)::int from ranges,unnest(spans) span) usage_seconds`,
+        sql`with bounds as (select ${input.date}::date::timestamp at time zone ${input.time_zone} lo, (${input.date}::date+1)::timestamp at time zone ${input.time_zone} hi), matched as (select a.* from activity_captures a,bounds b where a.subject_id=${subjectId} and a.deleted_at is null and (${includeExcluded} or not a.assistant_excluded) and a.started_at<b.hi and (a.ended_at>b.lo or (a.kind='screen_text' and a.started_at>=b.lo))), page as (select * from matched where (${input.before_id ?? null}::text is null or (started_at,id)<(select started_at,id from matched where id=${input.before_id ?? null})) order by started_at desc,id desc limit ${input.limit + 1}), ranges as (select range_agg(tstzrange(greatest(started_at,b.lo),least(ended_at,b.hi),'[)')) spans from matched,bounds b where kind='app_usage') select (select coalesce(jsonb_agg(jsonb_build_object('id',id,'device_id',device_id,'source_id',source_id,'kind',kind,'started_at',to_char(started_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),'ended_at',to_char(ended_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),'time_zone',time_zone,'title',title,'library_item_id',library_item_id,'app_package',app_package,'text',text,'latitude',latitude,'longitude',longitude,'accuracy_m',accuracy_m) order by started_at desc,id desc),'[]'::jsonb) from page) items,(select count(*)::int from matched) total,(select coalesce(sum(extract(epoch from upper(span)-lower(span))),0)::int from ranges,unnest(spans) span) usage_seconds`,
       );
       const row = result.rows[0]!;
       const items = row.items as Array<Record<string, unknown>>;
@@ -7222,7 +7225,7 @@ function storeFor(database: Database | Transaction): TransactionStore {
         union all select 'travel','reservation',reservation.id,coalesce(reservation.starts_at,reservation.created_at),reservation.created_at,reservation.title,null,null,trip.id,(reservation.starts_at at time zone ${zone})::date,null,reservation.starts_at is not null from reservations reservation join trips trip on trip.id=reservation.trip_id where ${include("travel")} and reservation.voided_at is null and (reservation.subject_id=${subjectId} or reservation.visibility='shared') and (trip.subject_id=${subjectId} or exists(select 1 from trip_members member where member.trip_id=trip.id and member.subject_id=${subjectId}))
         union all select 'travel','trip_segment',segment.id,coalesce(segment.starts_at,segment.created_at),segment.created_at,segment.origin||' → '||segment.destination,null,null,trip.id,(segment.starts_at at time zone ${zone})::date,null,segment.starts_at is not null from trip_segments segment join trips trip on trip.id=segment.trip_id where ${include("travel")} and segment.voided_at is null and (segment.subject_id=${subjectId} or segment.visibility='shared') and (trip.subject_id=${subjectId} or exists(select 1 from trip_members member where member.trip_id=trip.id and member.subject_id=${subjectId}))
         union all select 'travel','visit',visit.id,coalesce(visit.occurred_at,visit.occurred_on::timestamp at time zone visit.time_zone),visit.created_at,visit.place_name,null,null,visit.trip_id,coalesce((visit.occurred_at at time zone ${zone})::date,visit.occurred_on),null,visit.occurred_at is not null from active_visits visit where ${include("travel")} and (visit.subject_id=${subjectId} or visit.visibility='shared') and (visit.subject_id=${subjectId} or exists(select 1 from trip_members member where member.trip_id=visit.trip_id and member.subject_id=${subjectId}))
-        union all select 'library','activity_capture',a.id,a.started_at,a.created_at,a.title,null,null,null,(a.started_at at time zone ${zone})::date,coalesce('screenshot:'||shot.batch_id,'capture:'||a.id),false from activity_captures a left join capture_screenshot_sources shot on shot.subject_id=a.subject_id and shot.item_id=a.library_item_id where ${include("library") && !options.excludeCaptures} and a.subject_id=${subjectId} and a.deleted_at is null
+        union all select 'library','activity_capture',a.id,a.started_at,a.created_at,a.title,null,null,null,(a.started_at at time zone ${zone})::date,coalesce('screenshot:'||shot.batch_id,'capture:'||a.id),false from activity_captures a left join capture_screenshot_sources shot on shot.subject_id=a.subject_id and shot.item_id=a.library_item_id where ${include("library") && !options.excludeCaptures} and a.subject_id=${subjectId} and a.deleted_at is null and not a.assistant_excluded
         union all select 'library','library_item',item.id,item.created_at,item.created_at,item.title,null,null,null,coalesce(revision.document_date,(item.created_at at time zone ${zone})::date),'screenshot:'||shot.batch_id,false from library_items item left join capture_screenshot_sources shot on shot.subject_id=item.subject_id and shot.item_id=item.id join library_revisions revision on revision.item_id=item.id and revision.revision=item.current_revision where ${include("library")} and item.subject_id=${subjectId} and item.state='active'
         union all select 'items','owned_item',item.id,coalesce(item.started_on::timestamp at time zone ${zone},item.created_at),item.created_at,item.name,null,null,null,coalesce(item.started_on,(item.created_at at time zone ${zone})::date),null,false from owned_items item where ${options.includeItems ?? false} and item.subject_id=${subjectId} and item.ownership_state='owned'
         union all select 'items','owned_item_event',event.id,event.occurred_on::timestamp at time zone ${zone},event.created_at,item.name||' · '||event.event_kind,null,null,event.owned_item_id,event.occurred_on,null,false from owned_item_events event join owned_items item on item.id=event.owned_item_id where ${options.includeItems ?? false} and event.subject_id=${subjectId}
@@ -7461,7 +7464,7 @@ function storeFor(database: Database | Transaction): TransactionStore {
         union all select 'health','observation',case when ${options.view === "events"} then o.raw_id else o.id end,'身体测量 · '||${healthPreviewNumber(sql`o.value`, sql`o.metric_key`)}||' '||o.unit,(select string_agg(sibling.metric_key||' '||${healthPreviewNumber(sql`sibling.value`, sql`sibling.metric_key`)}||' '||sibling.unit,' · ' order by sibling.position) from health_observations sibling where sibling.subject_id=o.subject_id and sibling.raw_id=o.raw_id and sibling.group_id=o.group_id and sibling.raw_version=o.raw_version and sibling.effective),o.occurred_on,null,null,null,o.created_at from health_observations o where ${include("health")} and o.subject_id=${subjectId} and o.effective and (not ${options.view === "events"} or o.id=(select sibling.id from health_observations sibling where sibling.subject_id=o.subject_id and sibling.raw_id=o.raw_id and sibling.group_id=o.group_id and sibling.effective order by (sibling.metric_key='weight') desc,sibling.position,sibling.id limit 1)) and exists(select 1 from health_observations matched where matched.subject_id=o.subject_id and matched.raw_id=o.raw_id and matched.group_id=o.group_id and matched.raw_version=o.raw_version and matched.effective and (matched.metric_key||' '||coalesce(matched.original_field,'')||' '||matched.value::text||' '||${healthPreviewNumber(sql`matched.value`, sql`matched.metric_key`)}||' '||matched.unit||' '||case matched.metric_key when 'weight' then '体重 身体测量 小米 体脂秤' when 'body_fat' then '体脂率' when 'muscle_mass' then '肌肉量' when 'body_water' then '体水分' when 'bmi' then '身体质量指数' else '' end ilike ${pattern}))
         union all select 'travel','trip',trip.id,trip.title,trip.note,trip.starts_on,null,null,trip.id,trip.created_at from trips trip where ${include("travel")} and (trip.subject_id=${subjectId} or exists(select 1 from trip_members member where member.trip_id=trip.id and member.subject_id=${subjectId})) and (trip.title||' '||coalesce(trip.note,'') ilike ${pattern})
         union all select 'travel','visit',visit.id,visit.place_name,visit.note,visit.occurred_on,null,null,visit.trip_id,visit.created_at from active_visits visit where ${include("travel")} and (visit.subject_id=${subjectId} or (visit.visibility='shared' and exists(select 1 from trip_members member where member.trip_id=visit.trip_id and member.subject_id=${subjectId}))) and (visit.place_name||' '||coalesce(visit.note,'') ilike ${pattern})
-        union all select 'library','activity_capture',a.id,a.title,${excerpt(sql`a.text`)},(a.started_at at time zone a.time_zone)::date,null,null,null,a.created_at from activity_captures a where ${include("library")} and a.subject_id=${subjectId} and a.deleted_at is null and (a.title||' '||coalesce(a.text,'')||' '||coalesce(a.app_package,'') ilike ${pattern})
+        union all select 'library','activity_capture',a.id,a.title,${excerpt(sql`a.text`)},(a.started_at at time zone a.time_zone)::date,null,null,null,a.created_at from activity_captures a where ${include("library")} and a.subject_id=${subjectId} and a.deleted_at is null and not a.assistant_excluded and (a.title||' '||coalesce(a.text,'')||' '||coalesce(a.app_package,'') ilike ${pattern})
         union all select 'library','library_item',item.id,item.title,${libraryPreview},item.created_at::date,null,null,null,item.created_at from library_items item join library_revisions revision on revision.item_id=item.id and revision.revision=item.current_revision where ${include("library")} and item.state='active' and item.subject_id=${subjectId} and (item.title||' '||coalesce(revision.text,'')||' '||coalesce(revision.url,'')||' '||coalesce(revision.tags::text,'') ilike ${pattern} or exists(select 1 from library_snippets snippet where snippet.item_id=item.id and snippet.subject_id=${subjectId} and snippet.item_revision=item.current_revision and snippet.text ilike ${pattern}))
       ), matched as (
         select s.domain,s.kind,s.id,s.title,s.supporting,coalesce((shot.captured_at at time zone shot.time_zone)::date,s.happened_on) happened_on,

@@ -162,11 +162,13 @@ export interface TransactionStore {
     subjectId: string,
     input: { date: string; time_zone: string; recordings_before_id?: string | undefined },
     canReadMeals?: boolean,
+    canReadMoney?: boolean,
   ): Promise<unknown>;
   activitySource?(subjectId: string, id: string): Promise<unknown>;
   activityMaterial?(
     subjectId: string,
     id: string,
+    includeExcluded?: boolean,
   ): Promise<
     | {
         id: string;
@@ -181,7 +183,11 @@ export interface TransactionStore {
       }
     | undefined
   >;
-  activities?(subjectId: string, input: import("@shadow/contracts").ActivitiesInput): Promise<unknown>;
+  activities?(
+    subjectId: string,
+    input: import("@shadow/contracts").ActivitiesInput,
+    includeExcluded?: boolean,
+  ): Promise<unknown>;
   healthReleaseHistory(
     subjectId: string,
     input: { from: string; to: string; limit: number },

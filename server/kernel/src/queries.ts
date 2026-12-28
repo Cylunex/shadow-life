@@ -1,3 +1,4 @@
+import { assistantRequest } from "./capture-moments.js";
 import { holdingCost } from "./holding-cost.js";
 import {
   trackDistanceMeters,
@@ -1245,7 +1246,7 @@ export class QueryService {
     const schema = captureCompletionQueries[name as keyof typeof captureCompletionQueries];
     if (!schema) throw notFound("Capture query");
     const parsed = schema.input.parse(input);
-    const result: any = await this.unitOfWork.read((store) => {
+    const result: any = await this.readSnapshot((store) => {
       if (!store.captureCompletion) throw notFound("Capture storage");
       return store.captureCompletion(context.subjectId, name, parsed, context);
     });
@@ -1273,6 +1274,7 @@ export class QueryService {
       const source = await store.activitySource?.(context.subjectId, parsed.id);
       if (!source) throw notFound("Activity source");
       const result = activitySourceResultSchema.parse(source);
+      if (result.assistant_excluded && assistantRequest(context)) throw notFound("Activity source");
       if (!context.effects.has("money.entry.read")) {
         result.consumption_record_id = null;
         result.related_consumption_record_id = null;
@@ -1310,7 +1312,12 @@ export class QueryService {
     return this.readSnapshot(async (store) => {
       if (!store.captureWorkspace) throw invalidInput("Capture storage unavailable", []);
       const result = captureWorkspaceResultSchema.parse(
-        await store.captureWorkspace(context.subjectId, parsed, context.effects.has("life.meal.read")),
+        await store.captureWorkspace(
+          context.subjectId,
+          parsed,
+          context.effects.has("life.meal.read"),
+          context.effects.has("money.entry.read"),
+        ),
       );
       if (!context.effects.has("money.entry.read")) {
         delete result.ungrouped_payments;
@@ -1327,7 +1334,7 @@ export class QueryService {
     if (!context.effects.has("library.item.read")) throw permissionDenied("library.item.read");
     const parsed = activityActionInputSchema.parse(input);
     const material = await this.readSnapshot(async (store) =>
-      store.activityMaterial?.(context.subjectId, parsed.id),
+      store.activityMaterial?.(context.subjectId, parsed.id, !assistantRequest(context)),
     );
     if (!material) throw notFound("Activity is unavailable");
     return activityOrderResultSchema.parse({
@@ -1354,7 +1361,9 @@ export class QueryService {
     const parsed = activitiesInputSchema.parse(input);
     return this.unitOfWork.read(async (store) => {
       if (!store.activities) throw invalidInput("Activity storage is unavailable", []);
-      return activitiesResultSchema.parse(await store.activities(context.subjectId, parsed));
+      return activitiesResultSchema.parse(
+        await store.activities(context.subjectId, parsed, !assistantRequest(context)),
+      );
     });
   }
   async mealDietReview(context: RequestContext, input: unknown) {

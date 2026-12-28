@@ -24,6 +24,7 @@ export const paymentCaptureContextSchema = z
 export const activityItemSchema = z
   .object({
     source_id: stableId,
+    screen_session: stableId.optional(),
     payment_context: paymentCaptureContextSchema.optional(),
     kind: z.enum(["app_usage", "manual", "screen_text", "stay", "recording"]),
     started_at: instant,
@@ -132,6 +133,7 @@ export const paymentResultSchema = z
   .object({
     source_id: stableId,
     capture_id: stableId,
+    related_record_id: stableId.optional(),
     platform: z.string(),
     outcome: z.enum(["created", "linked", "unrecorded", "conflict", "saved"]),
     reason: z.string(),
@@ -202,6 +204,7 @@ export const activitySourceResultSchema = activitiesResultSchema.shape.items.ele
     behavior: z.string(),
     life_domain: z.string(),
     classification_origin: z.string(),
+    assistant_excluded: z.boolean().optional(),
     revision: z.number().int().positive(),
     classification_revision: z.number().int().nonnegative(),
     project_id: stableId.nullable(),

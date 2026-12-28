@@ -116,6 +116,8 @@ function hasPaymentSnapshot(payload: Record<string, unknown>): boolean {
         Boolean(Array.isArray(result.ungrouped_payments) && result.ungrouped_payments.length) ||
         (Array.isArray(result.orders) && result.orders.some(linked))
       );
+    case "life.capture_moments":
+      return true;
     case "life.capture_search":
     case "life.capture_export":
       return Array.isArray(result.items) && result.items.some(linked);
@@ -336,6 +338,7 @@ export function createApp(dependencies: {
     ),
   );
   app.get("/api/life/capture/:view", async (c) => {
+    c.header("Cache-Control", "no-store");
     const input: Record<string, unknown> = { ...c.req.query() };
     if (input.limit !== undefined) input.limit = Number(input.limit);
     return c.json(
@@ -1582,6 +1585,10 @@ export function createApp(dependencies: {
           );
         }
         const parsed = capability.inputSchema.parse(input);
+        const captureContext = {
+          ...requestContext,
+          agentRun: { runId, ownerId: repository.ownerId, toolCallId: callId },
+        };
         if (capabilityName === "agent.discover")
           return dependencies.queries.agentDiscover(requestContext, parsed);
         if (capabilityName === "agent.glossary")
@@ -1605,23 +1612,24 @@ export function createApp(dependencies: {
         if (capabilityName === "life.search") return dependencies.queries.lifeSearch(requestContext, parsed);
         if (
           [
+            "life.capture_moments",
             "life.capture_insights",
             "life.capture_policy",
             "life.capture_search",
             "life.capture_export",
           ].includes(capabilityName)
         )
-          return dependencies.queries.captureCompletion(requestContext, capabilityName, parsed);
+          return dependencies.queries.captureCompletion(captureContext, capabilityName, parsed);
         if (capabilityName === "life.activity_source")
-          return dependencies.queries.activitySource(requestContext, parsed);
+          return dependencies.queries.activitySource(captureContext, parsed);
         if (capabilityName === "life.capture_record")
-          return dependencies.queries.captureRecord(requestContext, parsed);
+          return dependencies.queries.captureRecord(captureContext, parsed);
         if (capabilityName === "life.capture_workspace")
-          return dependencies.queries.captureWorkspace(requestContext, parsed);
+          return dependencies.queries.captureWorkspace(captureContext, parsed);
         if (capabilityName === "life.activity_order")
-          return dependencies.queries.activityOrder(requestContext, parsed);
+          return dependencies.queries.activityOrder(captureContext, parsed);
         if (capabilityName === "life.activities")
-          return dependencies.queries.activities(requestContext, parsed);
+          return dependencies.queries.activities(captureContext, parsed);
         if (capabilityName === "life.consumption_stats")
           return dependencies.queries.consumptionStats(requestContext, parsed);
         if (capabilityName === "money.summarize")

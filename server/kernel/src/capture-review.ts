@@ -14,16 +14,16 @@ export function captureReviewSignature(facts: CaptureReviewFact[]) {
     .digest("hex");
 }
 export function buildCaptureReview(facts: CaptureReviewFact[], zone: string, period: string) {
-  const stamp = (date: string) =>
-    new Intl.DateTimeFormat("sv-SE", {
-      timeZone: zone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-    }).format(new Date(date));
+  const formatter = new Intl.DateTimeFormat("sv-SE", {
+    timeZone: zone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+  const stamp = (date: string) => formatter.format(new Date(date));
   const buckets = new Map<string, CaptureReviewFact[]>();
   for (const fact of [...facts].sort(
     (a, b) => a.started_at.localeCompare(b.started_at) || a.id.localeCompare(b.id),
@@ -31,7 +31,9 @@ export function buildCaptureReview(facts: CaptureReviewFact[], zone: string, per
     const local = stamp(fact.started_at),
       minute = Number(local.slice(-2)),
       key = local.slice(0, -2) + String(Math.floor(minute / 10) * 10).padStart(2, "0");
-    buckets.set(key, [...(buckets.get(key) ?? []), fact]);
+    const group = buckets.get(key);
+    if (group) group.push(fact);
+    else buckets.set(key, [fact]);
   }
   const days = new Map<string, Map<string, Array<[string, CaptureReviewFact[]]>>>();
   for (const [key, items] of buckets) {

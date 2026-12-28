@@ -129,7 +129,7 @@ export async function consumptionSources(
       and (c.linked_record_id=${record_id} or c.duplicate_of_record_id=${record_id})
     union all select case when o.conflict then 'order_conflict' else 'linked' end,'android_order',o.id,o.external_id,null,o.platform,
       coalesce((select jsonb_agg(c.id order by c.id) from capture_order_sources s join activity_captures c on c.id=s.capture_id
-      where s.order_id=o.id and c.subject_id=${subject} and c.deleted_at is null),'[]')
+      where s.order_id=o.id and c.subject_id=${subject} and c.deleted_at is null and not c.assistant_excluded),'[]')
       from capture_orders o where o.subject_id=${subject} and o.record_id=${record_id} and ${effects.has("library.item.read")}
     order by kind,id`);
   return { record_id, state: record.state, items: rows.rows };
