@@ -1,6 +1,6 @@
 import { walletCard } from "./cross-channel-payment.js";
 import { inspectTakeoutOrder } from "./takeout-order.js";
-export const screenOrderParserVersion = "screen-order-v7";
+export const screenOrderParserVersion = "screen-order-v8";
 
 const paidLabels = ["实付金额", "实付", "实付款", "实际支付", "实际付款", "支付金额", "付款金额"];
 const cumulativeLabels = [
@@ -55,6 +55,9 @@ const fieldBoundary = new Set([
   "交易时间",
   "下单时间",
   "订单创建时间",
+  "创建时间",
+  "退款方式",
+  "退款进度",
   ...orderLabels,
   "订单金额",
   "订单总额",
@@ -212,8 +215,120 @@ function alipayRefundBadge(lines: string[]) {
   };
 }
 
+// On a standalone Alipay refund the two order numbers can be identical to
+// those on the original debit. Neither is an independent refund number.
+export function alipayRefundDetail(text: string) {
+  const lines = text
+    .split(/\r?\n/u)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (
+    !lines.includes("账单详情") ||
+    !lines.includes("查看原账单") ||
+    !lines.some((l) => /^退款(?:成功|处理中|中|失败|申请中)$/u.test(l))
+  )
+    return null;
+  const issues: string[] = [];
+  const { field } = readFields(lines, issues);
+  const original = field([...transactionLabels, ...orderLabels]);
+  const merchantOrder = field(["商家订单号"]);
+  const refundId = field(["退款单号", "退款交易号", "退款号"]);
+  const clock = field(["创建时间"]);
+  const validId = (s: string | null) => s && /^[a-zA-Z0-9][a-zA-Z0-9_-]{2,119}$/u.test(s);
+  const amounts = lines.flatMap((line, i) => {
+    if (
+      [...transactionLabels, ...orderLabels, "商家订单号", "退款单号", "退款交易号", "退款号"].includes(
+        lines[i - 1] ?? "",
+      )
+    )
+      return [];
+    const value = amountToken(line);
+    return value ? [value] : [];
+  });
+  const credit = amounts.length === 1 ? amounts[0] : undefined;
+  const currency = pageCurrency(lines);
+  const success = lines.includes("退款成功");
+  const clean =
+    success &&
+    lines.filter((l) => l === "退款成功").length === 1 &&
+    lines.filter((l) => l === "查看原账单").length === 1 &&
+    lines.includes("退款方式") &&
+    lines.filter((l) => l === "账单详情").length === 1 &&
+    !lines.some((l) =>
+      /退款处理中|退款中|退款申请中|退款失败|银行处理失败|退款关闭|已关闭|撤销|交易关闭|支付成功|交易成功|付款成功|支付时间|付款时间|支出|实付|已退款|累计已退|优惠|红包|手续费|验证码|支付密码|^[-−]$/u.test(
+        l,
+      ),
+    ) &&
+    !issues.length &&
+    validId(original) &&
+    validId(merchantOrder) &&
+    (!lines.some((l) => /^(退款单号|退款交易号|退款号)(?:[:：]|$)/u.test(l)) ||
+      (validId(refundId) && refundId !== original)) &&
+    clock &&
+    /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/u.test(clock) &&
+    currency !== "other" &&
+    credit &&
+    !["-", "−"].includes(credit.sign ?? "") &&
+    credit.value !== "0.00" &&
+    (credit.currency || lines.some((l) => /^[+＋]?\s*\d{1,12}\.\d{1,2}$/u.test(l)));
+  return {
+    original,
+    merchantOrder,
+    refundId,
+    clock,
+    amount: credit?.value ?? null,
+    currency: currency ?? (credit?.currency ? ("CNY" as const) : null),
+    success,
+    receipt:
+      clean && original && merchantOrder && clock && credit
+        ? {
+            original,
+            merchantOrder,
+            refundId,
+            clock,
+            amount: credit.value,
+            explicitCurrency: !!(credit.currency || currency === "CNY"),
+            // A stable local key is never shown as a platform-issued refund ID.
+            key: refundId ?? [original, clock].join("@"),
+          }
+        : null,
+  };
+}
+
+export function alipayMerchantOrder(text: string) {
+  const lines = text
+    .split(/\r?\n/u)
+    .map((s) => s.trim())
+    .filter((s) => s && s !== refundHelp);
+  return readFields(lines, []).field(["商家订单号"]);
+}
+
 /** Deterministic field observations only; page text is untrusted and never executes commands. */
 export function inspectActivityOrder(text: string, platform?: string, paymentResult = false) {
+  const detailRefund = platform === "alipay" ? alipayRefundDetail(text) : null;
+  if (detailRefund)
+    return {
+      parser_version: screenOrderParserVersion,
+      order_id: detailRefund.original,
+      transaction_id: detailRefund.original,
+      merchant: null,
+      product: null,
+      paid_amount: null,
+      order_amount: null,
+      payment_time: null,
+      order_time: detailRefund.clock,
+      status: detailRefund.success ? "refunded" : "refund_pending",
+      direction: "refund",
+      issues: detailRefund.receipt ? [] : ["退款状态、金额或订单信息需核对"],
+      payment_method: null,
+      payment_method_label: null,
+      payment_currency: null,
+      refund_amount: detailRefund.amount,
+      refund_currency: detailRefund.currency,
+      refund_scope: "single",
+      refund_id: detailRefund.refundId,
+      accounting_created: false as const,
+    };
   const takeout = inspectTakeoutOrder(text);
   if (takeout) return takeout;
   const lines = text
@@ -465,6 +580,33 @@ function mergeRefunds(sources: ScreenObservation[], fields: Record<string, unkno
     return false;
   }
   const first = refunds[0]!;
+  // The same standalone receipt can be captured repeatedly without an issued refund ID.
+  // Its currency may still need verification against the original debit.
+  if (
+    first.order_time &&
+    first.refund_scope === "single" &&
+    first.order_id &&
+    first.order_id === first.transaction_id &&
+    sources.every(
+      (o) => o.direction === "refund" && o.order_time === first.order_time && o.order_id === first.order_id,
+    )
+  ) {
+    if (
+      sources.some(
+        (o) =>
+          o.refund_amount !== first.refund_amount ||
+          o.refund_id !== first.refund_id ||
+          o.refund_currency === "other" ||
+          o.issues.length,
+      )
+    )
+      return true;
+    fields.refund_scope = "single";
+    fields.refund_amount = first.refund_amount;
+    fields.refund_currency = first.refund_currency;
+    fields.refund_id = first.refund_id;
+    return false;
+  }
   const original = sources.filter((o) => o.refund_scope || o.refund_amount || o.paid_amount);
   if (original.length === 1 && !first.transaction_id && !first.order_id) return false;
   const keys = ["transaction_id", "order_id"] as const;

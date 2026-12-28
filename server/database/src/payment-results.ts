@@ -2,8 +2,10 @@ import { sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { paymentCaptureContextSchema, paymentResultsSchema, type PaymentResult } from "@shadow/contracts";
 import {
+  alipayRefundDetail,
   capturedPaymentPlatform,
   describePayment,
+  describeRefund,
   inspectActivityOrder,
   mergeOrderObservations,
   screenOrderParserVersion,
@@ -47,7 +49,7 @@ export async function readPaymentResults(
    select a.id,a.source_id,a.app_package,a.text,a.payment_context,a.expense_requested,a.device_id,
           -- A linked ledger may have been corrected since the last capture.
           -- Keep unresolved import holds, recheck linked bills against live evidence.
-          o.id order_id,o.platform,o.record_id,((o.record_id is null and o.conflict) or a.expense_identity_conflict) conflict
+          o.id order_id,o.platform,o.record_id,a.time_zone,(((o.record_id is null or o.identity_kind='refund') and o.conflict) or a.expense_identity_conflict) conflict
    from activity_captures a
    left join capture_order_sources s on s.capture_id=a.id
    left join capture_orders o on o.id=s.order_id and o.subject_id=a.subject_id
@@ -64,10 +66,13 @@ export async function readPaymentResults(
    where o.subject_id=${subject} and o.id in (select order_id from selected) group by o.id
   )
   select p.*,e.observations,e.intent,r.revision,m.entry_type,m.category,m.payment_method,m.currency,
+    original.record_id original_record_id,to_char(m.occurred_at at time zone p.time_zone,'YYYY-MM-DD HH24:MI:SS') ledger_clock,
     case when m.amount=round(m.amount,2) then round(m.amount,2)::text else m.amount::text end ledger_amount
   from selected p left join evidence e on e.id=p.order_id
   left join consumption_records r on r.id=p.record_id and r.subject_id=${subject} and r.state='confirmed'
   left join money_entries m on m.record_id=r.id and m.subject_id=r.subject_id
+  left join refunds f on f.refund_entry_id=m.id and f.subject_id=m.subject_id and f.link_state='linked'
+  left join money_entries original on original.id=f.original_entry_id and original.subject_id=m.subject_id and original.entry_type='expense'
   order by p.id,p.order_id`);
   const orders = new Map<string, ReturnType<typeof mergeCapturedOrder>>();
   for (const row of rows.rows) {
@@ -93,6 +98,21 @@ export async function readPaymentResults(
           payment_method: row.payment_method as string | null,
         }
       : null;
+    const refund = platform === "alipay" && alipayRefundDetail(String(row.text));
+    if (refund) {
+      results.set(
+        capture_id,
+        describeRefund({ source_id: String(row.source_id), capture_id, platform }, refund, ledger, {
+          conflict: !!row.conflict || order.conflict,
+          hasRecord: !!row.record_id,
+          originalId: row.original_record_id as string | null,
+          clock: row.ledger_clock as string | null,
+          issued: created.has(capture_id),
+          requested: Boolean(row.expense_requested),
+        }),
+      );
+      continue;
+    }
     results.set(
       capture_id,
       describePayment(

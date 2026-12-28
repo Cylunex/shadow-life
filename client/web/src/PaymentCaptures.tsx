@@ -136,7 +136,9 @@ export function PaymentSummary({
     !record &&
     (result?.related_record_id ?? order?.related_record_id);
   const reason = result && result.outcome === state ? result.reason : undefined;
-  const heading = state === "unknown" ? "入账状态未确认" : labels[state];
+  const refund = result?.entry_type === "refund";
+  const heading =
+    refund && state === "linked" ? "已关联退款" : state === "unknown" ? "入账状态未确认" : labels[state];
   return (
     <>
       <h3>
@@ -179,7 +181,7 @@ export function PaymentSummary({
           )}
           {result.record_amount && (
             <span>
-              原账 <b>{result.record_amount}</b>
+              {refund ? "退款流水" : "原账"} <b>{result.record_amount}</b>
             </span>
           )}
           {result.payment_method && <span>付款方式 {paymentMethodLabel(result.payment_method)}</span>}
@@ -194,10 +196,13 @@ export function PaymentSummary({
       {fields.method && <small>页面扣款方式 · {fields.method}</small>}
       {result?.refund_observed && <p>页面累计已退 {result.refund_observed} · 实际到账请核对退款流水</p>}
       {state === "unrecorded" && !reason && <p>请在付款应用打开完整的单笔交易详情，再用手机补录。</p>}
+      {refund && result.related_record_id && (
+        <a href={captureHref(filters, result.related_record_id)}>查看原付款</a>
+      )}
       {related && <a href={captureHref(filters, related)}>查看相关消费线索 · 尚未关联</a>}
       {record && (
         <a href={captureHref(filters, record)}>
-          查看消费与来源
+          {refund ? "查看退款与来源" : "查看消费与来源"}
           {capabilities.has("money.correct_entry")
             ? state === "conflict"
               ? "，核对并更正原账"

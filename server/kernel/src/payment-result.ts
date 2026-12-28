@@ -1,5 +1,9 @@
 import type { PaymentResult } from "@shadow/contracts";
-import { capturedPaymentIdentity, type mergeOrderObservations } from "./activity-order.js";
+import {
+  type alipayRefundDetail,
+  capturedPaymentIdentity,
+  type mergeOrderObservations,
+} from "./activity-order.js";
 
 type Order = ReturnType<typeof mergeOrderObservations>;
 type Ledger = {
@@ -97,4 +101,59 @@ export function describePayment(
     "unrecorded",
     missing ? missing + "，请打开完整单笔详情补录" : "尚未入账，请核对付款时间和导入候选",
   );
+}
+
+export function describeRefund(
+  source: Pick<PaymentResult, "source_id" | "capture_id" | "platform">,
+  refund: NonNullable<ReturnType<typeof alipayRefundDetail>>,
+  ledger: Ledger | null,
+  intent: {
+    conflict: boolean;
+    hasRecord: boolean;
+    originalId: string | null;
+    clock: string | null;
+    issued: boolean;
+    requested: boolean;
+  },
+): PaymentResult {
+  const conflict =
+    intent.conflict ||
+    (intent.hasRecord &&
+      (!ledger ||
+        ledger.entry_type !== "refund" ||
+        ledger.currency !== "CNY" ||
+        !intent.originalId ||
+        ledger.amount !== refund.amount ||
+        intent.clock !== refund.clock));
+  const { issued } = intent;
+  return {
+    ...source,
+    entry_type: "refund",
+    outcome: conflict
+      ? "conflict"
+      : ledger
+        ? issued
+          ? "created"
+          : "linked"
+        : intent.requested
+          ? "unrecorded"
+          : "saved",
+    reason: conflict
+      ? "退款凭证与原付款或已有退款不符，请核对"
+      : ledger
+        ? issued
+          ? "已新增退款并关联原付款"
+          : "已关联退款与原付款，未重复入账"
+        : !refund.receipt
+          ? "退款凭证不完整，未记账"
+          : "请先采集含退款金额的原付款详情，再补记此退款",
+    record_id: ledger?.id ?? null,
+    record_revision: ledger?.revision ?? null,
+    ...(intent.originalId && !conflict ? { related_record_id: intent.originalId } : {}),
+    amount: refund.amount,
+    record_amount: ledger?.amount ?? null,
+    payment_method: null,
+    category: ledger?.category ?? null,
+    refund_observed: null,
+  };
 }

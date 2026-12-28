@@ -923,7 +923,7 @@ const domainCapabilityRegistry: Record<DomainCapabilityName, DomainCapability> =
   "life.ingest_activity": {
     ...write(
       "life.ingest_activity",
-      "批量保存授权采集材料；record_expenses 表示用户主动摇一摇、补录或已开启付款后识别，完整已支付证据直接记为消费并按平台账号交易去重；后台采集仍遵循自动记账规则。",
+      "批量保存授权采集材料；record_expenses 表示用户主动摇一摇、补录或已开启付款后识别，完整付款记为消费，主动采集的支付宝退款成功详情核对原支出后记为退款，按平台账号及交易去重；后台采集仍遵循自动记账规则。",
       ingestActivityInputSchema,
       ["library.item.write", "money.entry.write", "life.purchase.write"],
     ),
@@ -934,7 +934,7 @@ const domainCapabilityRegistry: Record<DomainCapabilityName, DomainCapability> =
   },
   "life.record_captured_expenses": write(
     "life.record_captured_expenses",
-    "将本人既有采集账单补记为消费；重新识别完整已支付证据，保留原平台账号及来源，沿用交易去重，缺失或冲突不入账。",
+    "将本人既有采集账单补记为消费或关联原支出的支付宝退款，重新识别完整凭证，保留原平台账号及来源，沿用交易去重，缺失或冲突不入账。",
     recordCapturedExpensesInputSchema,
     ["library.item.read", "library.item.write", "money.entry.write", "life.purchase.write"],
   ),

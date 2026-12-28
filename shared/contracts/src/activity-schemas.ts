@@ -134,6 +134,7 @@ export const paymentResultSchema = z
     source_id: stableId,
     capture_id: stableId,
     related_record_id: stableId.optional(),
+    entry_type: z.literal("refund").optional(),
     platform: z.string(),
     outcome: z.enum(["created", "linked", "unrecorded", "conflict", "saved"]),
     reason: z.string(),

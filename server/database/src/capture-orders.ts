@@ -1,9 +1,11 @@
+import { associateAlipayRefund } from "./capture-refunds.js";
 import { findBankPayment } from "./cross-channel-payment.js";
 import { paymentCaptureContextSchema } from "@shadow/contracts";
 import { sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { ExecutionResult, UniversalCommandEnvelope } from "@shadow/contracts";
 import {
+  alipayRefundDetail,
   readTakeoutCapture,
   inspectActivityOrder,
   mergeOrderObservations,
@@ -66,7 +68,11 @@ export async function associateCapturedOrders(
   if (captures.length > 1) {
     for (const id of captures) await apply(id, pending);
   }
-  for (const id of captures.length > 1 ? pending.values() : captures) {
+  // A single batch may contain the refund before its original debit.
+  const ordered = [...pending].sort(
+    ([a], [b]) => Number(a.startsWith("refund:")) - Number(b.startsWith("refund:")),
+  );
+  for (const id of captures.length > 1 ? ordered.map(([, id]) => id) : captures) {
     const linked = await apply(id);
     if (linked) resources.push(...linked);
   }
@@ -140,6 +146,37 @@ async function associateCapturedOrder(
     platformName,
     Boolean(paymentContext),
   );
+  const refund =
+    paymentPlatform === "alipay" && platformName === "alipay" && alipayRefundDetail(String(captured.text));
+  if (refund) {
+    // Explicit shake or backfill only. No automatic, restored or screenshot-based refund.
+    if (
+      !rule ||
+      paymentContext ||
+      image ||
+      !recordExpense ||
+      !context?.effects.has("money.entry.write") ||
+      !context.effects.has("life.purchase.write")
+    )
+      return;
+    await db.execute(
+      sql`update activity_captures set expense_requested=true where id=${captureId} and subject_id=${subject}`,
+    );
+    if (!refund.receipt) return;
+    return associateAlipayRefund(db, {
+      subject,
+      captureId,
+      account: String(rule.source_account),
+      zone: String(captured.time_zone),
+      receipt: refund.receipt,
+      observation,
+      created,
+      commandId,
+      nextId,
+      nested,
+      deferred,
+    });
+  }
   // Save-only can retain an observation under the original wallet account for
   // read-only reconciliation. Never let it request a new expense or bridge orders.
   if (saveOnly) {
@@ -189,7 +226,7 @@ async function associateCapturedOrder(
   // Compare like identities. An order number is not interchangeable with a wallet
   // transaction number. Two real payments may even share a merchant order number.
   const found = await db.execute(sql`select * from capture_orders o where subject_id=${subject}
-   and platform=${platformName} and source_account=${String(rule.source_account)} and (
+   and platform=${platformName} and source_account=${String(rule.source_account)} and identity_kind<>'refund' and (
       (identity_kind=${identityKind} and external_id=${identity})
       or (fields->>'transaction_id'=${observation.transaction_id})
       or (fields->>'order_id'=${observation.order_id} and

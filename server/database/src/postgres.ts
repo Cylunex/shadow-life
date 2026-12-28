@@ -3871,6 +3871,17 @@ function storeFor(database: Database | Transaction): TransactionStore {
             ).rows[0];
             if (!original || original.currency !== parsed.currency)
               throw conflict("refund needs a confirmed original expense in the same currency");
+            // An export may supply a refund ID absent from the screen. Recheck under
+            // the balance lock so two different source IDs cannot race to post the same credit.
+            if (candidate.platform === "alipay" && parsed.occurred_at) {
+              const overlap = await database.execute(sql`select 1 from refunds f
+                join money_entries m on m.id=f.refund_entry_id and m.subject_id=f.subject_id
+                join consumption_records r on r.id=m.record_id and r.subject_id=m.subject_id and r.state='confirmed'
+                where f.subject_id=${subjectId} and f.original_entry_id=${original.id} and f.link_state='linked'
+                and m.occurred_at=${parsed.occurred_at}::timestamptz limit 1`);
+              if (overlap.rowCount)
+                throw conflict("Alipay refund already recorded at this time for the original payment");
+            }
             const refunds = await activeRefunds(original.id),
               allowed = await database.execute<{ allowed: boolean }>(
                 sql`select ${refunds.total}::numeric+${parsed.amount}::numeric<=${original.amount}::numeric allowed`,
