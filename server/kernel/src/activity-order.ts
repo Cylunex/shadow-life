@@ -1,6 +1,6 @@
 import { walletCard } from "./cross-channel-payment.js";
 import { inspectTakeoutOrder } from "./takeout-order.js";
-export const screenOrderParserVersion = "screen-order-v8";
+export const screenOrderParserVersion = "screen-order-v9";
 
 const paidLabels = ["实付金额", "实付", "实付款", "实际支付", "实际付款", "支付金额", "付款金额"];
 const cumulativeLabels = [
@@ -457,6 +457,14 @@ export function inspectActivityOrder(text: string, platform?: string, paymentRes
     else if (!payment.labels.length || paid_amount === debit.amount) {
       paid_amount = debit.amount;
       // A bare debit in a domestic wallet needs corroborating, labelled evidence.
+      // Personal QR payments can lack a corporate payee. An explicit transaction ID
+      // also allows the same heading check without a separate merchant order number.
+      const yuebao =
+        platform === "alipay" &&
+        !badge &&
+        !isRefund &&
+        payment_method_label === "余额宝" &&
+        (alipayDebit ?? alipayDetailDebit(lines, false))?.amount === debit.amount;
       const domesticAlipay =
         alipayDebit &&
         walletCard([text]) &&
@@ -468,7 +476,7 @@ export function inspectActivityOrder(text: string, platform?: string, paymentRes
         platform === "wechat" &&
         lines.some((line, i) => line === "支付方式" && ["零钱", "零钱通"].includes(lines[i + 1] ?? "")) &&
         lines.includes("财付通支付科技有限公司");
-      paidCurrency ||= debit.currency || Boolean(domesticAlipay) || domesticWechat;
+      paidCurrency ||= debit.currency || yuebao || Boolean(domesticAlipay) || domesticWechat;
     }
   }
   if (paymentResult && status === "paid" && !credit && !payment.labels.length && !paid_amount && wallet) {

@@ -156,6 +156,39 @@ test("Alipay debit is located relative to the bill heading after navigation node
   assert.ok(conflict.issues.some((issue) => issue.includes("不同值")));
 });
 
+test("Alipay personal QR debits can use the labelled Yu'e Bao payment method as CNY evidence", () => {
+  const ids = "订单号\nALI-QR-01\n商家订单号\nMERCHANT-QR-01";
+  const bill =
+    "账单详情\n−20.00\n交易成功\n支付时间\n2026-10-30 19:25:29\n付款方式\n余额宝\n商品说明\n个人收钱码收款\n" +
+    ids;
+  const direct = bill.replace(ids, "支付宝交易号：ALI-QR-02").replace("付款方式\n", "支付方式：");
+  for (const text of [bill, direct.replace("−", "-")]) {
+    const order = mergeOrderObservations([inspectActivityOrder(text, "alipay")]);
+    assert.equal(order.conflict, false);
+    assert.equal(order.fields.paid_amount, "20.00");
+    assert.equal(order.fields.payment_currency, "CNY");
+    assert.equal(order.fields.payment_method_label, "余额宝");
+    assert.equal(order.fields.direction, "expense");
+  }
+  for (const text of [
+    bill.replace("付款方式", "备注"),
+    bill.replace("余额宝", "余额宝 + 信用卡"),
+    bill + "\n支付方式：银行卡",
+    bill + "\n交易币种：USD",
+    bill + "\n币种：未知",
+    bill.replace("−", "+"),
+    bill.replace("−", ""),
+    bill.replace("交易成功", "退款成功"),
+    bill.replace("交易成功", "待付款"),
+    bill.replace(ids, "商家订单号\nMERCHANT-QR-01"),
+    direct.replace("−20.00", "备注\n−20.00"),
+    direct + "\n−3.00",
+  ]) {
+    assert.equal(capturedPaymentHasCnyEvidence(text, "alipay"), false, text);
+  }
+  assert.equal(capturedPaymentHasCnyEvidence(direct.replace("支付宝交易号", "交易号"), "wechat"), false);
+});
+
 test("Alipay signed heading survives reward controls without treating recommendations as products", () => {
   const footer = "美团\n示例餐厅-美团App-12345678\n已领取3积分";
   const bill =

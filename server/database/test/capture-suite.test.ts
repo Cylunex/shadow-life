@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { pgOnly, reviewFixture } from "./review-fixture.js";
+import { mealInput, pgOnly, reviewFixture } from "./review-fixture.js";
 import { captureSearchResultSchema } from "@shadow/contracts";
 import { AssetService } from "../src/asset-service.js";
 import { processPendingRecordings } from "../src/recording-worker.js";
@@ -482,6 +482,55 @@ const shake = (id: string, text: string, explicit = true) => ({
     },
   ],
 });
+test(
+  "a saved Alipay personal QR debit can be reprocessed once and linked to the existing meal",
+  pgOnly,
+  async (t) => {
+    const f = await reviewFixture(t);
+    const meal = await f.run("life.record_meal", {
+      ...mealInput,
+      occurred_on: date.date,
+      meal_type: "dinner",
+    });
+    const bill =
+      "账单详情\n−20.00\n交易成功\n支付时间\n2026-10-30 19:25:29\n付款方式\n余额宝\n商品说明\n个人收钱码收款\n订单号\nALI-QR-01\n商家订单号\nMERCHANT-QR-01";
+    await f.run("life.set_order_capture", {
+      app_package: "com.eg.android.AlipayGphone",
+      platform: "alipay",
+      source_account: "original",
+      enabled: true,
+      auto_accounting: false,
+    });
+    const saved = await f.run("life.ingest_activity", shake("qr_saved", bill, false));
+    const id = saved.resources.find((r) => r.type === "activity_capture")!.id;
+    // Simulate the stored v8 observation and the original request to record this payment.
+    await f.pool.query("update activity_captures set expense_requested=true where id=$1", [id]);
+    await f.pool.query("update capture_order_sources set fields=fields || $2::jsonb where capture_id=$1", [
+      id,
+      { parser_version: "screen-order-v8", payment_currency: null },
+    ]);
+    const before = (await f.queries.activitySource(f.context, { id })).payment_result;
+    assert.equal(before?.outcome, "unrecorded");
+    assert.doesNotMatch(before.reason, /缺少付款币种/);
+    assert.equal((await f.pool.query("select id from money_entries")).rowCount, 0);
+
+    const backfill = () => f.run("life.record_captured_expenses", { capture_ids: [id] });
+    const record = (await backfill()).resources.find((r) => r.type === "consumption_record")!.id;
+    await f.run("life.link_meal_consumption", {
+      meal_id: meal.actual_values.meal_id,
+      consumption_record_id: record,
+      evidence: "user_confirmed",
+    });
+    assert.equal((await backfill()).resources.find((r) => r.type === "consumption_record")!.id, record);
+    assert.equal((await f.queries.activitySource(f.context, { id })).consumption_record_id, record);
+    const detail = await f.queries.lifeRecord(f.context, record);
+    assert.ok(detail.kind === "record");
+    assert.equal(detail.meals?.[0]?.id, meal.actual_values.meal_id);
+    assert.equal(detail.money_entry?.currency, "CNY");
+    assert.equal(Number(detail.money_entry?.amount), 20);
+    assert.equal((await f.pool.query("select id from money_entries")).rowCount, 1);
+  },
+);
 test(
   "Alipay title-first capture books the heading debit and backfill reuses the original source",
   pgOnly,
